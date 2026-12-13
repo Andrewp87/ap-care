@@ -43,7 +43,7 @@ import {
 // ============================================================================
 const SUPABASE_URL = 'https://znyvqgtzzfgwddvoixgd.supabase.co';
 const SUPABASE_ANON_KEY =
-  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InpueXZxZ3R6emZnd2Rkdm9peGdkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzYwNjEzOTYsImV4cCI6MjA5MTYzNzM5Nn0.b9M1n8aT6P_50b5r4vH8lG0J8v8N5t7e8X1y2Z3a4B5';
+  'sb_publishable_SNS5TID7TmDhJV82uEy9vg_Jf0lRZ0Z';
 
 async function sbFetch(path, options = {}, token = null) {
   const headers = {
