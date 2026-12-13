@@ -647,6 +647,10 @@ export default function App() {
   const [newSettingTerritory, setNewSettingTerritory] = useState('england');
   const [newSettingUrn, setNewSettingUrn] = useState('');
   const [namedUsersList, setNamedUsersList] = useState([]);
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteFullName, setInviteFullName] = useState('');
+  const [inviteRole, setInviteRole] = useState('setting_manager_dsl');
+  const [inviteSettingId, setInviteSettingId] = useState('');
 
   // Setting Child Roster (Isolated per setting_id in public.children)
   const [childrenRoster, setChildrenRoster] = useState([]);
@@ -1180,9 +1184,81 @@ export default function App() {
         {},
         token
       );
-      if (Array.isArray(rows)) setNamedUsersList(rows);
+      if (Array.isArray(rows)) {
+        setNamedUsersList(rows);
+        return;
+      }
+    } catch {
+      // Fallback to user_profiles view if needed
+    }
+    try {
+      const altRows = await sbFetch(
+        '/rest/v1/user_profiles?select=id,setting_id,full_name,email,role,created_at&order=created_at.asc',
+        {},
+        token
+      );
+      if (Array.isArray(altRows)) setNamedUsersList(altRows);
     } catch {
       // Scoped by RLS
+    }
+  };
+
+  const handleProvisionNamedUser = async (e) => {
+    e.preventDefault();
+    if (!inviteEmail.trim() || !session?.access_token) return;
+    const cleanEmail = inviteEmail.trim().toLowerCase();
+    const cleanName = inviteFullName.trim() || cleanEmail.split('@')[0];
+    const targetSetting = inviteSettingId || null;
+
+    try {
+      const signupRes = await sbFetch(
+        '/auth/v1/signup',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            email: cleanEmail,
+            password: `APCare!${Math.random().toString(36).slice(2, 10)}9`,
+            data: {
+              full_name: cleanName,
+              role: inviteRole,
+            },
+          }),
+        },
+        session.access_token
+      );
+
+      const createdUserId = signupRes?.user?.id || signupRes?.id;
+      if (createdUserId) {
+        await sbFetch(
+          '/rest/v1/profiles',
+          {
+            method: 'POST',
+            headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+            body: JSON.stringify({
+              id: createdUserId,
+              setting_id: targetSetting,
+              full_name: cleanName,
+              email: cleanEmail,
+              role: inviteRole,
+            }),
+          },
+          session.access_token
+        );
+      }
+
+      await loadNamedUsers(session.access_token);
+      setInviteEmail('');
+      setInviteFullName('');
+      appendAudit(
+        'Staff & Governance',
+        `Provisioned named user ${cleanEmail} (${ROLE_LABELS[inviteRole]})`,
+        'UK GDPR Access Control'
+      );
+      notify(`Added named user ${cleanEmail} (${ROLE_LABELS[inviteRole]}) ✓`);
+    } catch (err) {
+      notify(
+        `User provisioning note: ${err.message}. You can also add the user under Supabase → Authentication → Users and click Refresh Directory.`
+      );
     }
   };
 
@@ -6097,6 +6173,55 @@ export default function App() {
                     Refresh Directory
                   </button>
                 </div>
+
+                <form onSubmit={handleProvisionNamedUser} className="grid gap-2.5 sm:grid-cols-5">
+                  <input
+                    type="text"
+                    placeholder="Full name..."
+                    value={inviteFullName}
+                    onChange={(e) => setInviteFullName(e.target.value)}
+                    className="rounded-xl border border-[#CBD5E1] bg-white px-3 py-2 text-xs font-semibold"
+                  />
+                  <input
+                    type="email"
+                    required
+                    placeholder="User email address *"
+                    value={inviteEmail}
+                    onChange={(e) => setInviteEmail(e.target.value)}
+                    className="rounded-xl border border-[#CBD5E1] bg-white px-3 py-2 text-xs font-semibold"
+                  />
+                  <select
+                    aria-label="New user setting"
+                    value={inviteSettingId}
+                    onChange={(e) => setInviteSettingId(e.target.value)}
+                    className="rounded-xl border border-[#CBD5E1] bg-white px-3 py-2 text-xs font-semibold"
+                  >
+                    <option value="">— No Setting Assigned —</option>
+                    {settingsList.map((st) => (
+                      <option key={st.id} value={st.id}>
+                        {st.name}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="New user role"
+                    value={inviteRole}
+                    onChange={(e) => setInviteRole(e.target.value)}
+                    className="rounded-xl border border-[#CBD5E1] bg-white px-3 py-2 text-xs font-bold text-[#2C5E6A]"
+                  >
+                    <option value="site_owner">Site Owner</option>
+                    <option value="setting_manager_dsl">Setting Manager &amp; DSL</option>
+                    <option value="floor_practitioner">Floor Practitioner</option>
+                    <option value="guardian">Family / Guardian</option>
+                    <option value="candidate">Job Candidate / Bank Staff</option>
+                  </select>
+                  <button
+                    type="submit"
+                    className="rounded-xl bg-[#2C5E6A] px-3 py-2 text-xs font-bold text-white hover:bg-[#1E4650] cursor-pointer"
+                  >
+                    + Add Named User
+                  </button>
+                </form>
 
                 {namedUsersList.length === 0 ? (
                   <p className="text-xs text-[#6B7280]">
