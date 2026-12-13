@@ -808,6 +808,22 @@ export default function App() {
   // ============================================================================
   // SUPABASE PROFILE, SETTINGS DIRECTORY, NAMED USERS & FULL OPERATIONAL LOADERS
   // ============================================================================
+  const loadSettingsDirectory = async (token) => {
+    if (!token) return;
+    try {
+      const rows = await sbFetch(
+        '/rest/v1/settings?select=*&order=created_at.asc',
+        {},
+        token
+      );
+      if (Array.isArray(rows)) {
+        setSettingsList(rows);
+      }
+    } catch (err) {
+      notify(`Settings directory notice: ${err.message}`);
+    }
+  };
+
   const loadSettingOperationalData = async (settingId, token, roleOverride = null, userIdOverride = null) => {
     if (!token) return;
     const activeRole = roleOverride || userProfile?.role || session?.user?.user_metadata?.role;
@@ -1178,6 +1194,7 @@ export default function App() {
 
   const loadNamedUsers = async (token) => {
     if (!token) return;
+    let lastError = null;
     try {
       const rows = await sbFetch(
         '/rest/v1/profiles?select=id,setting_id,full_name,email,role,created_at&order=created_at.asc',
@@ -1188,8 +1205,8 @@ export default function App() {
         setNamedUsersList(rows);
         return;
       }
-    } catch {
-      // Fallback to user_profiles view if needed
+    } catch (err) {
+      lastError = err;
     }
     try {
       const altRows = await sbFetch(
@@ -1197,9 +1214,31 @@ export default function App() {
         {},
         token
       );
-      if (Array.isArray(altRows)) setNamedUsersList(altRows);
-    } catch {
-      // Scoped by RLS
+      if (Array.isArray(altRows)) {
+        setNamedUsersList(altRows);
+        return;
+      }
+    } catch (err) {
+      lastError = err;
+    }
+
+    // Fallback: surface the signed-in account if RLS blocks directory reads
+    if (session?.user) {
+      setNamedUsersList([
+        {
+          id: session.user.id,
+          setting_id: userProfile?.setting_id || null,
+          full_name: userProfile?.full_name || session.user.user_metadata?.full_name || session.user.email,
+          email: userProfile?.email || session.user.email,
+          role: userProfile?.role || session.user.user_metadata?.role || 'guardian',
+          created_at: session.user.created_at || new Date().toISOString(),
+        },
+      ]);
+    }
+    if (lastError) {
+      notify(
+        `Named users query notice: ${lastError.message}. Confirm your profile role is 'site_owner' in Supabase.`
+      );
     }
   };
 
