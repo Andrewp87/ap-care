@@ -20,7 +20,6 @@ import {
   Droplets,
   Moon,
   Smile,
-  TrendingUp,
   Briefcase,
   Receipt,
   History,
@@ -35,6 +34,7 @@ import {
   LogIn,
   LogOut,
   Database,
+  UserCheck,
 } from 'lucide-react';
 
 // ============================================================================
@@ -79,9 +79,8 @@ const LANGUAGES = {
     heroBadge: 'UK & Ireland Early Years & Childcare Platform',
     heroTitle: 'Calm, connected care — backed by real-time developmental intelligence.',
     heroSub:
-      'Uniting families, vetted early years professionals, and nurseries across England, Scotland, Wales, Northern Ireland, and the Republic of Ireland — with live statutory compliance built into every step.',
-    ctaSignIn: 'Sign In to Your Portal',
-    ctaRegister: 'Create Account (Staff, Family or Candidate)',
+      'Uniting families, vetted early years professionals, and nurseries across England, Scotland, Wales, Northern Ireland, and the Republic of Ireland — restricted to authorised named users.',
+    ctaSignIn: 'Authorized Named User Sign In',
     activeTerritoryLabel: 'Active Jurisdiction',
     statutoryFrameworkLabel: 'Statutory Curriculum & Rules',
     fundingVettingLabel: 'Funding & Vetting Standard',
@@ -111,7 +110,6 @@ const LANGUAGES = {
     newPin: 'New PIN',
     extraSessionTitle: 'Request Extra Ad-Hoc Session',
     requestExtraBtn: 'Send Extra Day Request',
-    statementsTitle: 'Fee Statements & Funding Deductions',
     directChatTitle: 'Direct Chat with Key Person',
     sendPlaceholder: 'Message your setting room...',
     portals: {
@@ -141,8 +139,7 @@ const LANGUAGES = {
     heroTitle: 'Gofal tawel, cysylltiedig — gyda deallusrwydd datblygiadol amser real.',
     heroSub:
       'Cysylltu teuluoedd, gweithwyr gofal plant cymwys, a meithrinfeydd ledled Cymru, Lloegr, yr Alban, Gogledd Iwerddon, a Gweriniaeth Iwerddon.',
-    ctaSignIn: 'Mewngofnodi i’ch Porth',
-    ctaRegister: 'Creu Cyfrif Newydd',
+    ctaSignIn: 'Mewngofnodi Defnyddiwr Enwedig',
     activeTerritoryLabel: 'Awdurdodaeth Weithredol',
     statutoryFrameworkLabel: 'Cwricwlwm a Rheolau Statudol',
     fundingVettingLabel: 'Safon Cyllido a Fetio',
@@ -172,7 +169,6 @@ const LANGUAGES = {
     newPin: 'PIN Newydd',
     extraSessionTitle: 'Gofyn am Sesiwn Ychwanegol',
     requestExtraBtn: 'Anfon Cais Diwrnod Ychwanegol',
-    statementsTitle: 'Datganiadau Ffioedd a Chyllid',
     directChatTitle: 'Sgwrs Uniongyrchol â’r Person Allweddol',
     sendPlaceholder: 'Neges i’r ystafell...',
     portals: {
@@ -202,8 +198,7 @@ const LANGUAGES = {
     heroTitle: 'Cúram socair, nasctha — tacaithe ag faisnéis forbartha fíor-ama.',
     heroSub:
       'Ag aontú teaghlach, gairmithe luathbhlianta grinnfhiosraithe, agus naíolanna ar fud na hÉireann agus na Ríochta Aontaithe.',
-    ctaSignIn: 'Sínigh Isteach',
-    ctaRegister: 'Cruthaigh Cuntas',
+    ctaSignIn: 'Sínigh Isteach (Úsáideoir Ainmnithe)',
     activeTerritoryLabel: 'Dlínse Ghníomhach',
     statutoryFrameworkLabel: 'Curaclam & Rialacha Reachtúla',
     fundingVettingLabel: 'Caighdeán Maoinithe & Grinnfhiosrúcháin',
@@ -233,7 +228,6 @@ const LANGUAGES = {
     newPin: 'PIN Nua',
     extraSessionTitle: 'Iarr Seisiún Breise',
     requestExtraBtn: 'Seol Iarratas Lae Bhreise',
-    statementsTitle: 'Ráitis Táillí & Asbhaintí Maoinithe',
     directChatTitle: 'Comhrá Díreach leis an Duine Lárnach',
     sendPlaceholder: 'Teachtaireacht chuig an seomra...',
     portals: {
@@ -263,8 +257,7 @@ const LANGUAGES = {
     heroTitle: 'Spokojna, połączona opieka — wspierana analizą rozwoju w czasie rzeczywistym.',
     heroSub:
       'Łączymy rodziny, zweryfikowanych opiekunów i przedszkola w Wielkiej Brytanii i Irlandii z pełną zgodnością prawną.',
-    ctaSignIn: 'Zaloguj się',
-    ctaRegister: 'Utwórz Konto',
+    ctaSignIn: 'Logowanie Upoważnionego Użytkownika',
     activeTerritoryLabel: 'Aktywna Jurysdykcja',
     statutoryFrameworkLabel: 'Podstawa Programowa i Przepisy',
     fundingVettingLabel: 'Standard Finansowania i Weryfikacji',
@@ -294,7 +287,6 @@ const LANGUAGES = {
     newPin: 'Nowy PIN',
     extraSessionTitle: 'Zamów Dodatkowy Dzień Opieki',
     requestExtraBtn: 'Wyślij Prośbę o Dodatkowy Dzień',
-    statementsTitle: 'Rachunki i Dofinansowanie',
     directChatTitle: 'Czat z Opiekunem Prowadzącym',
     sendPlaceholder: 'Napisz wiadomość do sali...',
     portals: {
@@ -324,8 +316,7 @@ const LANGUAGES = {
     heroTitle: 'Îngrijire calmă și conectată — susținută de inteligență de dezvoltare în timp real.',
     heroSub:
       'Unim familiile, educatorii verificați și creșele din Marea Britanie și Irlanda cu conformitate legală completă.',
-    ctaSignIn: 'Autentificare',
-    ctaRegister: 'Creează Cont',
+    ctaSignIn: 'Autentificare Utilizator Autorizat',
     activeTerritoryLabel: 'Jurisdicție Activă',
     statutoryFrameworkLabel: 'Curriculum și Reguli Legale',
     fundingVettingLabel: 'Standard Finanțare și Verificare',
@@ -355,7 +346,6 @@ const LANGUAGES = {
     newPin: 'PIN Nou',
     extraSessionTitle: 'Solicită o Zi Suplimentară',
     requestExtraBtn: 'Trimite Cererea',
-    statementsTitle: 'Facturi și Deduceri Finanțare',
     directChatTitle: 'Chat Direct cu Educatorul',
     sendPlaceholder: 'Mesaj către sală...',
     portals: {
@@ -385,8 +375,7 @@ const LANGUAGES = {
     heroTitle: 'پرسکون اور مربوط دیکھ بھال — بچوں کی نشوونما کی بروقت رہنمائی کے ساتھ۔',
     heroSub:
       'برطانیہ اور آئرلینڈ بھر میں خاندانوں، تصدیق شدہ عملے اور نرسریوں کو قانونی تحفظ کے ساتھ جوڑنا۔',
-    ctaSignIn: 'سائن ان کریں',
-    ctaRegister: 'نیا اکاؤنٹ بنائیں',
+    ctaSignIn: 'مجاز صارف سائن ان',
     activeTerritoryLabel: 'فعال علاقہ اور قانون',
     statutoryFrameworkLabel: 'قانونی نصاب اور ضوابط',
     fundingVettingLabel: 'فنڈنگ اور تصدیق کا معیار',
@@ -416,7 +405,6 @@ const LANGUAGES = {
     newPin: 'نیا پن کوڈ',
     extraSessionTitle: 'اضافی دن کی درخواست کریں',
     requestExtraBtn: 'اضافی دن کی درخواست بھیجیں',
-    statementsTitle: 'فیس اسٹیٹمنٹ اور سرکاری فنڈنگ',
     directChatTitle: 'متعلقہ ٹیچر سے براہِ راست بات چیت',
     sendPlaceholder: 'کلاس روم کو پیغام لکھیں...',
     portals: {
@@ -446,8 +434,7 @@ const LANGUAGES = {
     heroTitle: 'رعاية هادئة ومتصلة — مدعومة بذكاء متابعة النمو في الوقت الفعلي.',
     heroSub:
       'نربط العائلات والمربين المعتمدين والحضانات في المملكة المتحدة وأيرلندا مع الامتثال القانوني الكامل.',
-    ctaSignIn: 'تسجيل الدخول',
-    ctaRegister: 'إنشاء حساب جديد',
+    ctaSignIn: 'تسجيل دخول المستخدمين المعتمدين',
     activeTerritoryLabel: 'الولاية القانونية النشطة',
     statutoryFrameworkLabel: 'المنهج واللوائح القانونية',
     fundingVettingLabel: 'معيار التمويل والتدقيق الأمني',
@@ -477,7 +464,6 @@ const LANGUAGES = {
     newPin: 'رمز جديد',
     extraSessionTitle: 'طلب يوم رعاية إضافي',
     requestExtraBtn: 'إرسال طلب يوم إضافي',
-    statementsTitle: 'كشوف الرسوم والتمويل الحكومي',
     directChatTitle: 'محادثة مباشرة مع المربي المسؤول',
     sendPlaceholder: 'اكتب رسالة إلى الغرفة...',
     portals: {
@@ -651,15 +637,13 @@ export default function App() {
   const [activeLawModal, setActiveLawModal] = useState(null);
   const [toastMessage, setToastMessage] = useState('');
 
-  // Supabase Live Connection & Auth State
+  // Supabase Live Connection & Auth State (Named Users Only — Self-Registration Disabled)
   const [dbStatus, setDbStatus] = useState('Connecting to Supabase UK/EU...');
   const [session, setSession] = useState(null);
   const [userProfile, setUserProfile] = useState(null);
-  const [isSignUp, setIsSignUp] = useState(false);
+  const [namedUsersList, setNamedUsersList] = useState([]);
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
-  const [authFullName, setAuthFullName] = useState('');
-  const [authRole, setAuthRole] = useState('setting_manager_dsl');
   const [authLoading, setAuthLoading] = useState(false);
 
   const effectiveRole = session
@@ -674,7 +658,7 @@ export default function App() {
     candidate: 'Job Candidate / Bank Staff',
   };
 
-  // Strict Authentication Gate: Logged-out visitors can ONLY access Home & Sign In
+  // Strict Authentication Gate: Logged-out visitors can ONLY access Home & Named User Sign In
   const ALLOWED_PORTALS_BY_ROLE = {
     site_owner: ['public', 'setting', 'family', 'candidate', 'admin', 'auth'],
     setting_manager_dsl: ['public', 'setting', 'auth'],
@@ -738,6 +722,7 @@ export default function App() {
             if (mounted) setSession(parsed);
             await fetchProfile(parsed.user.id, parsed.access_token);
             await loadLiveAuditLogs(parsed.access_token);
+            await loadNamedUsersDirectory(parsed.access_token);
           }
         }
       } catch (err) {
@@ -762,6 +747,46 @@ export default function App() {
       }
     } catch {
       // Fallback to auth user_metadata if profile row not yet created
+    }
+  };
+
+  const loadNamedUsersDirectory = async (token) => {
+    try {
+      const rows = await sbFetch(
+        '/rest/v1/profiles?select=id,full_name,email,role,vetting_verified,created_at&order=created_at.desc',
+        {},
+        token
+      );
+      if (Array.isArray(rows)) {
+        setNamedUsersList(rows);
+      }
+    } catch {
+      // Only visible to authorized Site Owner / Setting Manager per RLS
+    }
+  };
+
+  const handleUpdateNamedUserRole = async (targetUserId, newRole) => {
+    if (!session?.access_token) return;
+    try {
+      await sbFetch(
+        `/rest/v1/profiles?id=eq.${targetUserId}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ role: newRole }),
+        },
+        session.access_token
+      );
+      setNamedUsersList((prev) =>
+        prev.map((u) => (u.id === targetUserId ? { ...u, role: newRole } : u))
+      );
+      appendAudit(
+        'Staff & Governance',
+        `Updated named user role to ${ROLE_LABELS[newRole]}`,
+        'Role-Based Access Control (UK GDPR Art. 32)'
+      );
+      notify(`Updated named user role to ${ROLE_LABELS[newRole]} ✓`);
+    } catch (err) {
+      notify(`Role update notice: ${err.message}`);
     }
   };
 
@@ -793,65 +818,30 @@ export default function App() {
     }
   };
 
-  // Sign Up / Sign In Handler
+  // Named-User Sign-In Handler (Invite-Only / Admin-Provisioned)
   const handleAuthSubmit = async (e) => {
     e.preventDefault();
     setAuthLoading(true);
     try {
-      if (isSignUp) {
-        const res = await sbFetch('/auth/v1/signup', {
-          method: 'POST',
-          body: JSON.stringify({
-            email: authEmail.trim(),
-            password: authPassword,
-            data: { full_name: authFullName.trim(), role: authRole },
-          }),
-        });
-        if (res?.access_token && res?.user) {
-          localStorage.setItem('ap_care_session', JSON.stringify(res));
-          setSession(res);
-          await sbFetch(
-            '/rest/v1/profiles',
-            {
-              method: 'POST',
-              headers: { Prefer: 'return=representation' },
-              body: JSON.stringify({
-                id: res.user.id,
-                full_name: authFullName.trim() || authEmail.split('@')[0],
-                email: authEmail.trim(),
-                role: authRole,
-                preferred_language: langKey,
-              }),
-            },
-            res.access_token
-          );
-          await fetchProfile(res.user.id, res.access_token);
-          setActivePortal(DEFAULT_PORTAL_BY_ROLE[authRole] || 'public');
-          notify(`Account created (${ROLE_LABELS[authRole]}) & signed in to AP Care Live!`);
-        } else {
-          notify('Account registered! Please check your email or sign in now.');
-          setIsSignUp(false);
-        }
-      } else {
-        const res = await sbFetch('/auth/v1/token?grant_type=password', {
-          method: 'POST',
-          body: JSON.stringify({
-            email: authEmail.trim(),
-            password: authPassword,
-          }),
-        });
-        if (res?.access_token && res?.user) {
-          localStorage.setItem('ap_care_session', JSON.stringify(res));
-          setSession(res);
-          await fetchProfile(res.user.id, res.access_token);
-          await loadLiveAuditLogs(res.access_token);
-          const role = res.user?.user_metadata?.role || 'setting_manager_dsl';
-          setActivePortal(DEFAULT_PORTAL_BY_ROLE[role] || 'public');
-          notify(`Signed in as ${res.user.email} ✓`);
-        }
+      const res = await sbFetch('/auth/v1/token?grant_type=password', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: authEmail.trim(),
+          password: authPassword,
+        }),
+      });
+      if (res?.access_token && res?.user) {
+        localStorage.setItem('ap_care_session', JSON.stringify(res));
+        setSession(res);
+        await fetchProfile(res.user.id, res.access_token);
+        await loadLiveAuditLogs(res.access_token);
+        await loadNamedUsersDirectory(res.access_token);
+        const role = res.user?.user_metadata?.role || 'guardian';
+        setActivePortal(DEFAULT_PORTAL_BY_ROLE[role] || 'public');
+        notify(`Signed in as ${res.user.email} ✓`);
       }
     } catch (err) {
-      notify(`Auth notice: ${err.message}`);
+      notify(`Sign-in denied: ${err.message}`);
     } finally {
       setAuthLoading(false);
     }
@@ -875,7 +865,7 @@ export default function App() {
       actorOverride ||
       userProfile?.full_name ||
       session?.user?.email ||
-      'Authenticated Practitioner';
+      'Authenticated Named User';
     const hash = `sha256:${Math.random().toString(16).slice(2, 6)}...${Math.random().toString(16).slice(2, 6)}`;
     const newEntry = {
       id: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
@@ -1366,7 +1356,7 @@ export default function App() {
                   <div className="flex items-center gap-1.5">
                     <span className="text-lg font-extrabold tracking-tight text-[#1F2933]">AP Care</span>
                     <span className="rounded-full bg-[#EBF3F5] px-2 py-0.5 text-[10px] font-bold text-[#2C5E6A]">
-                      LIVE
+                      NAMED USERS
                     </span>
                   </div>
                   <p className="text-[11px] text-[#6B7280] hidden sm:block">{lang.brandSub}</p>
@@ -1433,14 +1423,14 @@ export default function App() {
                   onClick={() => setActivePortal('auth')}
                   className="inline-flex items-center gap-1 rounded-xl bg-[#2C5E6A] px-3 py-2 text-xs font-bold text-white hover:bg-[#1E4650] cursor-pointer"
                 >
-                  <LogIn className="h-3.5 w-3.5" />
-                  <span>Sign In / Register</span>
+                  <Lock className="h-3.5 w-3.5" />
+                  <span>Named User Sign In</span>
                 </button>
               )}
             </div>
           </div>
 
-          {/* Role-Filtered Portal Switcher Strip (Unauthenticated users only see Home & Sign In) */}
+          {/* Role-Filtered Portal Switcher Strip */}
           <nav className="mt-2.5 flex items-center gap-1.5 overflow-x-auto pb-1">
             {[
               { id: 'public', label: lang.portals.public, icon: Sparkles },
@@ -1481,31 +1471,31 @@ export default function App() {
       {/* MAIN CONTENT AREA */}
       <main className="mx-auto max-w-7xl px-3 sm:px-6 py-6">
         {/* ================================================================= */}
-        {/* 0. AUTHENTICATION & ACCOUNT PORTAL                                */}
+        {/* 0. INVITE-ONLY NAMED USER SIGN-IN PORTAL                          */}
         {/* ================================================================= */}
         {activePortal === 'auth' && (
           <div className="mx-auto max-w-md rounded-3xl bg-white p-6 sm:p-8 border border-[#E5E2D9] shadow-xs space-y-5">
             <div>
-              <span className="rounded-full bg-[#EBF3F5] px-3 py-1 text-[11px] font-bold text-[#2C5E6A]">
-                UK &amp; EU GDPR Authentication
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-200 px-3 py-1 text-[11px] font-bold text-amber-900">
+                <Lock className="h-3 w-3" />
+                Invite-Only &bull; Named Users Only
               </span>
               <h1 className="mt-2 text-2xl font-extrabold text-[#1F2933]">
-                {session
-                  ? 'Account & Role Settings'
-                  : isSignUp
-                  ? 'Create AP Care Account'
-                  : 'Sign In to AP Care'}
+                {session ? 'Named User Account' : 'Sign In to AP Care'}
               </h1>
               <p className="mt-1 text-xs text-[#6B7280]">
-                Connected to <code>{SUPABASE_URL}</code>
+                Public self-registration is disabled. Access is restricted to named accounts provisioned by your Setting Manager or Site Owner.
               </p>
             </div>
 
             {session ? (
               <div className="space-y-4 text-xs">
-                <div className="rounded-2xl bg-[#FAF9F5] p-4 border border-[#E5E2D9] space-y-1">
+                <div className="rounded-2xl bg-[#FAF9F5] p-4 border border-[#E5E2D9] space-y-1.5">
                   <p>
-                    <strong>Signed in as:</strong> {session.user.email}
+                    <strong>Named User:</strong> {userProfile?.full_name || session.user.email}
+                  </p>
+                  <p>
+                    <strong>Email:</strong> {session.user.email}
                   </p>
                   <p>
                     <strong>Assigned Role:</strong> {ROLE_LABELS[effectiveRole]}
@@ -1521,44 +1511,14 @@ export default function App() {
               </div>
             ) : (
               <form onSubmit={handleAuthSubmit} className="space-y-3.5">
-                {isSignUp && (
-                  <>
-                    <div>
-                      <label className="block text-xs font-bold text-[#374151] mb-1">Full Name</label>
-                      <input
-                        type="text"
-                        required
-                        value={authFullName}
-                        onChange={(e) => setAuthFullName(e.target.value)}
-                        placeholder="e.g. Rachel Bennett"
-                        className="w-full rounded-xl border border-[#CBD5E1] bg-[#FAF9F5] px-3.5 py-2.5 text-xs"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-bold text-[#374151] mb-1">Portal Role</label>
-                      <select
-                        value={authRole}
-                        onChange={(e) => setAuthRole(e.target.value)}
-                        className="w-full rounded-xl border border-[#CBD5E1] bg-[#FAF9F5] px-3.5 py-2.5 text-xs font-semibold"
-                      >
-                        <option value="setting_manager_dsl">Setting Manager &amp; DSL</option>
-                        <option value="floor_practitioner">Floor Practitioner</option>
-                        <option value="guardian">Family / Guardian</option>
-                        <option value="candidate">Job Candidate / Bank Staff</option>
-                        <option value="site_owner">Site Owner</option>
-                      </select>
-                    </div>
-                  </>
-                )}
-
                 <div>
-                  <label className="block text-xs font-bold text-[#374151] mb-1">Email Address</label>
+                  <label className="block text-xs font-bold text-[#374151] mb-1">Authorized Email Address</label>
                   <input
                     type="email"
                     required
                     value={authEmail}
                     onChange={(e) => setAuthEmail(e.target.value)}
-                    placeholder="you@example.co.uk"
+                    placeholder="named.user@yoursetting.co.uk"
                     className="w-full rounded-xl border border-[#CBD5E1] bg-[#FAF9F5] px-3.5 py-2.5 text-xs"
                   />
                 </div>
@@ -1568,10 +1528,9 @@ export default function App() {
                   <input
                     type="password"
                     required
-                    minLength={6}
                     value={authPassword}
                     onChange={(e) => setAuthPassword(e.target.value)}
-                    placeholder="Minimum 6 characters"
+                    placeholder="Enter your assigned password"
                     className="w-full rounded-xl border border-[#CBD5E1] bg-[#FAF9F5] px-3.5 py-2.5 text-xs"
                   />
                 </div>
@@ -1581,15 +1540,7 @@ export default function App() {
                   disabled={authLoading}
                   className="w-full rounded-2xl bg-[#2C5E6A] py-3 text-xs sm:text-sm font-bold text-white hover:bg-[#1E4650] disabled:opacity-50 cursor-pointer"
                 >
-                  {authLoading ? 'Connecting...' : isSignUp ? 'Create Account & Sign In' : 'Sign In'}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setIsSignUp(!isSignUp)}
-                  className="w-full text-center text-xs font-bold text-[#2C5E6A] hover:underline pt-1 cursor-pointer"
-                >
-                  {isSignUp ? 'Already have an account? Sign In' : 'Need an account? Register here'}
+                  {authLoading ? 'Verifying Credentials...' : 'Sign In as Named User'}
                 </button>
               </form>
             )}
@@ -1623,29 +1574,14 @@ export default function App() {
                       <ChevronRight className="h-4 w-4" />
                     </button>
                   ) : (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsSignUp(false);
-                          setActivePortal('auth');
-                        }}
-                        className="inline-flex items-center gap-2 rounded-2xl bg-[#2C5E6A] px-5 py-3 text-sm font-semibold text-white hover:bg-[#1E4650] cursor-pointer"
-                      >
-                        <LogIn className="h-4 w-4" />
-                        <span>{lang.ctaSignIn}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsSignUp(true);
-                          setActivePortal('auth');
-                        }}
-                        className="inline-flex items-center gap-2 rounded-2xl bg-[#C86D51] px-5 py-3 text-sm font-semibold text-white hover:bg-[#B25A3F] cursor-pointer"
-                      >
-                        <span>{lang.ctaRegister}</span>
-                      </button>
-                    </>
+                    <button
+                      type="button"
+                      onClick={() => setActivePortal('auth')}
+                      className="inline-flex items-center gap-2 rounded-2xl bg-[#2C5E6A] px-5 py-3 text-sm font-semibold text-white hover:bg-[#1E4650] cursor-pointer"
+                    >
+                      <Lock className="h-4 w-4" />
+                      <span>{lang.ctaSignIn}</span>
+                    </button>
                   )}
                 </div>
               </div>
@@ -1669,7 +1605,7 @@ export default function App() {
               </div>
             </section>
 
-            {/* Three Core Ecosystem Pillars (Protected Behind Sign-In) */}
+            {/* Three Core Ecosystem Pillars */}
             <section className="grid gap-5 md:grid-cols-3">
               <div className="rounded-3xl bg-white p-6 border border-[#E5E2D9] shadow-xs space-y-3">
                 <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#EBF3F5] text-[#2C5E6A]">
@@ -2571,7 +2507,7 @@ export default function App() {
                   <div>
                     <h1 className="text-xl font-extrabold text-[#1F2933]">{lang.familyHeading}</h1>
                     <p className="text-xs text-[#6B7280]">
-                      Account: {session.user.email} &bull; Language: <strong>{lang.label}</strong>
+                      Named Guardian: {session.user.email} &bull; Language: <strong>{lang.label}</strong>
                     </p>
                   </div>
                   <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">
@@ -2737,7 +2673,7 @@ export default function App() {
                 <h1 className="text-lg font-extrabold text-[#1F2933]">
                   {userProfile?.full_name || session.user.email}
                 </h1>
-                <p className="text-xs text-emerald-700 font-bold">Safer Recruitment Passport</p>
+                <p className="text-xs text-emerald-700 font-bold">Named Safer Recruitment Passport</p>
               </div>
               <div className="space-y-2 text-xs">
                 <div className="rounded-xl bg-[#FAF9F5] p-3 border border-[#E5E2D9]">
@@ -2793,38 +2729,93 @@ export default function App() {
         )}
 
         {/* ================================================================= */}
-        {/* 5. SITE OWNER & PLATFORM ADMIN CONSOLE (SITE OWNER ONLY)          */}
+        {/* 5. SITE OWNER & NAMED USERS GOVERNANCE CONSOLE (SITE OWNER ONLY)  */}
         {/* ================================================================= */}
         {session && activePortal === 'admin' && effectiveRole === 'site_owner' && (
-          <div className="rounded-3xl bg-white p-6 border border-[#E5E2D9] shadow-xs space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h1 className="text-xl font-extrabold text-[#1F2933]">AP Care Platform Owner Console</h1>
-                <p className="text-xs text-[#6B7280]">
-                  Multi-tenant UK &amp; Ireland nursery governance, vetting oversight &amp; GDPR data residency status.
-                </p>
+          <div className="space-y-5">
+            <div className="rounded-3xl bg-white p-6 border border-[#E5E2D9] shadow-xs space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h1 className="text-xl font-extrabold text-[#1F2933]">AP Care Platform Owner Console</h1>
+                  <p className="text-xs text-[#6B7280]">
+                    Named-user access control, UK &amp; Ireland nursery governance &amp; GDPR data residency.
+                  </p>
+                </div>
+                <span className="rounded-full bg-[#EBF3F5] px-3 py-1 text-xs font-bold text-[#2C5E6A]">
+                  UK / EU Data Residency Active
+                </span>
               </div>
-              <span className="rounded-full bg-[#EBF3F5] px-3 py-1 text-xs font-bold text-[#2C5E6A]">
-                UK / EU Data Residency Active
-              </span>
+
+              <div className="grid gap-4 sm:grid-cols-3">
+                <div className="rounded-2xl bg-[#FAF9F5] p-4 border border-[#E5E2D9]">
+                  <span className="text-xs font-bold text-[#6B7280]">Active Jurisdiction</span>
+                  <p className="mt-1 text-xl font-extrabold text-[#1F2933]">{territory.name}</p>
+                  <p className="text-xs text-emerald-700">{territory.regulator}</p>
+                </div>
+                <div className="rounded-2xl bg-[#FAF9F5] p-4 border border-[#E5E2D9]">
+                  <span className="text-xs font-bold text-[#6B7280]">Named Users Registered</span>
+                  <p className="mt-1 text-xl font-extrabold text-[#2C5E6A]">{namedUsersList.length}</p>
+                  <p className="text-xs text-[#4B5563]">Provisioned via Supabase Auth</p>
+                </div>
+                <div className="rounded-2xl bg-[#FAF9F5] p-4 border border-[#E5E2D9]">
+                  <span className="text-xs font-bold text-[#6B7280]">Database Endpoint</span>
+                  <p className="mt-1 text-sm font-extrabold text-emerald-700">UK/EU Connected ✓</p>
+                  <p className="text-xs text-[#4B5563]">{SUPABASE_URL}</p>
+                </div>
+              </div>
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-3">
-              <div className="rounded-2xl bg-[#FAF9F5] p-4 border border-[#E5E2D9]">
-                <span className="text-xs font-bold text-[#6B7280]">Active Jurisdiction</span>
-                <p className="mt-1 text-xl font-extrabold text-[#1F2933]">{territory.name}</p>
-                <p className="text-xs text-emerald-700">{territory.regulator}</p>
+            {/* Named Users Directory & Role Assignment */}
+            <div className="rounded-3xl bg-white p-6 border border-[#E5E2D9] shadow-xs space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-lg font-bold text-[#1F2933] flex items-center gap-2">
+                    <UserCheck className="h-5 w-5 text-[#2C5E6A]" />
+                    <span>Authorized Named Users Directory</span>
+                  </h2>
+                  <p className="text-xs text-[#6B7280]">
+                    Add new named users via <strong>Supabase Dashboard &rarr; Authentication &rarr; Users &rarr; Add User</strong>, then assign their portal role below.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => session?.access_token && loadNamedUsersDirectory(session.access_token)}
+                  className="rounded-xl bg-[#EBF3F5] px-3 py-1.5 text-xs font-bold text-[#2C5E6A] hover:bg-[#DCE9EC] cursor-pointer"
+                >
+                  Refresh List
+                </button>
               </div>
-              <div className="rounded-2xl bg-[#FAF9F5] p-4 border border-[#E5E2D9]">
-                <span className="text-xs font-bold text-[#6B7280]">Live Session Events</span>
-                <p className="mt-1 text-xl font-extrabold text-[#2C5E6A]">{auditLogs.length}</p>
-                <p className="text-xs text-[#4B5563]">PostgreSQL Append-Only Audit Chain</p>
-              </div>
-              <div className="rounded-2xl bg-[#FAF9F5] p-4 border border-[#E5E2D9]">
-                <span className="text-xs font-bold text-[#6B7280]">Database Endpoint</span>
-                <p className="mt-1 text-sm font-extrabold text-emerald-700">UK/EU Connected ✓</p>
-                <p className="text-xs text-[#4B5563]">{SUPABASE_URL}</p>
-              </div>
+
+              {namedUsersList.length === 0 ? (
+                <p className="rounded-2xl bg-[#FAF9F5] p-4 border border-[#E5E2D9] text-xs text-[#6B7280]">
+                  No profile rows found yet. Once named users are added in Supabase Authentication, their roles appear here.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {namedUsersList.map((u) => (
+                    <div
+                      key={u.id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#FAF9F5] p-3.5 border border-[#E5E2D9] text-xs"
+                    >
+                      <div>
+                        <p className="font-bold text-[#1F2933]">{u.full_name || u.email}</p>
+                        <p className="text-[#6B7280]">{u.email}</p>
+                      </div>
+                      <select
+                        value={u.role}
+                        onChange={(e) => handleUpdateNamedUserRole(u.id, e.target.value)}
+                        className="rounded-xl border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-bold text-[#1F2933]"
+                      >
+                        <option value="site_owner">Site Owner</option>
+                        <option value="setting_manager_dsl">Setting Manager &amp; DSL</option>
+                        <option value="floor_practitioner">Floor Practitioner</option>
+                        <option value="guardian">Family / Guardian</option>
+                        <option value="candidate">Job Candidate / Bank Staff</option>
+                      </select>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         )}
