@@ -41,18 +41,26 @@ import {
 // ============================================================================
 // LIVE SUPABASE CONFIGURATION (UK / EU GDPR SOVEREIGN BACKEND)
 // ============================================================================
-const SUPABASE_URL = 'https://znyvqgtzzfgwddvoixgd.supabase.co';
-const SUPABASE_ANON_KEY =
+const DEFAULT_SUPABASE_URL = 'https://znyvqgtzzfgwddvoixgd.supabase.co';
+const DEFAULT_SUPABASE_ANON_KEY =
   'sb_publishable_SNS5TID7TmDhJV82uEy9vg_Jf0lRZ0Z';
 
+function getSupabaseConfig() {
+  return {
+    url: localStorage.getItem('ap_care_sb_url') || DEFAULT_SUPABASE_URL,
+    anonKey: localStorage.getItem('ap_care_sb_anon_key') || DEFAULT_SUPABASE_ANON_KEY,
+  };
+}
+
 async function sbFetch(path, options = {}, token = null) {
+  const { url, anonKey } = getSupabaseConfig();
   const headers = {
-    apikey: SUPABASE_ANON_KEY,
-    Authorization: `Bearer ${token || SUPABASE_ANON_KEY}`,
+    apikey: anonKey,
+    Authorization: `Bearer ${token || anonKey}`,
     'Content-Type': 'application/json',
     ...(options.headers || {}),
   };
-  const res = await fetch(`${SUPABASE_URL}${path}`, {
+  const res = await fetch(`${url}${path}`, {
     ...options,
     headers,
   });
@@ -628,6 +636,10 @@ export default function App() {
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
+  const [showKeyConfig, setShowKeyConfig] = useState(false);
+  const [customAnonKey, setCustomAnonKey] = useState(
+    () => localStorage.getItem('ap_care_sb_anon_key') || ''
+  );
 
   // Site Owner Multi-Tenant Settings Registry & Named Users Directory
   const [settingsList, setSettingsList] = useState([]);
@@ -721,11 +733,14 @@ export default function App() {
   // ============================================================================
   // SUPABASE PROFILE, SETTINGS DIRECTORY, NAMED USERS & CHILDREN LOADERS
   // ============================================================================
-  const loadSettingChildren = async (settingId, token) => {
-    if (!settingId || !token) return;
+  const loadSettingChildren = async (settingId, token, roleOverride = null) => {
+    if (!token) return;
+    const activeRole = roleOverride || userProfile?.role || session?.user?.user_metadata?.role;
+    if (!settingId && activeRole !== 'site_owner') return;
     try {
+      const filter = settingId ? `setting_id=eq.${settingId}&` : '';
       const rows = await sbFetch(
-        `/rest/v1/children?setting_id=eq.${settingId}&select=id,setting_id,room_id,guardian_id,first_name,last_name,date_of_birth,allergies,funding_code,pickup_pin,created_at&order=first_name.asc`,
+        `/rest/v1/children?${filter}select=id,setting_id,room_id,guardian_id,first_name,last_name,date_of_birth,allergies,funding_code,pickup_pin,created_at&order=first_name.asc`,
         {},
         token
       );
@@ -735,8 +750,8 @@ export default function App() {
           setSelectedQuickChild(`${rows[0].first_name} ${rows[0].last_name.charAt(0)}.`);
         }
       }
-    } catch {
-      // Strictly scoped to user's assigned setting_id per RLS
+    } catch (err) {
+      notify(`Roster load notice: ${err.message}`);
     }
   };
 
@@ -806,9 +821,7 @@ export default function App() {
       );
       if (Array.isArray(rows) && rows[0]) {
         setUserProfile(rows[0]);
-        if (rows[0].setting_id) {
-          await loadSettingChildren(rows[0].setting_id, token);
-        }
+        await loadSettingChildren(rows[0].setting_id, token, rows[0].role);
         return rows[0];
       }
     } catch {
@@ -935,6 +948,50 @@ export default function App() {
       notify(`Created childcare setting "${newSettingName.trim()}" ✓`);
     } catch (err) {
       notify(`Setting creation notice: ${err.message}`);
+    }
+  };
+
+  // Site Owner: 1-Click Seed 2 Demo Settings for Segregation Testing
+  const handleSeedDemoSettings = async () => {
+    if (!session?.access_token) return;
+    try {
+      const created = await sbFetch(
+        '/rest/v1/settings',
+        {
+          method: 'POST',
+          headers: { Prefer: 'return=representation' },
+          body: JSON.stringify([
+            {
+              name: 'Setting A — Meadowbrook Nursery (England)',
+              territory: 'england',
+              regulator_urn: 'EY-DEMO-101',
+              currency_symbol: '£',
+              is_approved: true,
+            },
+            {
+              name: 'Setting B — Oakwood Creche (Ireland)',
+              territory: 'ireland',
+              regulator_urn: 'TUSLA-DEMO-202',
+              currency_symbol: '€',
+              is_approved: true,
+            },
+          ]),
+        },
+        session.access_token
+      );
+      if (Array.isArray(created)) {
+        setSettingsList((prev) => [...prev, ...created]);
+      } else {
+        await loadSettingsDirectory(session.access_token);
+      }
+      appendAudit(
+        'Staff & Governance',
+        'Site Owner created 2 demo settings (Setting A & Setting B) for segregation testing',
+        'Multi-Tenant Data Isolation'
+      );
+      notify('Created 2 demo settings: Setting A & Setting B ✓');
+    } catch (err) {
+      notify(`Demo settings notice: ${err.message}`);
     }
   };
 
@@ -1725,6 +1782,43 @@ export default function App() {
                 {authLoading ? 'Authenticating...' : 'Sign In as Named User'}
               </button>
             </form>
+
+            {/* Quick Supabase Anon Key Helper */}
+            <div className="pt-2 border-t border-[#E5E2D9]">
+              <button
+                type="button"
+                onClick={() => setShowKeyConfig((v) => !v)}
+                className="text-[11px] font-bold text-[#2C5E6A] hover:underline cursor-pointer"
+              >
+                {showKeyConfig ? 'Hide API Key Setup' : 'Configure Supabase Project API Key'}
+              </button>
+              {showKeyConfig && (
+                <div className="mt-2.5 space-y-2 rounded-2xl bg-[#FAF9F5] p-3 border border-[#E5E2D9]">
+                  <p className="text-[11px] text-[#4B5563]">
+                    Paste your <strong>Publishable key</strong> (<code>sb_publishable_...</code>) or <strong>Legacy anon public key</strong> (<code>eyJ...</code>) from Supabase &rarr; <strong>Project Settings &rarr; API Keys</strong>:
+                  </p>
+                  <input
+                    type="text"
+                    value={customAnonKey}
+                    onChange={(e) => setCustomAnonKey(e.target.value)}
+                    placeholder="sb_publishable_... or eyJhbGciOi..."
+                    className="w-full rounded-xl border border-[#CBD5E1] bg-white px-3 py-2 text-xs font-mono"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!customAnonKey.trim()) return;
+                      localStorage.setItem('ap_care_sb_anon_key', customAnonKey.trim());
+                      setShowKeyConfig(false);
+                      notify('Supabase API Key saved! You can sign in now.');
+                    }}
+                    className="w-full rounded-xl bg-[#C86D51] py-2 text-xs font-bold text-white hover:bg-[#B25A3F] cursor-pointer"
+                  >
+                    Save Supabase Key
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         )}
 
@@ -2099,9 +2193,24 @@ export default function App() {
                         Add children manually to your setting. Registered children appear as 1-tap buttons on the 15-Second Floor Quick-Log bar.
                       </p>
                     </div>
-                    <span className="rounded-full bg-[#EBF3F5] px-3 py-1 text-xs font-bold text-[#2C5E6A]">
-                      {childrenRoster.length} Enrolled
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          loadSettingChildren(
+                            userProfile?.setting_id,
+                            session?.access_token,
+                            effectiveRole
+                          )
+                        }
+                        className="rounded-full bg-white border border-[#CBD5E1] px-3 py-1 text-xs font-bold text-[#2C5E6A] hover:bg-[#EBF3F5] cursor-pointer"
+                      >
+                        Refresh Roster
+                      </button>
+                      <span className="rounded-full bg-[#EBF3F5] px-3 py-1 text-xs font-bold text-[#2C5E6A]">
+                        {childrenRoster.length} Enrolled
+                      </span>
+                    </div>
                   </div>
 
                   <form onSubmit={handleAddChildManually} className="grid gap-3 sm:grid-cols-6">
@@ -3063,9 +3172,18 @@ export default function App() {
                       Each setting gets its own isolated database boundary so providers never see another nursery&apos;s children or staff.
                     </p>
                   </div>
-                  <span className="rounded-full bg-white px-3 py-1 text-xs font-bold text-[#2C5E6A] border border-[#E5E2D9]">
-                    {settingsList.length} Registered Settings
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleSeedDemoSettings}
+                      className="rounded-full bg-[#C86D51] px-3 py-1 text-xs font-bold text-white hover:bg-[#B25A3F] cursor-pointer"
+                    >
+                      + Create 2 Demo Settings (Test Segregation)
+                    </button>
+                    <span className="rounded-full bg-white px-3 py-1 text-xs font-bold text-[#2C5E6A] border border-[#E5E2D9]">
+                      {settingsList.length} Registered Settings
+                    </span>
+                  </div>
                 </div>
 
                 <form onSubmit={handleCreateSetting} className="grid gap-2.5 sm:grid-cols-4">
