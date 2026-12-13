@@ -92,9 +92,9 @@ const DEVELOPMENTAL_AREAS = [
 ];
 
 const STORAGE_KEYS = {
-  USER: "apcare_live_user_v2",
-  OUTBOX: "apcare_live_outbox_v2",
-  FRAMEWORK: "apcare_live_framework_v2",
+  USER: "apcare_live_user_v3",
+  OUTBOX: "apcare_live_outbox_v3",
+  FRAMEWORK: "apcare_live_framework_v3",
 };
 
 const SITE_OWNER_EMAILS = ["elee21@outlook.com"];
@@ -154,8 +154,24 @@ export default function App() {
   // Auth & Tenant State
   const [currentUser, setCurrentUser] = useState(() => {
     try {
+      // Purge any legacy v1/v2 cached sessions that may contain stale E. Lee state
+      localStorage.removeItem("apcare_live_user_v2");
+      localStorage.removeItem("apcare_live_user_v1");
       const saved = localStorage.getItem(STORAGE_KEYS.USER);
-      return saved ? JSON.parse(saved) : null;
+      if (!saved) return null;
+      const parsed = JSON.parse(saved);
+      if (!parsed?.email) return null;
+      const normalizedEmail = parsed.email.trim().toLowerCase();
+      // Hard guard: never allow non-owner emails to carry site_owner role or E. Lee display name
+      if (!SITE_OWNER_EMAILS.includes(normalizedEmail)) {
+        return {
+          ...parsed,
+          email: normalizedEmail,
+          name: parsed.name?.includes("E. Lee") ? normalizedEmail.split("@")[0] : parsed.name,
+          role: parsed.role === "site_owner" ? "setting_manager_dsl" : parsed.role,
+        };
+      }
+      return parsed;
     } catch {
       return null;
     }
@@ -205,6 +221,16 @@ export default function App() {
   const [checkedInChildIds, setCheckedInChildIds] = useState([]);
   const [selectedChildId, setSelectedChildId] = useState("");
   const [rosterSearch, setRosterSearch] = useState("");
+
+  // Enrol New Child Form State
+  const [showAddChildForm, setShowAddChildForm] = useState(false);
+  const [newChildFirstName, setNewChildFirstName] = useState("");
+  const [newChildLastName, setNewChildLastName] = useState("");
+  const [newChildDob, setNewChildDob] = useState("2024-01-15");
+  const [newChildRoomId, setNewChildRoomId] = useState("r-baby");
+  const [newChildAllergies, setNewChildAllergies] = useState("None");
+  const [newChildKeyPerson, setNewChildKeyPerson] = useState("");
+  const [newChildFundingCode, setNewChildFundingCode] = useState("");
 
   // Daily Floor Logs
   const [dailyLogs, setDailyLogs] = useState([]);
@@ -296,40 +322,54 @@ export default function App() {
   // Load isolated tenant workspace whenever currentUser changes
   useEffect(() => {
     if (!currentUser?.email) return;
-    const emailKey = currentUser.email.toLowerCase();
+    const emailKey = currentUser.email.trim().toLowerCase();
     const isPrimarySiteOwner = SITE_OWNER_EMAILS.includes(emailKey);
-    const tenantStorageKey = `apcare_tenant_data_v2_${emailKey}`;
+    const tenantStorageKey = `apcare_tenant_data_v3_${emailKey}`;
+
+    // Purge any legacy v2 tenant keys that could leak data across accounts
+    try {
+      Object.keys(localStorage).forEach((k) => {
+        if (k.startsWith("apcare_tenant_data_v2_")) {
+          localStorage.removeItem(k);
+        }
+      });
+    } catch {
+      // Ignore storage errors
+    }
 
     try {
       const savedTenant = localStorage.getItem(tenantStorageKey);
       if (savedTenant) {
         const parsed = JSON.parse(savedTenant);
-        setActiveSetting(parsed.activeSetting);
-        setRooms(parsed.rooms || DEFAULT_ROOMS_TEMPLATE);
-        setChildrenRoster(parsed.childrenRoster || []);
-        setCheckedInChildIds(parsed.checkedInChildIds || []);
-        setDailyLogs(parsed.dailyLogs || []);
-        setSleepLogs(parsed.sleepLogs || []);
-        setAccidentReports(parsed.accidentReports || []);
-        setMedicationLogs(parsed.medicationLogs || []);
-        setIlpPlans(parsed.ilpPlans || []);
-        setChildObservations(parsed.childObservations || []);
-        setProvisionRecords(parsed.provisionRecords || []);
-        setIlpReviews(parsed.ilpReviews || []);
-        setSafeguardingRecords(parsed.safeguardingRecords || []);
-        setInvoices(parsed.invoices || []);
-        setMessages(parsed.messages || []);
-        setScrEntries(parsed.scrEntries || []);
-        setAuditLogs(parsed.auditLogs || []);
-        const firstChild = (parsed.childrenRoster || [])[0]?.id || "";
-        setSelectedChildId(firstChild);
-        setNewLogChildId(firstChild);
-        setNewAccidentChildId(firstChild);
-        setNewMedChildId(firstChild);
-        setObsChildId(firstChild);
-        setIlpChildId(firstChild);
-        setProvChildId(firstChild);
-        return;
+        // Reject cached tenant data if ownerEmail does not strictly match currentUser
+        if (parsed.activeSetting?.ownerEmail?.toLowerCase() === emailKey) {
+          setActiveSetting(parsed.activeSetting);
+          setRooms(parsed.rooms || DEFAULT_ROOMS_TEMPLATE);
+          setChildrenRoster(parsed.childrenRoster || []);
+          setCheckedInChildIds(parsed.checkedInChildIds || []);
+          setDailyLogs(parsed.dailyLogs || []);
+          setSleepLogs(parsed.sleepLogs || []);
+          setAccidentReports(parsed.accidentReports || []);
+          setMedicationLogs(parsed.medicationLogs || []);
+          setIlpPlans(parsed.ilpPlans || []);
+          setChildObservations(parsed.childObservations || []);
+          setProvisionRecords(parsed.provisionRecords || []);
+          setIlpReviews(parsed.ilpReviews || []);
+          setSafeguardingRecords(parsed.safeguardingRecords || []);
+          setInvoices(parsed.invoices || []);
+          setMessages(parsed.messages || []);
+          setScrEntries(parsed.scrEntries || []);
+          setAuditLogs(parsed.auditLogs || []);
+          const firstChild = (parsed.childrenRoster || [])[0]?.id || "";
+          setSelectedChildId(firstChild);
+          setNewLogChildId(firstChild);
+          setNewAccidentChildId(firstChild);
+          setNewMedChildId(firstChild);
+          setObsChildId(firstChild);
+          setIlpChildId(firstChild);
+          setProvChildId(firstChild);
+          return;
+        }
       }
     } catch {
       // Fall through to clean tenant initialization
@@ -384,10 +424,13 @@ export default function App() {
       setProvChildId("c-03");
     } else {
       // Strictly isolated clean workspace for any other user (e.g., andrewpiper87@gmail.com)
-      const personalLabel = currentUser.name || emailKey.split("@")[0];
+      const safeName =
+        currentUser.name && !currentUser.name.includes("E. Lee")
+          ? currentUser.name
+          : emailKey.split("@")[0];
       setActiveSetting({
         id: `setting-${emailKey.replace(/[^a-z0-9]/g, "-")}`,
-        name: `${personalLabel}'s Childcare Setting`,
+        name: `${safeName}'s Childcare Setting`,
         ownerEmail: emailKey,
         territory: "england",
         regulatorUrn: "NEW-SETTING",
@@ -412,7 +455,7 @@ export default function App() {
       setAuditLogs([
         {
           id: `aud-${Date.now()}`,
-          actorName: personalLabel,
+          actorName: safeName,
           category: "Tenant Isolation",
           actionDescription: `Initialized isolated workspace for ${emailKey}. Zero cross-tenant records loaded.`,
           legalBasis: "UK GDPR Art. 32 / Multi-Tenant RLS",
@@ -430,16 +473,55 @@ export default function App() {
     }
   }, [currentUser]);
 
+  // Verify live Supabase session & profile when accessToken is present
+  useEffect(() => {
+    if (!currentUser?.accessToken || !supabaseUrl || !supabaseAnonKey) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(`${supabaseUrl}/auth/v1/user`, {
+          headers: {
+            apikey: supabaseAnonKey,
+            Authorization: `Bearer ${currentUser.accessToken}`,
+          },
+        });
+        if (!res.ok) {
+          if (!cancelled) handleSignOut();
+          return;
+        }
+        const authUser = await res.json();
+        const verifiedEmail = (authUser.email || "").trim().toLowerCase();
+        if (!cancelled && verifiedEmail && verifiedEmail !== currentUser.email.toLowerCase()) {
+          const isOwner = SITE_OWNER_EMAILS.includes(verifiedEmail);
+          setCurrentUser({
+            id: authUser.id,
+            email: verifiedEmail,
+            name: isOwner
+              ? "E. Lee (Site Owner)"
+              : authUser.user_metadata?.full_name || verifiedEmail.split("@")[0],
+            role: isOwner ? "site_owner" : "setting_manager_dsl",
+            accessToken: currentUser.accessToken,
+          });
+        }
+      } catch {
+        // Keep offline session if unreachable
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser?.accessToken, supabaseUrl, supabaseAnonKey]);
+
   // Persist current user's isolated tenant state
   useEffect(() => {
     if (!currentUser?.email) return;
-    const emailKey = currentUser.email.toLowerCase();
-    const tenantStorageKey = `apcare_tenant_data_v2_${emailKey}`;
+    const emailKey = currentUser.email.trim().toLowerCase();
+    const tenantStorageKey = `apcare_tenant_data_v3_${emailKey}`;
     try {
       localStorage.setItem(
         tenantStorageKey,
         JSON.stringify({
-          activeSetting,
+          activeSetting: { ...activeSetting, ownerEmail: emailKey },
           rooms,
           childrenRoster,
           checkedInChildIds,
@@ -664,18 +746,36 @@ export default function App() {
     setObsChildId(createdChild.id);
     setIlpChildId(createdChild.id);
     setProvChildId(createdChild.id);
+  // Sign Out & Wipe Active In-Memory & Cached Session State Immediately
+  const handleSignOut = () => {
+    try {
+      localStorage.removeItem(STORAGE_KEYS.USER);
+      localStorage.removeItem("apcare_live_user_v2");
+      localStorage.removeItem("apcare_live_user_v1");
+    } catch {
+      // Ignore storage errors
+    }
+    setCurrentUser(null);
+    setAuthEmail("");
+    setAuthPassword("");
+    setChildrenRoster([]);
+    setCheckedInChildIds([]);
+    setDailyLogs([]);
+    setSleepLogs([]);
+    setAccidentReports([]);
+    setMedicationLogs([]);
+    setIlpPlans([]);
+    setChildObservations([]);
+    setProvisionRecords([]);
+    setIlpReviews([]);
+    setSafeguardingRecords([]);
+    setInvoices([]);
+    setMessages([]);
+    setScrEntries([]);
+    setAuditLogs([]);
+    setStatusBanner("Signed out securely. All active workspace data cleared from memory.");
+  };
 
-    setNewChildFirstName("");
-    setNewChildLastName("");
-    setNewChildAllergies("None");
-    setShowAddChildForm(false);
-
-    setStatusBanner(
-      `Enrolled ${createdChild.firstName} ${createdChild.lastName} (PIN: ${generatedPin}) & signed into room.`
-    );
-    await appendAudit(
-      "Child Enrolment",
-      `Added ${createdChild.firstName} ${createdChild.lastName} to room ${createdChild.roomId}`,
   // Auth Handler (Supports Live Supabase Auth + Strict Multi-Tenant Role Isolation)
   const handleAuthSubmit = async (e) => {
     e.preventDefault();
@@ -683,6 +783,15 @@ export default function App() {
     if (!cleanEmail) {
       setStatusBanner("Please enter an email address to sign in.");
       return;
+    }
+
+    // Immediately clear any prior user's session before authenticating the new email
+    try {
+      localStorage.removeItem(STORAGE_KEYS.USER);
+      localStorage.removeItem("apcare_live_user_v2");
+      localStorage.removeItem("apcare_live_user_v1");
+    } catch {
+      // Ignore storage errors
     }
 
     setAuthLoading(true);
@@ -1322,7 +1431,7 @@ export default function App() {
 
             <button
               type="button"
-              onClick={() => setCurrentUser(null)}
+              onClick={handleSignOut}
               className="inline-flex items-center gap-1 rounded-xl border border-stone-300 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-100"
             >
               <LogOut className="h-3.5 w-3.5" />
