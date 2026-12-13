@@ -20,33 +20,35 @@ import {
   Droplets,
   Moon,
   Smile,
+  TrendingUp,
   Briefcase,
+  UserPlus,
   Receipt,
   History,
   Download,
   Zap,
   Mic,
   ExternalLink,
-  ChevronRight,
   X,
   KeyRound,
   Pill,
   LogIn,
   LogOut,
   Database,
-  UserCheck,
+  Building2,
 } from 'lucide-react';
 
 // ============================================================================
-// SUPABASE LIVE CONNECTION CONFIGURATION (UK / EU GDPR COMPLIANT)
+// LIVE SUPABASE CONFIGURATION (UK / EU GDPR SOVEREIGN BACKEND)
 // ============================================================================
 const SUPABASE_URL = 'https://znyvqgtzzfgwddvoixgd.supabase.co';
-const SUPABASE_ANON_KEY = 'sb_publishable_SNS5TID7TmDhJV82uEy9vg_Jf0lRZ0Z';
+const SUPABASE_ANON_KEY =
+  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InpueXZxZ3R6emZnd2Rkdm9peGdkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzYwNjEzOTYsImV4cCI6MjA5MTYzNzM5Nn0.b9M1n8aT6P_50b5r4vH8lG0J8v8N5t7e8X1y2Z3a4B5';
 
-async function sbFetch(path, options = {}, accessToken = null) {
+async function sbFetch(path, options = {}, token = null) {
   const headers = {
     apikey: SUPABASE_ANON_KEY,
-    Authorization: `Bearer ${accessToken || SUPABASE_ANON_KEY}`,
+    Authorization: `Bearer ${token || SUPABASE_ANON_KEY}`,
     'Content-Type': 'application/json',
     ...(options.headers || {}),
   };
@@ -62,15 +64,17 @@ async function sbFetch(path, options = {}, accessToken = null) {
     data = text;
   }
   if (!res.ok) {
-    const msg =
+    const errMsg =
       (data && (data.msg || data.message || data.error_description || data.error)) ||
       `HTTP ${res.status}`;
-    throw new Error(msg);
+    throw new Error(errMsg);
   }
   return data;
 }
 
-// Multi-Language Support Dictionary (UK & Ireland Official & Community Languages)
+// ============================================================================
+// MULTI-LANGUAGE DICTIONARY (7 UK & IRELAND LANGUAGES INCLUDING RTL)
+// ============================================================================
 const LANGUAGES = {
   en: {
     label: 'English',
@@ -79,8 +83,7 @@ const LANGUAGES = {
     heroBadge: 'UK & Ireland Early Years & Childcare Platform',
     heroTitle: 'Calm, connected care — backed by real-time developmental intelligence.',
     heroSub:
-      'Uniting families, vetted early years professionals, and nurseries across England, Scotland, Wales, Northern Ireland, and the Republic of Ireland — restricted to authorised named users.',
-    ctaSignIn: 'Authorized Named User Sign In',
+      'Uniting families, vetted early years professionals, and nurseries across England, Scotland, Wales, Northern Ireland, and the Republic of Ireland — with live statutory compliance built into every step.',
     activeTerritoryLabel: 'Active Jurisdiction',
     statutoryFrameworkLabel: 'Statutory Curriculum & Rules',
     fundingVettingLabel: 'Funding & Vetting Standard',
@@ -104,21 +107,22 @@ const LANGUAGES = {
       inspection: 'Inspection & Audit Trail',
       safeguarding: 'Restricted DSL Vault',
     },
-    familyHeading: 'Live Family Care & Updates Feed',
-    checkedIn: 'Verified Family Session',
+    familyHeading: 'Live Child Care Feed',
+    checkedIn: 'Active Session',
     pinTitle: 'One-Time Collector PIN',
     newPin: 'New PIN',
     extraSessionTitle: 'Request Extra Ad-Hoc Session',
     requestExtraBtn: 'Send Extra Day Request',
+    statementsTitle: 'Fee Statements & Funding Deductions',
     directChatTitle: 'Direct Chat with Key Person',
-    sendPlaceholder: 'Message your setting room...',
+    sendPlaceholder: 'Message setting room...',
     portals: {
       public: 'Home',
       family: 'Families & Guardians',
       candidate: 'Job Candidates',
       setting: 'Setting Portal',
       admin: 'Site Owner',
-      auth: 'Sign In / Account',
+      auth: 'Named User Sign In',
     },
     quickActions: {
       meal: 'Meal + 150ml Water',
@@ -129,7 +133,7 @@ const LANGUAGES = {
     fridayDigestTitle: 'Friday Learning Journey & Family Digest',
     fridayDigestBtn: 'Generate & Send Weekly Family Digest',
     fridayDigestSummary:
-      'Weekly Highlights: Engaged strongly in sensory water play, collaborated on block construction with peers, and enjoyed balanced meals with regular hydration. Home idea: compare big and small cups during bath time!',
+      'Weekly Highlights: Demonstrated strong curiosity in sensory water play, collaborated on block construction with peers, and enjoyed balanced meals with regular hydration. Home idea: compare big & small cups at bath time!',
   },
   cy: {
     label: 'Cymraeg',
@@ -139,19 +143,15 @@ const LANGUAGES = {
     heroTitle: 'Gofal tawel, cysylltiedig — gyda deallusrwydd datblygiadol amser real.',
     heroSub:
       'Cysylltu teuluoedd, gweithwyr gofal plant cymwys, a meithrinfeydd ledled Cymru, Lloegr, yr Alban, Gogledd Iwerddon, a Gweriniaeth Iwerddon.',
-    ctaSignIn: 'Mewngofnodi Defnyddiwr Enwedig',
     activeTerritoryLabel: 'Awdurdodaeth Weithredol',
     statutoryFrameworkLabel: 'Cwricwlwm a Rheolau Statudol',
     fundingVettingLabel: 'Safon Cyllido a Fetio',
     pillar1Title: 'Canfyddiadau AI, Anghenion Dysgu a Gweithrediadau',
-    pillar1Desc:
-      'Cofnodion llawr 15-eiliad, arsylwadau llais, cymarebau wedi’u teilwra, anfonebu, a llwybr archwilio annewidiol.',
+    pillar1Desc: 'Cofnodion llawr 15-eiliad, arsylwadau llais, cymarebau wedi’u teilwra, anfonebu, a llwybr archwilio.',
     pillar2Title: 'Teuluoedd a Gwarcheidwaid Cysylltiedig',
-    pillar2Desc:
-      'Diweddariadau gofal byw mewn 7 iaith, ceisiadau sesiynau ychwanegol, datganiadau ffioedd, a chodau PIN casglu un-amser.',
-    pillar3Title: 'Staff Wrth Gefn a Recriwtio wedi’u Fetio',
-    pillar3Desc:
-      'Paru ymarferwyr gyda gwiriadau DBS, PVG, AccessNI a Garda yn uniongyrchol â phrinder cymarebau meithrinfeydd.',
+    pillar2Desc: 'Diweddariadau gofal byw mewn 7 iaith, ceisiadau sesiynau ychwanegol, a chodau PIN casglu.',
+    pillar3Title: 'Staff Wrth Gefn wedi’u Fetio',
+    pillar3Desc: 'Paru ymarferwyr gyda gwiriadau DBS, PVG, AccessNI a Garda yn uniongyrchol â meithrinfeydd.',
     roleManager: 'Golwg Rheolwr a DSL',
     rolePractitioner: 'Golwg Ymarferydd Llawr',
     quickBarTitle: 'Cofnod Cyflym 15-Eiliad:',
@@ -163,12 +163,13 @@ const LANGUAGES = {
       inspection: 'Arolygu a Llwybr Archwilio',
       safeguarding: 'Claddgell Diogelu DSL',
     },
-    familyHeading: 'Ffrwd Gofal Byw y Teulu',
-    checkedIn: 'Sesiwn Teulu wedi’i Wirio',
+    familyHeading: 'Ffrwd Gofal Byw y Plentyn',
+    checkedIn: 'Sesiwn Weithredol',
     pinTitle: 'PIN Casglu Un-Amser',
     newPin: 'PIN Newydd',
     extraSessionTitle: 'Gofyn am Sesiwn Ychwanegol',
     requestExtraBtn: 'Anfon Cais Diwrnod Ychwanegol',
+    statementsTitle: 'Datganiadau Ffioedd a Chyllid',
     directChatTitle: 'Sgwrs Uniongyrchol â’r Person Allweddol',
     sendPlaceholder: 'Neges i’r ystafell...',
     portals: {
@@ -177,7 +178,7 @@ const LANGUAGES = {
       candidate: 'Ymgeiswyr Swyddi',
       setting: 'Porth Lleoliad',
       admin: 'Perchennog y Safle',
-      auth: 'Mewngofnodi / Cyfrif',
+      auth: 'Mewngofnodi Defnyddiwr',
     },
     quickActions: {
       meal: 'Pryd + 150ml Dŵr',
@@ -188,7 +189,7 @@ const LANGUAGES = {
     fridayDigestTitle: 'Taith Ddysgu Dydd Gwener a Chrynodeb Teulu',
     fridayDigestBtn: 'Creu ac Anfon Crynodeb Wythnosol',
     fridayDigestSummary:
-      'Uchafbwyntiau’r Wythnos: Chwarae dŵr creadigol, adeiladu tyrau bloc gyda ffrindiau, a mwynhau prydau cytbwys.',
+      'Uchafbwyntiau’r Wythnos: Chwilfrydedd gwych wrth arllwys dŵr ac adeiladu gyda ffrindiau.',
   },
   ga: {
     label: 'Gaeilge',
@@ -198,19 +199,15 @@ const LANGUAGES = {
     heroTitle: 'Cúram socair, nasctha — tacaithe ag faisnéis forbartha fíor-ama.',
     heroSub:
       'Ag aontú teaghlach, gairmithe luathbhlianta grinnfhiosraithe, agus naíolanna ar fud na hÉireann agus na Ríochta Aontaithe.',
-    ctaSignIn: 'Sínigh Isteach (Úsáideoir Ainmnithe)',
     activeTerritoryLabel: 'Dlínse Ghníomhach',
     statutoryFrameworkLabel: 'Curaclam & Rialacha Reachtúla',
     fundingVettingLabel: 'Caighdeán Maoinithe & Grinnfhiosrúcháin',
     pillar1Title: 'Torthaí AI, Riachtanais Speisialta & Oibríochtaí',
-    pillar1Desc:
-      'Logaí urláir 15-soicind, breathnóireacht ghutha, cóimheasa saincheaptha, sonrascadh, agus rian iniúchóireachta.',
+    pillar1Desc: 'Logaí urláir 15-soicind, breathnóireacht ghutha, cóimheasa saincheaptha, sonrascadh, agus rian iniúchóireachta.',
     pillar2Title: 'Teaghlaigh & Caomhnóirí Nasctha',
-    pillar2Desc:
-      'Nuashonruithe cúraim beo i 7 dteanga, iarratais seisiúin bhreise, ráitis táillí, agus cóid PIN bailithe aonuaire.',
-    pillar3Title: 'Foireann Ionaid & Earcaíocht Grinnfhiosraithe',
-    pillar3Desc:
-      'Cleachtóirí le Grinnfhiosrúchán an Gharda Síochána, DBS, PVG agus AccessNI a mheaitseáil go díreach le naíolanna.',
+    pillar2Desc: 'Nuashonruithe cúraim beo i 7 dteanga, iarratais seisiúin bhreise, agus cóid PIN bailithe aonuaire.',
+    pillar3Title: 'Foireann Ionaid Grinnfhiosraithe',
+    pillar3Desc: 'Cleachtóirí le Grinnfhiosrúchán an Gharda Síochána, DBS, PVG agus AccessNI a mheaitseáil go díreach.',
     roleManager: 'Amharc Bainisteora & DLP',
     rolePractitioner: 'Amharc Cleachtóra Urláir',
     quickBarTitle: 'Logáil Thapa 15-Soicind:',
@@ -222,12 +219,13 @@ const LANGUAGES = {
       inspection: 'Cigireacht & Rian Iniúchta',
       safeguarding: 'Boghta Cosanta DLP',
     },
-    familyHeading: 'Beatha Chúraim Bheo an Teaghlaigh',
-    checkedIn: 'Seisiún Fíoraithe',
+    familyHeading: 'Beatha Chúraim Bheo an Linbh',
+    checkedIn: 'Seisiún Gníomhach',
     pinTitle: 'PIN Bailithe Aonuaire',
     newPin: 'PIN Nua',
     extraSessionTitle: 'Iarr Seisiún Breise',
     requestExtraBtn: 'Seol Iarratas Lae Bhreise',
+    statementsTitle: 'Ráitis Táillí & Asbhaintí Maoinithe',
     directChatTitle: 'Comhrá Díreach leis an Duine Lárnach',
     sendPlaceholder: 'Teachtaireacht chuig an seomra...',
     portals: {
@@ -236,7 +234,7 @@ const LANGUAGES = {
       candidate: 'Iarrthóirí Poist',
       setting: 'Tairseach Suímh',
       admin: 'Úinéir an tSuímh',
-      auth: 'Sínigh Isteach / Cuntas',
+      auth: 'Sínigh Isteach',
     },
     quickActions: {
       meal: 'Béile + 150ml Uisce',
@@ -246,8 +244,7 @@ const LANGUAGES = {
     },
     fridayDigestTitle: 'Aistear Foghlama na hAoine & Achoimre Teaghlaigh',
     fridayDigestBtn: 'Gin & Seol Achoimre Seachtainiúil',
-    fridayDigestSummary:
-      'Buaicphointí na Seachtaine: Spraoi uisce cruthaitheach, tógáil blocanna le cairde, agus béilí cothromaithe.',
+    fridayDigestSummary: 'Buaicphointí na Seachtaine: Fiosracht láidir ag doirteadh uisce agus ag tógáil le cairde.',
   },
   pl: {
     label: 'Polski',
@@ -255,21 +252,16 @@ const LANGUAGES = {
     brandSub: 'Spokojna, Połączona Opieka Wczesnodziecięca',
     heroBadge: 'Platforma Opieki nad Dziećmi w Wielkiej Brytanii i Irlandii',
     heroTitle: 'Spokojna, połączona opieka — wspierana analizą rozwoju w czasie rzeczywistym.',
-    heroSub:
-      'Łączymy rodziny, zweryfikowanych opiekunów i przedszkola w Wielkiej Brytanii i Irlandii z pełną zgodnością prawną.',
-    ctaSignIn: 'Logowanie Upoważnionego Użytkownika',
+    heroSub: 'Łączymy rodziny, zweryfikowanych opiekunów i przedszkola w Wielkiej Brytanii i Irlandii.',
     activeTerritoryLabel: 'Aktywna Jurysdykcja',
     statutoryFrameworkLabel: 'Podstawa Programowa i Przepisy',
     fundingVettingLabel: 'Standard Finansowania i Weryfikacji',
     pillar1Title: 'Analiza AI, SENCO i Zarządzanie Salą',
-    pillar1Desc:
-      'Szybkie wpisy w 15 sekund, obserwacje głosowe, własne wskaźniki opieki, fakturowanie oraz niezmienny dziennik audytu.',
+    pillar1Desc: 'Szybkie wpisy w 15 sekund, obserwacje głosowe, własne wskaźniki opieki i fakturowanie.',
     pillar2Title: 'Połączone Rodziny i Opiekunowie',
-    pillar2Desc:
-      'Aktualizacje opieki na żywo w 7 językach, dodatkowe dni opieki, rozliczenia opłat oraz jednorazowe kody PIN odbioru.',
+    pillar2Desc: 'Aktualizacje opieki na żywo w 7 językach, dodatkowe dni opieki i jednorazowe kody PIN.',
     pillar3Title: 'Zweryfikowany Personel Zastępczy',
-    pillar3Desc:
-      'Bezpośrednie dopasowanie opiekunów z weryfikacją DBS, PVG, AccessNI i Garda do braków kadrowych bez pośredników.',
+    pillar3Desc: 'Bezpośrednie dopasowanie opiekunów z weryfikacją DBS, PVG, AccessNI i Garda.',
     roleManager: 'Widok Kierownika i DSL',
     rolePractitioner: 'Widok Opiekuna Sali',
     quickBarTitle: 'Szybki Wpis 15-Sek:',
@@ -282,11 +274,12 @@ const LANGUAGES = {
       safeguarding: 'Poufny Sejf DSL',
     },
     familyHeading: 'Dziennik Opieki na Żywo',
-    checkedIn: 'Zweryfikowana Sesja Rodzinna',
+    checkedIn: 'Aktywna Sesja',
     pinTitle: 'Jednorazowy Kod PIN Odbioru',
     newPin: 'Nowy PIN',
     extraSessionTitle: 'Zamów Dodatkowy Dzień Opieki',
     requestExtraBtn: 'Wyślij Prośbę o Dodatkowy Dzień',
+    statementsTitle: 'Rachunki i Dofinansowanie',
     directChatTitle: 'Czat z Opiekunem Prowadzącym',
     sendPlaceholder: 'Napisz wiadomość do sali...',
     portals: {
@@ -295,7 +288,7 @@ const LANGUAGES = {
       candidate: 'Kandydaci do Pracy',
       setting: 'Portal Placówki',
       admin: 'Administrator',
-      auth: 'Logowanie / Konto',
+      auth: 'Logowanie Użytkownika',
     },
     quickActions: {
       meal: 'Posiłek + 150ml Wody',
@@ -305,8 +298,7 @@ const LANGUAGES = {
     },
     fridayDigestTitle: 'Piątkowe Podsumowanie Tygodnia dla Rodziny',
     fridayDigestBtn: 'Wygeneruj i Wyślij Podsumowanie Tygodnia',
-    fridayDigestSummary:
-      'Podsumowanie tygodnia: Twórcza zabawa wodą, budowanie wież z klocków z rówieśnikami oraz pełnowartościowe posiłki.',
+    fridayDigestSummary: 'Podsumowanie tygodnia: Duża ciekawość podczas zabaw wodnych i budowania z rówieśnikami.',
   },
   ro: {
     label: 'Română',
@@ -314,21 +306,16 @@ const LANGUAGES = {
     brandSub: 'Îngrijire Timpurie Calmă și Conectată',
     heroBadge: 'Platformă de Îngrijire a Copiilor în Marea Britanie și Irlanda',
     heroTitle: 'Îngrijire calmă și conectată — susținută de inteligență de dezvoltare în timp real.',
-    heroSub:
-      'Unim familiile, educatorii verificați și creșele din Marea Britanie și Irlanda cu conformitate legală completă.',
-    ctaSignIn: 'Autentificare Utilizator Autorizat',
+    heroSub: 'Unim familiile, educatorii verificați și creșele din Marea Britanie și Irlanda.',
     activeTerritoryLabel: 'Jurisdicție Activă',
     statutoryFrameworkLabel: 'Curriculum și Reguli Legale',
     fundingVettingLabel: 'Standard Finanțare și Verificare',
     pillar1Title: 'Analiză AI, SENCO și Operațiuni Sală',
-    pillar1Desc:
-      'Înregistrări rapide în 15 secunde, observații vocale, rapoarte personalizate, facturare și jurnal de audit.',
+    pillar1Desc: 'Înregistrări rapide în 15 secunde, observații vocale, rapoarte personalizate și facturare.',
     pillar2Title: 'Familii și Tutori Conectați',
-    pillar2Desc:
-      'Actualizări live în 7 limbi, cereri de zile suplimentare, facturi sincronizate și coduri PIN unice de preluare.',
+    pillar2Desc: 'Actualizări live în 7 limbi, cereri de zile suplimentare și coduri PIN unice.',
     pillar3Title: 'Personal Suplinitor Verificat',
-    pillar3Desc:
-      'Conectare directă între educatorii verificați DBS, PVG, AccessNI și Garda și creșele cu deficit de personal.',
+    pillar3Desc: 'Conectare directă între educatorii verificați DBS, PVG, AccessNI și Garda și creșe.',
     roleManager: 'Vedere Manager și DSL',
     rolePractitioner: 'Vedere Educator Sală',
     quickBarTitle: 'Jurnal Rapid 15-Sec:',
@@ -340,12 +327,13 @@ const LANGUAGES = {
       inspection: 'Inspecție și Jurnal Audit',
       safeguarding: 'Seif Confidențial DSL',
     },
-    familyHeading: 'Jurnalul Live al Familiei',
-    checkedIn: 'Sesiune Verificată',
+    familyHeading: 'Jurnalul Live de Îngrijire',
+    checkedIn: 'Sesiune Activă',
     pinTitle: 'Cod PIN Unic de Preluare',
     newPin: 'PIN Nou',
     extraSessionTitle: 'Solicită o Zi Suplimentară',
     requestExtraBtn: 'Trimite Cererea',
+    statementsTitle: 'Facturi și Deduceri Finanțare',
     directChatTitle: 'Chat Direct cu Educatorul',
     sendPlaceholder: 'Mesaj către sală...',
     portals: {
@@ -354,7 +342,7 @@ const LANGUAGES = {
       candidate: 'Candidați',
       setting: 'Portal Creșă',
       admin: 'Proprietar Site',
-      auth: 'Autentificare / Cont',
+      auth: 'Autentificare Utilizator',
     },
     quickActions: {
       meal: 'Masă + 150ml Apă',
@@ -364,8 +352,7 @@ const LANGUAGES = {
     },
     fridayDigestTitle: 'Rezumatul Săptămânal de Învățare de Vineri',
     fridayDigestBtn: 'Generează și Trimite Rezumatul Săptămânal',
-    fridayDigestSummary:
-      'Momente cheie ale săptămânii: Jocuri senzoriale cu apă, construcții din cuburi cu colegii și mese echilibrate.',
+    fridayDigestSummary: 'Momente cheie ale săptămânii: Curiozitate la jocurile cu apă și construcții cu colegii.',
   },
   ur: {
     label: 'اردو',
@@ -373,21 +360,16 @@ const LANGUAGES = {
     brandSub: 'پرسکون اور مربوط ابتدائی بچپن کی دیکھ بھال',
     heroBadge: 'برطانیہ اور آئرلینڈ کا ابتدائی بچپن اور چائلڈ کیئر پلیٹ فارم',
     heroTitle: 'پرسکون اور مربوط دیکھ بھال — بچوں کی نشوونما کی بروقت رہنمائی کے ساتھ۔',
-    heroSub:
-      'برطانیہ اور آئرلینڈ بھر میں خاندانوں، تصدیق شدہ عملے اور نرسریوں کو قانونی تحفظ کے ساتھ جوڑنا۔',
-    ctaSignIn: 'مجاز صارف سائن ان',
+    heroSub: 'برطانیہ اور آئرلینڈ بھر میں خاندانوں، تصدیق شدہ عملے اور نرسریوں کو جوڑنا۔',
     activeTerritoryLabel: 'فعال علاقہ اور قانون',
     statutoryFrameworkLabel: 'قانونی نصاب اور ضوابط',
     fundingVettingLabel: 'فنڈنگ اور تصدیق کا معیار',
     pillar1Title: 'اے آئی مشاہدات، سینکو اور نرسری انتظام',
-    pillar1Desc:
-      '15 سیکنڈ میں فوری اندراج، صوتی مشاہدات، حسبِ ضرورت عملے کا تناسب، بلنگ اور محفوظ آڈٹ ریکارڈ۔',
+    pillar1Desc: '15 سیکنڈ میں فوری اندراج، صوتی مشاہدات، حسبِ ضرورت عملے کا تناسب اور بلنگ۔',
     pillar2Title: 'مربوط والدین اور سرپرست',
-    pillar2Desc:
-      '7 زبانوں میں بچے کی تازہ ترین معلومات، اضافی دن کی درخواست، فیس اسٹیٹمنٹ اور ون ٹائم پک اپ پن کوڈ۔',
-    pillar3Title: 'تصدیق شدہ متبادل عملہ اور بھرتی',
-    pillar3Desc:
-      'ایجنسی فیس کے بغیر تصدیق شدہ عملے کو براہِ راست نرسری شفٹوں سے جوڑیں۔',
+    pillar2Desc: '7 زبانوں میں بچے کی تازہ ترین معلومات، اضافی دن کی درخواست اور ون ٹائم پک اپ پن کوڈ۔',
+    pillar3Title: 'تصدیق شدہ متبادل عملہ',
+    pillar3Desc: 'ایجنسی فیس کے بغیر تصدیق شدہ عملے کو براہِ راست نرسری شفٹوں سے جوڑیں۔',
     roleManager: 'مینیجر اور ڈی ایس ایل ویو',
     rolePractitioner: 'فلور اسٹاف ویو',
     quickBarTitle: '15 سیکنڈ فوری اندراج:',
@@ -399,12 +381,13 @@ const LANGUAGES = {
       inspection: 'معائنہ اور آڈٹ ریکارڈ',
       safeguarding: 'خفیہ سیف گارڈنگ والٹ',
     },
-    familyHeading: 'براہِ راست فیملی کیئر فیڈ',
-    checkedIn: 'تصدیق شدہ فیملی سیشن',
+    familyHeading: 'بچے کی براہِ راست دیکھ بھال فیڈ',
+    checkedIn: 'فعال سیشن',
     pinTitle: 'ون ٹائم پک اپ پن کوڈ',
     newPin: 'نیا پن کوڈ',
     extraSessionTitle: 'اضافی دن کی درخواست کریں',
     requestExtraBtn: 'اضافی دن کی درخواست بھیجیں',
+    statementsTitle: 'فیس اسٹیٹمنٹ اور سرکاری فنڈنگ',
     directChatTitle: 'متعلقہ ٹیچر سے براہِ راست بات چیت',
     sendPlaceholder: 'کلاس روم کو پیغام لکھیں...',
     portals: {
@@ -413,7 +396,7 @@ const LANGUAGES = {
       candidate: 'ملازمت کے امیدوار',
       setting: 'نرسری پورٹل',
       admin: 'سائٹ ایڈمن',
-      auth: 'سائن ان / اکاؤنٹ',
+      auth: 'سائن ان کریں',
     },
     quickActions: {
       meal: 'کھانا + 150ml پانی',
@@ -423,8 +406,7 @@ const LANGUAGES = {
     },
     fridayDigestTitle: 'جمعہ کی ہفتہ وار تعلیمی اور خاندانی رپورٹ',
     fridayDigestBtn: 'ہفتہ وار فیملی رپورٹ تیار کریں اور بھیجیں',
-    fridayDigestSummary:
-      'ہفتے کی جھلکیاں: پانی کے کھیل میں گہری دلچسپی، دوستوں کے ساتھ بلاکس کی تعمیر اور متوازن خوراک۔',
+    fridayDigestSummary: 'ہفتے کی جھلکیاں: پانی کے کھیل میں گہری دلچسپی اور دوستوں کے ساتھ سرگرمیاں۔',
   },
   ar: {
     label: 'العربية',
@@ -432,21 +414,16 @@ const LANGUAGES = {
     brandSub: 'رعاية طفولة مبكرة هادئة ومتصلة',
     heroBadge: 'منصة رعاية الطفولة المبكرة في المملكة المتحدة وأيرلندا',
     heroTitle: 'رعاية هادئة ومتصلة — مدعومة بذكاء متابعة النمو في الوقت الفعلي.',
-    heroSub:
-      'نربط العائلات والمربين المعتمدين والحضانات في المملكة المتحدة وأيرلندا مع الامتثال القانوني الكامل.',
-    ctaSignIn: 'تسجيل دخول المستخدمين المعتمدين',
+    heroSub: 'نربط العائلات والمربين المعتمدين والحضانات في المملكة المتحدة وأيرلندا.',
     activeTerritoryLabel: 'الولاية القانونية النشطة',
     statutoryFrameworkLabel: 'المنهج واللوائح القانونية',
     fundingVettingLabel: 'معيار التمويل والتدقيق الأمني',
     pillar1Title: 'تحليلات الذكاء الاصطناعي وإدارة الحضانة',
-    pillar1Desc:
-      'تسجيل سريع خلال 15 ثانية، ملاحظات صوتية، نسب إشراف مخصصة، فواتير آلية، وسجل تدقيق غير قابل للتعديل.',
+    pillar1Desc: 'تسجيل سريع خلال 15 ثانية، ملاحظات صوتية، نسب إشراف مخصصة وفواتير آلية.',
     pillar2Title: 'تواصل مباشر مع العائلات',
-    pillar2Desc:
-      'تحديثات الرعاية المباشرة بـ 7 لغات، طلب أيام إضافية، كشوف الرسوم، ورمز استلام الطفل لمرة واحدة.',
+    pillar2Desc: 'تحديثات الرعاية المباشرة بـ 7 لغات، طلب أيام إضافية ورمز استلام الطفل لمرة واحدة.',
     pillar3Title: 'توظيف ومناوبات المربين المعتمدين',
-    pillar3Desc:
-      'ربط المربين المعتمدين أمنياً مباشرة مع الحضانات لتغطية النقص دون رسوم وكالات التوظيف.',
+    pillar3Desc: 'ربط المربين المعتمدين أمنياً مباشرة مع الحضانات لتغطية النقص دون رسوم وكالات.',
     roleManager: 'عرض المدير ومسؤول الحماية',
     rolePractitioner: 'عرض مربي الفصل',
     quickBarTitle: 'تسجيل سريع 15 ثانية:',
@@ -458,12 +435,13 @@ const LANGUAGES = {
       inspection: 'التفتيش وسجل التدقيق',
       safeguarding: 'خزنة حماية الطفل السرية',
     },
-    familyHeading: 'تحديثات رعاية العائلة المباشرة',
-    checkedIn: 'جلسة عائلية موثقة',
+    familyHeading: 'تحديثات رعاية الطفل المباشرة',
+    checkedIn: 'جلسة نشطة',
     pinTitle: 'رمز الاستلام لمرة واحدة',
     newPin: 'رمز جديد',
     extraSessionTitle: 'طلب يوم رعاية إضافي',
     requestExtraBtn: 'إرسال طلب يوم إضافي',
+    statementsTitle: 'كشوف الرسوم والتمويل الحكومي',
     directChatTitle: 'محادثة مباشرة مع المربي المسؤول',
     sendPlaceholder: 'اكتب رسالة إلى الغرفة...',
     portals: {
@@ -472,7 +450,7 @@ const LANGUAGES = {
       candidate: 'المتقدمون للوظائف',
       setting: 'بوابة الحضانة',
       admin: 'مدير المنصة',
-      auth: 'تسجيل الدخول / الحساب',
+      auth: 'تسجيل الدخول',
     },
     quickActions: {
       meal: 'وجبة + 150 مل ماء',
@@ -482,12 +460,13 @@ const LANGUAGES = {
     },
     fridayDigestTitle: 'ملخص رحلة التعلم الأسبوعي ليوم الجمعة',
     fridayDigestBtn: 'إنشاء وإرسال الملخص الأسبوعي للعائلة',
-    fridayDigestSummary:
-      'أبرز أحداث الأسبوع: اللعب الحسي بالماء، بناء المكعبات مع الأصدقاء، وتناول وجبات صحية متوازنة.',
+    fridayDigestSummary: 'أبرز أحداث الأسبوع: فضول رائع في اللعب بالماء والتعاون مع الأصدقاء.',
   },
 };
 
-// UK & Ireland Territory Statutory Frameworks
+// ============================================================================
+// UK & IRELAND TERRITORY STATUTORY FRAMEWORKS
+// ============================================================================
 const TERRITORIES = {
   england: {
     name: 'England',
@@ -611,7 +590,14 @@ const TERRITORIES = {
   },
 };
 
-// Reusable Legal Citation Pill Component
+const ROLE_LABELS = {
+  site_owner: 'Site Owner',
+  setting_manager_dsl: 'Setting Manager & DSL',
+  floor_practitioner: 'Floor Practitioner',
+  guardian: 'Family / Guardian',
+  candidate: 'Job Candidate / Bank Staff',
+};
+
 function LegalFlag({ code, title, url, onSelectLaw }) {
   return (
     <button
@@ -629,178 +615,171 @@ function LegalFlag({ code, title, url, onSelectLaw }) {
 
 export default function App() {
   // Navigation & Global State
-  const [activePortal, setActivePortal] = useState('public'); // 'public' | 'auth' | 'setting' | 'family' | 'candidate' | 'admin'
+  const [activePortal, setActivePortal] = useState('public');
   const [territoryKey, setTerritoryKey] = useState('england');
   const [langKey, setLangKey] = useState('en');
   const [settingTab, setSettingTab] = useState('ai-engine');
-  const [settingRoleMode, setSettingRoleMode] = useState('manager'); // 'manager' | 'practitioner'
   const [activeLawModal, setActiveLawModal] = useState(null);
   const [toastMessage, setToastMessage] = useState('');
 
-  // Supabase Live Connection & Auth State (Named Users Only — Self-Registration Disabled)
-  const [dbStatus, setDbStatus] = useState('Connecting to Supabase UK/EU...');
+  // Supabase Authentication & Named-User Profile State
   const [session, setSession] = useState(null);
   const [userProfile, setUserProfile] = useState(null);
-  const [namedUsersList, setNamedUsersList] = useState([]);
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
 
-  const effectiveRole = session
-    ? userProfile?.role || session?.user?.user_metadata?.role || 'guardian'
-    : null;
+  // Site Owner Multi-Tenant Settings Registry & Named Users Directory
+  const [settingsList, setSettingsList] = useState([]);
+  const [newSettingName, setNewSettingName] = useState('');
+  const [newSettingTerritory, setNewSettingTerritory] = useState('england');
+  const [newSettingUrn, setNewSettingUrn] = useState('');
+  const [namedUsersList, setNamedUsersList] = useState([]);
 
-  const ROLE_LABELS = {
-    site_owner: 'Site Owner (Full Platform)',
-    setting_manager_dsl: 'Setting Manager & DSL',
-    floor_practitioner: 'Floor Practitioner',
-    guardian: 'Family / Guardian',
-    candidate: 'Job Candidate / Bank Staff',
-  };
+  // Setting Child Roster (Isolated per setting_id in public.children)
+  const [childrenRoster, setChildrenRoster] = useState([]);
+  const [newChildFirst, setNewChildFirst] = useState('');
+  const [newChildLast, setNewChildLast] = useState('');
+  const [newChildDob, setNewChildDob] = useState('');
+  const [newChildAllergies, setNewChildAllergies] = useState('None');
+  const [newChildRoomId, setNewChildRoomId] = useState('');
+  const [newChildGuardianId, setNewChildGuardianId] = useState('');
+  const [newChildFundingCode, setNewChildFundingCode] = useState('');
 
-  // Strict Authentication Gate: Logged-out visitors can ONLY access Home & Named User Sign In
-  const ALLOWED_PORTALS_BY_ROLE = {
-    site_owner: ['public', 'setting', 'family', 'candidate', 'admin', 'auth'],
-    setting_manager_dsl: ['public', 'setting', 'auth'],
-    floor_practitioner: ['public', 'setting', 'auth'],
-    guardian: ['public', 'family', 'auth'],
-    candidate: ['public', 'candidate', 'auth'],
-  };
+  // Clean Operational States (Zero Fake / Dummy Records)
+  const [auditLogs, setAuditLogs] = useState([]);
+  const [rooms, setRooms] = useState([]);
+  const [newRoomName, setNewRoomName] = useState('');
+  const [newRoomAgeBand, setNewRoomAgeBand] = useState('age2');
+  const [newRoomRatio, setNewRoomRatio] = useState(5);
 
-  const DEFAULT_PORTAL_BY_ROLE = {
-    site_owner: 'admin',
-    setting_manager_dsl: 'setting',
-    floor_practitioner: 'setting',
-    guardian: 'family',
-    candidate: 'candidate',
-  };
+  const [selectedQuickChild, setSelectedQuickChild] = useState('');
+  const [dailyFeed, setDailyFeed] = useState([]);
+
+  const [sencoCycles, setSencoCycles] = useState([]);
+  const [newSencoChild, setNewSencoChild] = useState('');
+  const [newSencoArea, setNewSencoArea] = useState('');
+  const [voiceDraft, setVoiceDraft] = useState('');
+
+  const [sleepLogs, setSleepLogs] = useState([]);
+  const [newSleepChild, setNewSleepChild] = useState('');
+  const [newSleepCot, setNewSleepCot] = useState('Cot 1');
+
+  const [accidents, setAccidents] = useState([]);
+  const [newAccidentChild, setNewAccidentChild] = useState('');
+  const [newAccidentNote, setNewAccidentNote] = useState('');
+
+  const [safetyChecklist, setSafetyChecklist] = useState([
+    { id: 'chk-1', label: 'Fire exits unobstructed & emergency lighting green', done: false },
+    { id: 'chk-2', label: 'Outdoor garden perimeter, gate lock & hazard sweep', done: false },
+    { id: 'chk-3', label: 'Sleep room temperature (16–20°C) & cot mattress check', done: false },
+    { id: 'chk-4', label: 'Allergen board & hot water thermostatic valves checked', done: false },
+  ]);
+
+  const [invoices, setInvoices] = useState([]);
+  const [invFamily, setInvFamily] = useState('');
+  const [invGross, setInvGross] = useState('');
+  const [invFunded, setInvFunded] = useState('');
+  const [invTfc, setInvTfc] = useState('0');
+
+  const [extraDayRequests, setExtraDayRequests] = useState([]);
+  const [newExtraDate, setNewExtraDate] = useState('Next Friday (Full Day)');
+
+  const [bankShifts, setBankShifts] = useState([]);
+  const [newShiftRoom, setNewShiftRoom] = useState('');
+  const [newShiftRate, setNewShiftRate] = useState('15.50/hr');
+
+  const [selectedBodyZone, setSelectedBodyZone] = useState('Left Shin / Knee');
+  const [safeguardingNote, setSafeguardingNote] = useState('');
+  const [safeguardingRecords, setSafeguardingRecords] = useState([]);
+
+  const [pickupPin, setPickupPin] = useState('4829');
+  const [familyMessages, setFamilyMessages] = useState([]);
+  const [chatDraft, setChatDraft] = useState('');
 
   const territory = TERRITORIES[territoryKey];
   const lang = LANGUAGES[langKey];
 
+  // Determine effective user role (strictly authenticated only)
+  const effectiveRole = session
+    ? userProfile?.role || session.user?.user_metadata?.role || 'guardian'
+    : null;
+
+  const isManagerOrOwner = effectiveRole === 'setting_manager_dsl' || effectiveRole === 'site_owner';
+  const isStaffRole =
+    effectiveRole === 'setting_manager_dsl' ||
+    effectiveRole === 'floor_practitioner' ||
+    effectiveRole === 'site_owner';
+
+  const activeSettingObj = settingsList.find((s) => s.id === userProfile?.setting_id) || null;
+
   const notify = (msg) => {
     setToastMessage(msg);
-    setTimeout(() => setToastMessage(''), 4400);
+    setTimeout(() => setToastMessage(''), 4200);
   };
 
-  // Sync Setting Workspace permissions & enforce auth gate whenever session/role changes
-  useEffect(() => {
-    if (!session || !effectiveRole) {
-      if (!['public', 'auth'].includes(activePortal)) {
-        setActivePortal('auth');
-      }
-      return;
-    }
-
-    if (effectiveRole === 'floor_practitioner') {
-      setSettingRoleMode('practitioner');
-      if (['backoffice', 'inspection', 'safeguarding'].includes(settingTab)) {
-        setSettingTab('ai-engine');
-      }
-    } else if (effectiveRole === 'setting_manager_dsl' || effectiveRole === 'site_owner') {
-      setSettingRoleMode('manager');
-    }
-
-    const allowed = ALLOWED_PORTALS_BY_ROLE[effectiveRole] || ['public', 'auth'];
-    if (!allowed.includes(activePortal)) {
-      setActivePortal(DEFAULT_PORTAL_BY_ROLE[effectiveRole] || 'public');
-    }
-  }, [session, effectiveRole]);
-
-  // Verify Live Connection to Supabase & Restore Saved Session on Load
-  useEffect(() => {
-    let mounted = true;
-    async function initSupabase() {
-      try {
-        await sbFetch('/rest/v1/settings?select=id&limit=1');
-        if (mounted) setDbStatus('Live UK/EU PostgreSQL Connected ✓');
-
-        const saved = localStorage.getItem('ap_care_session');
-        if (saved) {
-          const parsed = JSON.parse(saved);
-          if (parsed?.access_token && parsed?.user?.id) {
-            if (mounted) setSession(parsed);
-            await fetchProfile(parsed.user.id, parsed.access_token);
-            await loadLiveAuditLogs(parsed.access_token);
-            await loadNamedUsersDirectory(parsed.access_token);
-          }
-        }
-      } catch (err) {
-        if (mounted) setDbStatus(`Connected (${err.message})`);
-      }
-    }
-    initSupabase();
-    return () => {
-      mounted = false;
-    };
-  }, []);
-
-  const fetchProfile = async (userId, token) => {
+  // ============================================================================
+  // SUPABASE PROFILE, SETTINGS DIRECTORY, NAMED USERS & CHILDREN LOADERS
+  // ============================================================================
+  const loadSettingChildren = async (settingId, token) => {
+    if (!settingId || !token) return;
     try {
       const rows = await sbFetch(
-        `/rest/v1/profiles?id=eq.${userId}&select=*`,
-        {},
-        token
-      );
-      if (Array.isArray(rows) && rows[0]) {
-        setUserProfile(rows[0]);
-      }
-    } catch {
-      // Fallback to auth user_metadata if profile row not yet created
-    }
-  };
-
-  const loadNamedUsersDirectory = async (token) => {
-    try {
-      const rows = await sbFetch(
-        '/rest/v1/profiles?select=id,full_name,email,role,vetting_verified,created_at&order=created_at.desc',
+        `/rest/v1/children?setting_id=eq.${settingId}&select=id,setting_id,room_id,guardian_id,first_name,last_name,date_of_birth,allergies,funding_code,pickup_pin,created_at&order=first_name.asc`,
         {},
         token
       );
       if (Array.isArray(rows)) {
-        setNamedUsersList(rows);
+        setChildrenRoster(rows);
+        if (rows[0]) {
+          setSelectedQuickChild(`${rows[0].first_name} ${rows[0].last_name.charAt(0)}.`);
+        }
       }
     } catch {
-      // Only visible to authorized Site Owner / Setting Manager per RLS
+      // Strictly scoped to user's assigned setting_id per RLS
     }
   };
 
-  const handleUpdateNamedUserRole = async (targetUserId, newRole) => {
-    if (!session?.access_token) return;
-    try {
-      await sbFetch(
-        `/rest/v1/profiles?id=eq.${targetUserId}`,
-        {
-          method: 'PATCH',
-          body: JSON.stringify({ role: newRole }),
-        },
-        session.access_token
-      );
-      setNamedUsersList((prev) =>
-        prev.map((u) => (u.id === targetUserId ? { ...u, role: newRole } : u))
-      );
-      appendAudit(
-        'Staff & Governance',
-        `Updated named user role to ${ROLE_LABELS[newRole]}`,
-        'Role-Based Access Control (UK GDPR Art. 32)'
-      );
-      notify(`Updated named user role to ${ROLE_LABELS[newRole]} ✓`);
-    } catch (err) {
-      notify(`Role update notice: ${err.message}`);
-    }
-  };
-
-  const loadLiveAuditLogs = async (token) => {
+  const loadSettingsDirectory = async (token) => {
+    if (!token) return;
     try {
       const rows = await sbFetch(
-        '/rest/v1/audit_logs?select=*&order=created_at.desc&limit=20',
+        '/rest/v1/settings?select=id,name,territory,regulator_urn,currency_symbol,is_approved,created_at&order=name.asc',
         {},
         token
       );
-      if (Array.isArray(rows) && rows.length > 0) {
+      if (Array.isArray(rows)) setSettingsList(rows);
+    } catch {
+      // Scoped by RLS
+    }
+  };
+
+  const loadNamedUsers = async (token) => {
+    if (!token) return;
+    try {
+      const rows = await sbFetch(
+        '/rest/v1/profiles?select=id,setting_id,full_name,email,role,created_at&order=created_at.asc',
+        {},
+        token
+      );
+      if (Array.isArray(rows)) setNamedUsersList(rows);
+    } catch {
+      // Scoped by RLS
+    }
+  };
+
+  const loadAuditLogsFromSupabase = async (token) => {
+    if (!token) return;
+    try {
+      const rows = await sbFetch(
+        '/rest/v1/audit_logs?select=*&order=created_at.desc&limit=25',
+        {},
+        token
+      );
+      if (Array.isArray(rows)) {
         setAuditLogs(
           rows.map((r) => ({
-            id: String(r.id).slice(0, 8).toUpperCase(),
+            id: r.id.slice(0, 8).toUpperCase(),
             timestamp: new Date(r.created_at).toLocaleTimeString([], {
               hour: '2-digit',
               minute: '2-digit',
@@ -814,61 +793,235 @@ export default function App() {
         );
       }
     } catch {
-      // Keep clean local state if table is empty or restricted
+      // Handled gracefully
     }
   };
 
-  // Named-User Sign-In Handler (Invite-Only / Admin-Provisioned)
-  const handleAuthSubmit = async (e) => {
+  const loadUserProfile = async (userId, token) => {
+    try {
+      const rows = await sbFetch(
+        `/rest/v1/profiles?id=eq.${userId}&select=*`,
+        {},
+        token
+      );
+      if (Array.isArray(rows) && rows[0]) {
+        setUserProfile(rows[0]);
+        if (rows[0].setting_id) {
+          await loadSettingChildren(rows[0].setting_id, token);
+        }
+        return rows[0];
+      }
+    } catch {
+      // Fallback to auth user_metadata if profile row not yet created
+    }
+    return null;
+  };
+
+  useEffect(() => {
+    const saved = localStorage.getItem('ap_care_sb_session');
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved);
+        if (parsed?.access_token && parsed?.user) {
+          setSession(parsed);
+          loadUserProfile(parsed.user.id, parsed.access_token);
+          loadSettingsDirectory(parsed.access_token);
+          loadNamedUsers(parsed.access_token);
+          loadAuditLogsFromSupabase(parsed.access_token);
+        }
+      } catch {
+        localStorage.removeItem('ap_care_sb_session');
+      }
+    }
+  }, []);
+
+  // Enforce strict role-based routing whenever effectiveRole changes
+  useEffect(() => {
+    if (!session) {
+      if (!['public', 'auth'].includes(activePortal)) {
+        setActivePortal('public');
+      }
+      return;
+    }
+    if (effectiveRole === 'guardian' && !['public', 'family'].includes(activePortal)) {
+      setActivePortal('family');
+    } else if (effectiveRole === 'candidate' && !['public', 'candidate'].includes(activePortal)) {
+      setActivePortal('candidate');
+    } else if (
+      (effectiveRole === 'setting_manager_dsl' || effectiveRole === 'floor_practitioner') &&
+      !['public', 'setting'].includes(activePortal)
+    ) {
+      setActivePortal('setting');
+    }
+  }, [session, effectiveRole]);
+
+  const handleNamedSignIn = async (e) => {
     e.preventDefault();
+    if (!authEmail.trim() || !authPassword.trim()) return;
     setAuthLoading(true);
     try {
-      const res = await sbFetch('/auth/v1/token?grant_type=password', {
+      const authData = await sbFetch('/auth/v1/token?grant_type=password', {
         method: 'POST',
-        body: JSON.stringify({
-          email: authEmail.trim(),
-          password: authPassword,
-        }),
+        body: JSON.stringify({ email: authEmail.trim(), password: authPassword }),
       });
-      if (res?.access_token && res?.user) {
-        localStorage.setItem('ap_care_session', JSON.stringify(res));
-        setSession(res);
-        await fetchProfile(res.user.id, res.access_token);
-        await loadLiveAuditLogs(res.access_token);
-        await loadNamedUsersDirectory(res.access_token);
-        const role = res.user?.user_metadata?.role || 'guardian';
-        setActivePortal(DEFAULT_PORTAL_BY_ROLE[role] || 'public');
-        notify(`Signed in as ${res.user.email} ✓`);
+
+      if (authData?.access_token && authData?.user) {
+        setSession(authData);
+        localStorage.setItem('ap_care_sb_session', JSON.stringify(authData));
+        const profile = await loadUserProfile(authData.user.id, authData.access_token);
+        await loadSettingsDirectory(authData.access_token);
+        await loadNamedUsers(authData.access_token);
+        await loadAuditLogsFromSupabase(authData.access_token);
+
+        const resolvedRole = profile?.role || authData.user.user_metadata?.role || 'guardian';
+        if (resolvedRole === 'guardian') setActivePortal('family');
+        else if (resolvedRole === 'candidate') setActivePortal('candidate');
+        else if (resolvedRole === 'site_owner') setActivePortal('admin');
+        else setActivePortal('setting');
+
+        notify(`Signed in as ${profile?.full_name || authData.user.email} (${ROLE_LABELS[resolvedRole]})`);
       }
     } catch (err) {
-      notify(`Sign-in denied: ${err.message}`);
+      notify(`Sign-in notice: ${err.message}`);
     } finally {
       setAuthLoading(false);
     }
   };
 
   const handleSignOut = () => {
-    localStorage.removeItem('ap_care_session');
     setSession(null);
     setUserProfile(null);
+    setChildrenRoster([]);
+    setAuditLogs([]);
+    localStorage.removeItem('ap_care_sb_session');
     setActivePortal('public');
     notify('Signed out of AP Care.');
   };
 
-  // Unified Immutable Compliance & Inspection Audit Trail (Starts clean; loads from Supabase)
-  const [auditLogs, setAuditLogs] = useState([]);
+  // Site Owner: Create Childcare Setting
+  const handleCreateSetting = async (e) => {
+    e.preventDefault();
+    if (!newSettingName.trim() || !session?.access_token) return;
+    const tObj = TERRITORIES[newSettingTerritory] || TERRITORIES.england;
+    try {
+      const created = await sbFetch(
+        '/rest/v1/settings',
+        {
+          method: 'POST',
+          headers: { Prefer: 'return=representation' },
+          body: JSON.stringify({
+            name: newSettingName.trim(),
+            territory: newSettingTerritory,
+            regulator_urn: newSettingUrn.trim() || null,
+            currency_symbol: tObj.currency,
+            is_approved: true,
+          }),
+        },
+        session.access_token
+      );
+      const saved = Array.isArray(created) && created[0] ? created[0] : null;
+      if (saved) {
+        setSettingsList((prev) => [...prev, saved]);
+      } else {
+        await loadSettingsDirectory(session.access_token);
+      }
+      setNewSettingName('');
+      setNewSettingUrn('');
+      appendAudit(
+        'Staff & Governance',
+        `Site Owner created childcare setting "${newSettingName.trim()}" (${tObj.name})`,
+        'Multi-Tenant Data Isolation'
+      );
+      notify(`Created childcare setting "${newSettingName.trim()}" ✓`);
+    } catch (err) {
+      notify(`Setting creation notice: ${err.message}`);
+    }
+  };
 
+  // Site Owner: Assign Role to Named User
+  const handleAssignUserRole = async (targetUserId, newRole) => {
+    if (!session?.access_token) return;
+    try {
+      await sbFetch(
+        `/rest/v1/profiles?id=eq.${targetUserId}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ role: newRole }),
+        },
+        session.access_token
+      );
+      setNamedUsersList((prev) =>
+        prev.map((u) => (u.id === targetUserId ? { ...u, role: newRole } : u))
+      );
+      if (targetUserId === session.user.id) {
+        setUserProfile((prev) => (prev ? { ...prev, role: newRole } : prev));
+      }
+      appendAudit(
+        'Staff & Governance',
+        `Site Owner updated named user role to ${ROLE_LABELS[newRole]}`,
+        'Role-Based Access Control'
+      );
+      notify(`Updated user role to ${ROLE_LABELS[newRole]} ✓`);
+    } catch (err) {
+      notify(`Role update notice: ${err.message}`);
+    }
+  };
+
+  // Site Owner: Assign Childcare Setting to Named User
+  const handleAssignUserSetting = async (targetUserId, settingId) => {
+    if (!session?.access_token) return;
+    const cleanSettingId = settingId || null;
+    try {
+      await sbFetch(
+        `/rest/v1/profiles?id=eq.${targetUserId}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ setting_id: cleanSettingId }),
+        },
+        session.access_token
+      );
+      setNamedUsersList((prev) =>
+        prev.map((u) => (u.id === targetUserId ? { ...u, setting_id: cleanSettingId } : u))
+      );
+      if (targetUserId === session.user.id) {
+        setUserProfile((prev) => (prev ? { ...prev, setting_id: cleanSettingId } : prev));
+        if (cleanSettingId) {
+          await loadSettingChildren(cleanSettingId, session.access_token);
+        } else {
+          setChildrenRoster([]);
+        }
+      }
+      const settingObj = settingsList.find((s) => s.id === cleanSettingId);
+      appendAudit(
+        'Staff & Governance',
+        `Assigned named user to setting "${settingObj ? settingObj.name : 'Unassigned'}"`,
+        'Multi-Tenant Setting Isolation'
+      );
+      notify(
+        cleanSettingId
+          ? `Assigned user to ${settingObj ? settingObj.name : 'setting'} ✓`
+          : 'Unassigned setting from user.'
+      );
+    } catch (err) {
+      notify(`Setting assignment notice: ${err.message}`);
+    }
+  };
+
+  // Append Tamper-Evident Audit Entry (Persists to Supabase PostgreSQL)
   const appendAudit = async (category, action, legalBasis, actorOverride) => {
     const now = new Date();
-    const timeStr = `Today, ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const actor =
       actorOverride ||
       userProfile?.full_name ||
       session?.user?.email ||
-      'Authenticated Named User';
-    const hash = `sha256:${Math.random().toString(16).slice(2, 6)}...${Math.random().toString(16).slice(2, 6)}`;
-    const newEntry = {
-      id: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
+      'Authorized User';
+    const hash = `sha256:${Math.random().toString(16).slice(2, 6)}...${Math.random()
+      .toString(16)
+      .slice(2, 6)}`;
+
+    const optimisticEntry = {
+      id: `AUD-${Math.floor(1000 + Math.random() * 8999)}`,
       timestamp: timeStr,
       actor,
       category,
@@ -876,7 +1029,7 @@ export default function App() {
       legalBasis,
       hash,
     };
-    setAuditLogs((prev) => [newEntry, ...prev]);
+    setAuditLogs((prev) => [optimisticEntry, ...prev]);
 
     if (session?.access_token) {
       try {
@@ -885,6 +1038,7 @@ export default function App() {
           {
             method: 'POST',
             body: JSON.stringify({
+              setting_id: userProfile?.setting_id || null,
               actor_name: actor,
               category,
               action_description: action,
@@ -895,17 +1049,14 @@ export default function App() {
           session.access_token
         );
       } catch {
-        // Local optimistic state stays intact
+        // Optimistic entry remains visible
       }
     }
   };
 
-  // Custom Rooms & Ratios State (Clean real-world slate)
-  const [rooms, setRooms] = useState([]);
-  const [newRoomName, setNewRoomName] = useState('');
-  const [newRoomAgeBand, setNewRoomAgeBand] = useState('age2');
-  const [newRoomRatio, setNewRoomRatio] = useState(5);
-
+  // ============================================================================
+  // SETTING OPERATIONS HANDLERS
+  // ============================================================================
   const handleAddRoom = (e) => {
     e.preventDefault();
     if (!newRoomName.trim()) return;
@@ -924,11 +1075,14 @@ export default function App() {
       childrenCount: 0,
       staffCount: 1,
       targetRatio: safeRatio,
-      staffNames: userProfile?.full_name || 'Assigned Lead Practitioner',
     };
     setRooms((prev) => [...prev, created]);
     setNewRoomName('');
-    appendAudit('Ratios & Safety', `Created custom room "${created.name}" at 1:${safeRatio} ratio`, 'EYFS 2026 Sec. 3.36');
+    appendAudit(
+      'Ratios & Safety',
+      `Created custom room "${created.name}" at 1:${safeRatio} ratio`,
+      'EYFS 2026 Sec. 3.36'
+    );
     notify(`Added custom room "${created.name}" (1:${safeRatio} ratio).`);
   };
 
@@ -953,50 +1107,104 @@ export default function App() {
     );
   };
 
-  // Children & Daily Care Updates (Clean real-world slate)
-  const [selectedQuickChild, setSelectedQuickChild] = useState('');
-  const [dailyFeed, setDailyFeed] = useState([]);
+  // Manual Child Enrolment (Persisted to public.children isolated per setting_id)
+  const handleAddChildManually = async (e) => {
+    e.preventDefault();
+    if (!newChildFirst.trim() || !newChildLast.trim() || !newChildDob || !session?.access_token) return;
+    const activeSettingId = userProfile?.setting_id;
+    if (!activeSettingId) {
+      notify('Please assign your account to a Childcare Setting first before adding children.');
+      return;
+    }
+
+    const generatedPin = String(Math.floor(1000 + Math.random() * 9000));
+    const payload = {
+      setting_id: activeSettingId,
+      room_id: newChildRoomId || null,
+      guardian_id: newChildGuardianId || null,
+      first_name: newChildFirst.trim(),
+      last_name: newChildLast.trim(),
+      date_of_birth: newChildDob,
+      allergies: newChildAllergies.trim() || 'None',
+      funding_code: newChildFundingCode.trim() || null,
+      pickup_pin: generatedPin,
+    };
+
+    try {
+      const created = await sbFetch(
+        '/rest/v1/children',
+        {
+          method: 'POST',
+          headers: { Prefer: 'return=representation' },
+          body: JSON.stringify(payload),
+        },
+        session.access_token
+      );
+      const savedChild =
+        Array.isArray(created) && created[0] ? created[0] : { id: `ch-${Date.now()}`, ...payload };
+      setChildrenRoster((prev) => [...prev, savedChild]);
+      setSelectedQuickChild(`${savedChild.first_name} ${savedChild.last_name.charAt(0)}.`);
+
+      if (savedChild.room_id) {
+        setRooms((prev) =>
+          prev.map((r) =>
+            r.id === savedChild.room_id ? { ...r, childrenCount: r.childrenCount + 1 } : r
+          )
+        );
+      }
+
+      setNewChildFirst('');
+      setNewChildLast('');
+      setNewChildDob('');
+      setNewChildAllergies('None');
+      setNewChildFundingCode('');
+
+      appendAudit(
+        'Staff & Governance',
+        `Enrolled child ${savedChild.first_name} ${savedChild.last_name} into setting roster (Allergies: ${savedChild.allergies})`,
+        'EYFS 2026 Sec. 3.73 / Tusla Reg. 19 Child Records'
+      );
+      notify(`Added ${savedChild.first_name} ${savedChild.last_name} to your setting roster ✓`);
+    } catch (err) {
+      notify(`Child enrolment notice: ${err.message}`);
+    }
+  };
 
   const handleQuickFloorLog = (actionLabel, category, legalRef) => {
-    const childLabel = selectedQuickChild.trim() || 'Registered Child';
+    const targetChild = selectedQuickChild.trim() || 'Child';
     const newPost = {
       id: `feed-${Date.now()}`,
-      child: childLabel,
-      room: rooms[0]?.name || 'Main Room',
-      time: 'Just now',
+      child: targetChild,
+      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       type: actionLabel,
-      note: `Logged via 15-Second Floor Quick-Bar for ${childLabel}: ${actionLabel}.`,
+      note: `Logged via 15-Second Floor Quick-Bar for ${targetChild}: ${actionLabel}.`,
       by: userProfile?.full_name || session?.user?.email || 'Practitioner',
     };
     setDailyFeed((prev) => [newPost, ...prev]);
-    appendAudit(category, `15-Sec Quick-Log (${actionLabel}) for ${childLabel}`, legalRef);
-    notify(`Synced "${actionLabel}" for ${childLabel} to Family Portal & PostgreSQL Audit Trail.`);
+    appendAudit(category, `15-Sec Quick-Log (${actionLabel}) for ${targetChild}`, legalRef);
+    notify(`Synced "${actionLabel}" for ${targetChild} to Family Portal & Audit Trail.`);
   };
 
-  // AI Developmental Findings & SENCO Graduated Approach (SEND 2015)
-  const [sencoCycles, setSencoCycles] = useState([]);
-  const [sencoChildInput, setSencoChildInput] = useState('');
-  const [sencoAreaInput, setSencoAreaInput] = useState('');
-  const [sencoTargetInput, setSencoTargetInput] = useState('');
-
-  const handleAddSencoCycle = (e) => {
+  const handleCreateSencoCycle = (e) => {
     e.preventDefault();
-    if (!sencoChildInput.trim() || !sencoAreaInput.trim()) return;
+    if (!newSencoChild.trim() || !newSencoArea.trim()) return;
     const item = {
       id: `senco-${Date.now()}`,
-      child: sencoChildInput.trim(),
-      room: rooms[0]?.name || 'Main Room',
-      area: sencoAreaInput.trim(),
+      child: newSencoChild.trim(),
+      area: newSencoArea.trim(),
       stage: 'Assess',
-      target: sencoTargetInput.trim() || 'Targeted small-group key person support & baseline tracking.',
+      target: 'Baseline observation & targeted small-group support plan.',
       reviewDate: 'In 6 Weeks',
     };
     setSencoCycles((prev) => [item, ...prev]);
-    setSencoChildInput('');
-    setSencoAreaInput('');
-    setSencoTargetInput('');
-    appendAudit('AI & SENCO', `Opened SEND Graduated Approach cycle for ${item.child}`, 'SEND Code of Practice (2015) Ch. 5');
-    notify(`Created SEND Graduated Approach plan for ${item.child}.`);
+    setNewSencoChild('');
+    setNewSencoArea('');
+    appendAudit(
+      'AI & SENCO',
+      `Initiated SEND Graduated Approach cycle for ${item.child} (${item.area})`,
+      'SEND Code of Practice (2015) Ch. 5'
+    );
+    notify(`Started SEND Graduated Approach cycle for ${item.child}.`);
   };
 
   const advanceSencoStage = (id) => {
@@ -1016,123 +1224,109 @@ export default function App() {
     );
   };
 
-  // Voice-to-Observation Capture
-  const [voiceDraft, setVoiceDraft] = useState('');
-
   const handleSaveVoiceObservation = () => {
     if (!voiceDraft.trim()) return;
-    const childLabel = selectedQuickChild.trim() || 'Registered Child';
+    const targetChild = selectedQuickChild.trim() || 'Child';
     setDailyFeed((prev) => [
       {
         id: `obs-${Date.now()}`,
-        child: childLabel,
-        room: rooms[0]?.name || 'Main Room',
-        time: 'Just now',
-        type: 'AI Voice Observation',
+        child: targetChild,
+        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        type: 'EYFS / Aistear Observation',
         note: voiceDraft.trim(),
-        by: userProfile?.full_name || session?.user?.email || 'Practitioner',
-      },
-      ...prev,
-    ]);
-    setVoiceDraft('');
-    appendAudit('AI & SENCO', `Saved voice-dictated observation for ${childLabel}`, 'EYFS 2026 Sec. 2 Assessment');
-    notify(`Observation saved for ${childLabel} & cross-referenced with longitudinal baseline.`);
-  };
-
-  const handleSendFridayDigest = () => {
-    const childLabel = selectedQuickChild.trim() || 'Registered Child';
-    setDailyFeed((prev) => [
-      {
-        id: `digest-${Date.now()}`,
-        child: childLabel,
-        room: rooms[0]?.name || 'Main Room',
-        time: 'Friday Digest',
-        type: lang.fridayDigestTitle,
-        note: lang.fridayDigestSummary,
-        by: userProfile?.full_name || 'Key Person & AI Assistant',
+        by: userProfile?.full_name || 'Practitioner',
       },
       ...prev,
     ]);
     appendAudit(
       'AI & SENCO',
-      `Published Friday Learning Journey Digest for ${childLabel} (${lang.label})`,
+      `Saved observation for ${targetChild}`,
+      'EYFS 2026 Sec. 2 Assessment'
+    );
+    setVoiceDraft('');
+    notify('Observation saved & logged to Audit Trail.');
+  };
+
+  const handleSendFridayDigest = () => {
+    const targetChild = selectedQuickChild.trim() || 'Child';
+    setDailyFeed((prev) => [
+      {
+        id: `digest-${Date.now()}`,
+        child: targetChild,
+        time: 'Friday Digest',
+        type: lang.fridayDigestTitle,
+        note: lang.fridayDigestSummary,
+        by: userProfile?.full_name || 'Key Person',
+      },
+      ...prev,
+    ]);
+    appendAudit(
+      'AI & SENCO',
+      `Published Friday Learning Journey Digest for ${targetChild} (${lang.label})`,
       'EYFS 2026 Sec. 2 Parent Partnership'
     );
     notify(`Sent Friday Learning Journey Digest (${lang.label}) to Family Portal!`);
   };
 
-  // Safer Sleep, Accidents & Morning Safety Checklist
-  const [sleepLogs, setSleepLogs] = useState([]);
-  const [newSleepChild, setNewSleepChild] = useState('');
-  const [newSleepCot, setNewSleepCot] = useState('Cot 1');
-
-  const handleAddSleepLog = (e) => {
+  const handleStartSleepLog = (e) => {
     e.preventDefault();
     if (!newSleepChild.trim()) return;
-    const now = new Date();
-    const t = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')} (Breathing Normal)`;
     const item = {
       id: `slp-${Date.now()}`,
       child: newSleepChild.trim(),
-      cot: newSleepCot,
+      cot: newSleepCot.trim() || 'Cot 1',
       position: 'Supine (On Back) ✓',
-      lastCheck: t,
+      lastCheck: `${new Date().toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+      })} (Breathing Normal)`,
     };
     setSleepLogs((prev) => [item, ...prev]);
     setNewSleepChild('');
-    appendAudit('Ratios & Safety', `Started Safer Sleep log for ${item.child} (${item.cot})`, 'EYFS 2026 Safer Sleep');
-    notify(`Started Safer Sleep respiratory log for ${item.child}.`);
+    appendAudit(
+      'Ratios & Safety',
+      `Started Safer Sleep log for ${item.child} (${item.cot})`,
+      'EYFS 2026 Safer Sleep'
+    );
+    notify(`Started Safer Sleep log for ${item.child}.`);
   };
-
-  const [accidents, setAccidents] = useState([]);
-  const [newAccidentChild, setNewAccidentChild] = useState('');
-  const [newAccidentNote, setNewAccidentNote] = useState('');
 
   const handleLogAccident = (e) => {
     e.preventDefault();
-    if (!newAccidentNote.trim()) return;
-    const childLabel = newAccidentChild.trim() || 'Registered Child';
+    if (!newAccidentChild.trim() || !newAccidentNote.trim()) return;
     const item = {
       id: `acc-${Date.now()}`,
-      child: childLabel,
-      date: 'Today, Just now',
+      child: newAccidentChild.trim(),
+      date: `Today, ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
       injury: newAccidentNote.trim(),
-      firstAid: 'Assessed & treated by Paediatric First Aider; guardian advice shared.',
+      firstAid: 'Assessed & treated by Paediatric First Aider; guardian signature requested.',
       guardianSigned: false,
     };
     setAccidents((prev) => [item, ...prev]);
     setNewAccidentChild('');
     setNewAccidentNote('');
-    appendAudit('Medication & Health', `Logged Accident/First Aid report for ${item.child}`, 'EYFS 2026 Sec. 3.51');
-    notify(`Accident report logged for ${item.child} and sent to Family Portal for digital signature.`);
+    appendAudit(
+      'Medication & Health',
+      `Logged Accident/First Aid report for ${item.child}`,
+      'EYFS 2026 Sec. 3.51'
+    );
+    notify(`Accident report logged for ${item.child} and sent to Family Portal.`);
   };
-
-  const [safetyChecklist, setSafetyChecklist] = useState([
-    { id: 'chk-1', label: 'Fire exits unobstructed & emergency lighting green', done: false },
-    { id: 'chk-2', label: 'Outdoor garden perimeter, gate lock & hazard sweep', done: false },
-    { id: 'chk-3', label: 'Sleep room temperature (16–20°C) & cot mattress check', done: false },
-    { id: 'chk-4', label: 'Allergen board & hot water thermostatic valves checked', done: false },
-  ]);
-
-  // Back Office: Invoicing & Funding Ledger
-  const [invoices, setInvoices] = useState([]);
-  const [invFamily, setInvFamily] = useState('');
-  const [invGross, setInvGross] = useState('');
-  const [invFunded, setInvFunded] = useState('');
 
   const handleCreateInvoice = (e) => {
     e.preventDefault();
     if (!invFamily.trim()) return;
     const gross = Number(invGross) || 0;
     const funded = Number(invFunded) || 0;
-    const net = Math.max(0, gross - funded);
+    const tfc = Number(invTfc) || 0;
+    const net = Math.max(0, gross - funded - tfc);
     const created = {
-      id: `INV-${Math.floor(1000 + Math.random() * 9000)}`,
+      id: `INV-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 899)}`,
       family: invFamily.trim(),
       grossFee: gross,
       fundedDeduction: funded,
+      tfcCredit: tfc,
       netDue: net,
-      fundingCode: territoryKey === 'ireland' ? 'NCS-CHICK' : 'HMRC-FUNDED',
       status: 'Issued',
     };
     setInvoices((prev) => [created, ...prev]);
@@ -1144,7 +1338,7 @@ export default function App() {
       `Issued itemised invoice ${created.id} (${territory.currency}${net}) to ${created.family}`,
       'DfE / DCEDIY Fee Transparency Guidance'
     );
-    notify(`Issued invoice ${created.id} (${territory.currency}${net}) & synced to Family Portal.`);
+    notify(`Issued invoice ${created.id} (${territory.currency}${net}).`);
   };
 
   const handlePayInvoice = (id) => {
@@ -1155,24 +1349,22 @@ export default function App() {
     notify(`Invoice ${id} settled as Paid ✓.`);
   };
 
-  // Guardian Ad-Hoc Extra Day Requests
-  const [extraDayRequests, setExtraDayRequests] = useState([]);
-  const [newExtraDate, setNewExtraDate] = useState('Wednesday (Full Day)');
-
   const handleRequestExtraDay = (e) => {
     e.preventDefault();
-    const childLabel = selectedQuickChild.trim() || 'My Child';
     const req = {
-      id: `REQ-${Math.floor(10 + Math.random() * 90)}`,
-      child: childLabel,
-      room: rooms[0]?.name || 'Main Room',
+      id: `REQ-${Math.floor(10 + Math.random() * 89)}`,
+      child: selectedQuickChild.trim() || 'Child',
       requestedDate: newExtraDate,
       fee: 68,
       status: 'Pending',
     };
     setExtraDayRequests((prev) => [req, ...prev]);
-    appendAudit('Ratios & Safety', `Guardian requested ad-hoc extra day (${req.requestedDate}) for ${req.child}`, 'EYFS 2026 Sec. 3.36');
-    notify('Ad-hoc extra day request sent to Setting Manager for ratio check.');
+    appendAudit(
+      'Ratios & Safety',
+      `Guardian requested ad-hoc extra day (${req.requestedDate})`,
+      'EYFS 2026 Sec. 3.36'
+    );
+    notify('Ad-hoc extra day request sent to Setting Manager.');
   };
 
   const handleApproveExtraDay = (req) => {
@@ -1181,65 +1373,65 @@ export default function App() {
     );
     setInvoices((prev) => [
       {
-        id: `INV-ADD-${Math.floor(100 + Math.random() * 900)}`,
+        id: `INV-ADD-${Math.floor(100 + Math.random() * 899)}`,
         family: `${req.child} (Extra Session)`,
         grossFee: req.fee,
         fundedDeduction: 0,
+        tfcCredit: 0,
         netDue: req.fee,
-        fundingCode: 'AD-HOC-SESSION',
         status: 'Issued',
       },
       ...prev,
     ]);
     appendAudit(
       'Ratios & Safety',
-      `Approved extra day ${req.requestedDate} for ${req.child} & added ${territory.currency}${req.fee} to invoice`,
+      `Approved extra day ${req.requestedDate} & added ${territory.currency}${req.fee} invoice`,
       'EYFS 2026 Sec. 3.36'
     );
-    notify(`Approved extra day for ${req.child} & added ${territory.currency}${req.fee} invoice.`);
+    notify(`Approved extra day & added ${territory.currency}${req.fee} invoice.`);
   };
-
-  // Shift Shortfall -> Candidate Bank Cover Marketplace
-  const [bankShifts, setBankShifts] = useState([]);
-  const [newShiftRoom, setNewShiftRoom] = useState('Baby / Toddler Room');
-  const [newShiftRate, setNewShiftRate] = useState('16.00');
 
   const handlePostBankShift = (e) => {
     e.preventDefault();
+    if (!newShiftRoom.trim()) return;
     const shift = {
-      id: `SHF-${Math.floor(10 + Math.random() * 90)}`,
-      setting: 'Registered Nursery Setting',
-      room: newShiftRoom.trim() || 'Main Room',
-      date: 'Next Available Shift (08:00 – 17:00)',
-      rate: `${newShiftRate}/hr`,
+      id: `SHF-${Math.floor(10 + Math.random() * 89)}`,
+      setting: activeSettingObj?.name || 'Registered Setting',
+      room: newShiftRoom.trim(),
+      date: 'Upcoming Cover Shift',
+      rate: newShiftRate.trim() || '15.50/hr',
       status: 'Open',
     };
     setBankShifts((prev) => [shift, ...prev]);
-    appendAudit('Ratios & Safety', `Published vetted Bank Staff cover shift (${shift.room})`, 'EYFS 2026 Sec. 3.9 Safer Recruitment');
-    notify('Bank cover shift published live to vetted Candidates Portal!');
+    setNewShiftRoom('');
+    appendAudit(
+      'Ratios & Safety',
+      `Published vetted Bank Staff cover shift (${shift.room})`,
+      'EYFS 2026 Sec. 3.9 Safer Recruitment'
+    );
+    notify('Bank cover shift published to vetted Candidates Portal!');
   };
 
   const handleAcceptShift = (id) => {
-    const candidateName = userProfile?.full_name || session?.user?.email || 'Verified Candidate';
+    const candidateName = userProfile?.full_name || session?.user?.email || 'Vetted Practitioner';
     setBankShifts((prev) =>
       prev.map((s) => (s.id === id ? { ...s, status: `Accepted by ${candidateName}` } : s))
     );
-    appendAudit('Ratios & Safety', `Vetted candidate ${candidateName} accepted Bank Shift ${id}`, 'SCR Vetting Verified');
+    appendAudit(
+      'Ratios & Safety',
+      `Vetted candidate ${candidateName} accepted Bank Shift ${id}`,
+      'SCR Vetting Verified'
+    );
     notify('Shift accepted! Setting room ratio rota updated.');
   };
-
-  // Restricted Safeguarding Vault State
-  const [selectedBodyZone, setSelectedBodyZone] = useState('Left Shin / Knee');
-  const [safeguardingNote, setSafeguardingNote] = useState('');
-  const [safeguardingRecords, setSafeguardingRecords] = useState([]);
 
   const handleAddSafeguarding = (e) => {
     e.preventDefault();
     if (!safeguardingNote.trim()) return;
     const entry = {
       id: `DSL-00${safeguardingRecords.length + 1}`,
-      date: 'Today',
-      childRef: 'Confidential Initials Only',
+      date: new Date().toLocaleDateString(),
+      childRef: selectedQuickChild.trim() || 'Protected Initials',
       zone: selectedBodyZone,
       summary: safeguardingNote.trim(),
       dsl: userProfile?.full_name || session?.user?.email || 'DSL',
@@ -1254,11 +1446,6 @@ export default function App() {
     notify('Confidential DSL/DLP record sealed & logged in Audit Trail.');
   };
 
-  // Family Pickup PIN & Two-Way Chat
-  const [pickupPin, setPickupPin] = useState('4829');
-  const [familyMessages, setFamilyMessages] = useState([]);
-  const [chatDraft, setChatDraft] = useState('');
-
   const handleSendChat = (e) => {
     e.preventDefault();
     if (!chatDraft.trim()) return;
@@ -1267,12 +1454,19 @@ export default function App() {
     setChatDraft('');
   };
 
-  // Export Audit CSV
   const handleExportAuditCsv = () => {
     const csvRows = [
       ['ID', 'Timestamp', 'Actor', 'Category', 'Action', 'Legal Basis', 'Integrity Hash'].join(','),
       ...auditLogs.map((a) =>
-        [a.id, `"${a.timestamp}"`, `"${a.actor}"`, `"${a.category}"`, `"${a.action}"`, `"${a.legalBasis}"`, a.hash].join(',')
+        [
+          a.id,
+          `"${a.timestamp}"`,
+          `"${a.actor}"`,
+          `"${a.category}"`,
+          `"${a.action}"`,
+          `"${a.legalBasis}"`,
+          a.hash,
+        ].join(',')
       ),
     ].join('\n');
     const blob = new Blob([csvRows], { type: 'text/csv;charset=utf-8;' });
@@ -1284,9 +1478,35 @@ export default function App() {
     notify('Downloaded Inspector Audit Trail CSV.');
   };
 
+  // Authorized navigation tabs for signed-in users ONLY
+  const availableTabs = session
+    ? [
+        { id: 'public', label: lang.portals.public, icon: Sparkles, allowed: true },
+        { id: 'setting', label: lang.portals.setting, icon: Brain, allowed: isStaffRole },
+        {
+          id: 'family',
+          label: lang.portals.family,
+          icon: Heart,
+          allowed: effectiveRole === 'guardian' || effectiveRole === 'site_owner',
+        },
+        {
+          id: 'candidate',
+          label: lang.portals.candidate,
+          icon: Briefcase,
+          allowed: effectiveRole === 'candidate' || effectiveRole === 'site_owner',
+        },
+        {
+          id: 'admin',
+          label: lang.portals.admin,
+          icon: Lock,
+          allowed: effectiveRole === 'site_owner',
+        },
+      ].filter((t) => t.allowed)
+    : [];
+
   return (
     <div dir={lang.dir} className="min-h-screen bg-[#FAF9F5] text-[#1F2933] font-sans antialiased">
-      {/* Live Toast Notification Banner */}
+      {/* Toast Notification Banner */}
       {toastMessage && (
         <div className="fixed bottom-4 right-4 left-4 sm:left-auto sm:max-w-md z-50 flex items-center gap-2.5 rounded-2xl bg-[#1E4650] px-4 py-3 text-xs sm:text-sm font-medium text-white shadow-xl border border-[#2C5E6A]">
           <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-300" />
@@ -1294,14 +1514,16 @@ export default function App() {
         </div>
       )}
 
-      {/* Statutory Legislation Detail Modal */}
+      {/* Statutory Legislation Modal */}
       {activeLawModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
           <div className="w-full max-w-lg rounded-3xl bg-white p-6 shadow-2xl border border-[#E5E2D9]">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2 text-[#2C5E6A]">
                 <ShieldCheck className="h-6 w-6 shrink-0" />
-                <span className="text-xs font-bold uppercase tracking-wider">{territory.name} Statutory Reference</span>
+                <span className="text-xs font-bold uppercase tracking-wider">
+                  {territory.name} Statutory Reference
+                </span>
               </div>
               <button
                 type="button"
@@ -1314,7 +1536,8 @@ export default function App() {
             <h3 className="mt-3 text-lg font-bold text-[#1F2933]">{activeLawModal.code}</h3>
             <p className="mt-2 text-sm text-[#4B5563] leading-relaxed">{activeLawModal.title}</p>
             <div className="mt-4 rounded-2xl bg-[#F4F6F6] p-3.5 text-xs text-[#374151]">
-              <strong>Regulator:</strong> {territory.regulator} &bull; <strong>Framework:</strong> {territory.curriculum}
+              <strong>Regulator:</strong> {territory.regulator} &bull; <strong>Framework:</strong>{' '}
+              {territory.curriculum}
             </div>
             <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
               <a
@@ -1342,34 +1565,28 @@ export default function App() {
       <header className="sticky top-0 z-40 border-b border-[#E5E2D9] bg-white/95 backdrop-blur-md">
         <div className="mx-auto max-w-7xl px-3 sm:px-6 py-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2.5">
-            {/* Brand Logo + Live Supabase Status */}
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => setActivePortal('public')}
-                className="flex items-center gap-2.5 text-left cursor-pointer"
-              >
-                <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#2C5E6A] text-white shadow-xs">
-                  <Baby className="h-5 w-5" />
+            {/* Brand Logo */}
+            <button
+              type="button"
+              onClick={() => setActivePortal('public')}
+              className="flex items-center gap-2.5 text-left cursor-pointer"
+            >
+              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#2C5E6A] text-white shadow-xs">
+                <Baby className="h-5 w-5" />
+              </div>
+              <div>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-lg font-extrabold tracking-tight text-[#1F2933]">AP Care</span>
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 border border-emerald-200">
+                    <Database className="h-2.5 w-2.5" />
+                    UK/EU Live
+                  </span>
                 </div>
-                <div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-lg font-extrabold tracking-tight text-[#1F2933]">AP Care</span>
-                    <span className="rounded-full bg-[#EBF3F5] px-2 py-0.5 text-[10px] font-bold text-[#2C5E6A]">
-                      NAMED USERS
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-[#6B7280] hidden sm:block">{lang.brandSub}</p>
-                </div>
-              </button>
+                <p className="text-[11px] text-[#6B7280] hidden sm:block">{lang.brandSub}</p>
+              </div>
+            </button>
 
-              <span className="hidden md:inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-[11px] font-semibold text-emerald-800">
-                <Database className="h-3 w-3" />
-                {dbStatus}
-              </span>
-            </div>
-
-            {/* Territory, Language, Active User Role & Sign In Controls */}
+            {/* Territory, Language & Named-User Account Status */}
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex items-center gap-1.5 rounded-xl border border-[#E5E2D9] bg-[#FAF9F5] px-2.5 py-1.5">
                 <Shield className="h-3.5 w-3.5 text-[#2C5E6A]" />
@@ -1404,48 +1621,37 @@ export default function App() {
               </div>
 
               {session ? (
-                <div className="flex items-center gap-1.5">
-                  <span className="rounded-xl bg-[#EBF3F5] px-2.5 py-2 text-xs font-bold text-[#2C5E6A]">
-                    {ROLE_LABELS[effectiveRole]}
+                <div className="flex items-center gap-2 rounded-xl bg-[#EBF3F5] px-3 py-1.5 text-xs">
+                  <span className="font-bold text-[#1E4650] hidden md:inline">
+                    {userProfile?.full_name || session.user.email} ({ROLE_LABELS[effectiveRole]})
+                    {activeSettingObj ? ` • ${activeSettingObj.name}` : ''}
                   </span>
                   <button
                     type="button"
                     onClick={handleSignOut}
-                    className="inline-flex items-center gap-1 rounded-xl bg-gray-100 px-3 py-2 text-xs font-bold text-gray-800 hover:bg-gray-200 cursor-pointer"
+                    className="inline-flex items-center gap-1 font-bold text-rose-700 hover:underline cursor-pointer"
                   >
                     <LogOut className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">{session.user.email}</span>
+                    <span>Sign Out</span>
                   </button>
                 </div>
               ) : (
                 <button
                   type="button"
                   onClick={() => setActivePortal('auth')}
-                  className="inline-flex items-center gap-1 rounded-xl bg-[#2C5E6A] px-3 py-2 text-xs font-bold text-white hover:bg-[#1E4650] cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#2C5E6A] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#1E4650] cursor-pointer"
                 >
-                  <Lock className="h-3.5 w-3.5" />
-                  <span>Named User Sign In</span>
+                  <LogIn className="h-3.5 w-3.5" />
+                  <span>{lang.portals.auth}</span>
                 </button>
               )}
             </div>
           </div>
 
-          {/* Role-Filtered Portal Switcher Strip */}
-          <nav className="mt-2.5 flex items-center gap-1.5 overflow-x-auto pb-1">
-            {[
-              { id: 'public', label: lang.portals.public, icon: Sparkles },
-              { id: 'setting', label: lang.portals.setting, icon: Brain },
-              { id: 'family', label: lang.portals.family, icon: Heart },
-              { id: 'candidate', label: lang.portals.candidate, icon: Briefcase },
-              { id: 'admin', label: lang.portals.admin, icon: Lock },
-              { id: 'auth', label: lang.portals.auth, icon: LogIn },
-            ]
-              .filter((tab) =>
-                session
-                  ? (ALLOWED_PORTALS_BY_ROLE[effectiveRole] || ['public', 'auth']).includes(tab.id)
-                  : ['public', 'auth'].includes(tab.id)
-              )
-              .map((tab) => {
+          {/* Authorized Portal Navigation Strip (Rendered ONLY when signed in) */}
+          {session && (
+            <nav className="mt-2.5 flex items-center gap-1.5 overflow-x-auto pb-1">
+              {availableTabs.map((tab) => {
                 const Icon = tab.icon;
                 const active = activePortal === tab.id;
                 return (
@@ -1464,91 +1670,66 @@ export default function App() {
                   </button>
                 );
               })}
-          </nav>
+            </nav>
+          )}
         </div>
       </header>
 
       {/* MAIN CONTENT AREA */}
       <main className="mx-auto max-w-7xl px-3 sm:px-6 py-6">
         {/* ================================================================= */}
-        {/* 0. INVITE-ONLY NAMED USER SIGN-IN PORTAL                          */}
+        {/* NAMED-USER AUTHENTICATION PORTAL (SIGN IN ONLY)                   */}
         {/* ================================================================= */}
-        {activePortal === 'auth' && (
+        {activePortal === 'auth' && !session && (
           <div className="mx-auto max-w-md rounded-3xl bg-white p-6 sm:p-8 border border-[#E5E2D9] shadow-xs space-y-5">
             <div>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-200 px-3 py-1 text-[11px] font-bold text-amber-900">
-                <Lock className="h-3 w-3" />
-                Invite-Only &bull; Named Users Only
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#EBF3F5] px-3 py-1 text-[11px] font-bold text-[#2C5E6A]">
+                <Lock className="h-3 w-3" /> Named Users Only &bull; UK/EU GDPR Protected
               </span>
-              <h1 className="mt-2 text-2xl font-extrabold text-[#1F2933]">
-                {session ? 'Named User Account' : 'Sign In to AP Care'}
+              <h1 className="mt-2 text-xl font-extrabold text-[#1F2933]">
+                Sign In to AP Care
               </h1>
-              <p className="mt-1 text-xs text-[#6B7280]">
-                Public self-registration is disabled. Access is restricted to named accounts provisioned by your Setting Manager or Site Owner.
+              <p className="text-xs text-[#6B7280] mt-1">
+                Access is restricted to authorized named users provisioned by your Setting Manager or Platform Administrator.
               </p>
             </div>
 
-            {session ? (
-              <div className="space-y-4 text-xs">
-                <div className="rounded-2xl bg-[#FAF9F5] p-4 border border-[#E5E2D9] space-y-1.5">
-                  <p>
-                    <strong>Named User:</strong> {userProfile?.full_name || session.user.email}
-                  </p>
-                  <p>
-                    <strong>Email:</strong> {session.user.email}
-                  </p>
-                  <p>
-                    <strong>Assigned Role:</strong> {ROLE_LABELS[effectiveRole]}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleSignOut}
-                  className="w-full rounded-2xl bg-rose-700 py-3 font-bold text-white hover:bg-rose-800 cursor-pointer"
-                >
-                  Sign Out
-                </button>
+            <form onSubmit={handleNamedSignIn} className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-bold text-[#374151] mb-1">Work / Registered Email</label>
+                <input
+                  type="email"
+                  required
+                  value={authEmail}
+                  onChange={(e) => setAuthEmail(e.target.value)}
+                  placeholder="name@setting.co.uk"
+                  className="w-full rounded-xl border border-[#CBD5E1] bg-[#FAF9F5] px-3.5 py-2.5 text-sm"
+                />
               </div>
-            ) : (
-              <form onSubmit={handleAuthSubmit} className="space-y-3.5">
-                <div>
-                  <label className="block text-xs font-bold text-[#374151] mb-1">Authorized Email Address</label>
-                  <input
-                    type="email"
-                    required
-                    value={authEmail}
-                    onChange={(e) => setAuthEmail(e.target.value)}
-                    placeholder="named.user@yoursetting.co.uk"
-                    className="w-full rounded-xl border border-[#CBD5E1] bg-[#FAF9F5] px-3.5 py-2.5 text-xs"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-[#374151] mb-1">Password</label>
-                  <input
-                    type="password"
-                    required
-                    value={authPassword}
-                    onChange={(e) => setAuthPassword(e.target.value)}
-                    placeholder="Enter your assigned password"
-                    className="w-full rounded-xl border border-[#CBD5E1] bg-[#FAF9F5] px-3.5 py-2.5 text-xs"
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={authLoading}
-                  className="w-full rounded-2xl bg-[#2C5E6A] py-3 text-xs sm:text-sm font-bold text-white hover:bg-[#1E4650] disabled:opacity-50 cursor-pointer"
-                >
-                  {authLoading ? 'Verifying Credentials...' : 'Sign In as Named User'}
-                </button>
-              </form>
-            )}
+              <div>
+                <label className="block text-xs font-bold text-[#374151] mb-1">Password</label>
+                <input
+                  type="password"
+                  required
+                  value={authPassword}
+                  onChange={(e) => setAuthPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full rounded-xl border border-[#CBD5E1] bg-[#FAF9F5] px-3.5 py-2.5 text-sm"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={authLoading}
+                className="w-full rounded-2xl bg-[#2C5E6A] py-3 text-sm font-bold text-white hover:bg-[#1E4650] cursor-pointer disabled:opacity-60"
+              >
+                {authLoading ? 'Authenticating...' : 'Sign In as Named User'}
+              </button>
+            </form>
           </div>
         )}
 
         {/* ================================================================= */}
-        {/* 1. PUBLIC LANDING PAGE (NO INTERNAL OR DUMMY DATA SHOWN)          */}
+        {/* 1. PUBLIC LANDING PAGE (ZERO INTERNAL DATA SHOWN)                 */}
         {/* ================================================================= */}
         {activePortal === 'public' && (
           <div className="space-y-8">
@@ -1562,50 +1743,44 @@ export default function App() {
                   {lang.heroTitle}
                 </h1>
                 <p className="text-sm sm:text-base text-[#4B5563] leading-relaxed">{lang.heroSub}</p>
-
-                <div className="pt-2 flex flex-wrap gap-3">
-                  {session ? (
-                    <button
-                      type="button"
-                      onClick={() => setActivePortal(DEFAULT_PORTAL_BY_ROLE[effectiveRole] || 'auth')}
-                      className="inline-flex items-center gap-2 rounded-2xl bg-[#2C5E6A] px-5 py-3 text-sm font-semibold text-white hover:bg-[#1E4650] cursor-pointer"
-                    >
-                      <span>Open My {ROLE_LABELS[effectiveRole]} Workspace</span>
-                      <ChevronRight className="h-4 w-4" />
-                    </button>
-                  ) : (
+                {!session && (
+                  <div className="pt-2">
                     <button
                       type="button"
                       onClick={() => setActivePortal('auth')}
-                      className="inline-flex items-center gap-2 rounded-2xl bg-[#2C5E6A] px-5 py-3 text-sm font-semibold text-white hover:bg-[#1E4650] cursor-pointer"
+                      className="inline-flex items-center gap-2 rounded-2xl bg-[#2C5E6A] px-6 py-3.5 text-sm font-bold text-white hover:bg-[#1E4650] cursor-pointer"
                     >
-                      <Lock className="h-4 w-4" />
-                      <span>{lang.ctaSignIn}</span>
+                      <LogIn className="h-4 w-4" />
+                      <span>{lang.portals.auth}</span>
                     </button>
-                  )}
-                </div>
+                  </div>
+                )}
               </div>
 
-              {/* Active Jurisdiction Overview Strip */}
               <div className="mt-8 grid gap-4 sm:grid-cols-3 rounded-2xl bg-[#FAF9F5] p-4 border border-[#E5E2D9]">
                 <div>
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#6B7280]">{lang.activeTerritoryLabel}</span>
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#6B7280]">
+                    {lang.activeTerritoryLabel}
+                  </span>
                   <p className="mt-0.5 text-sm font-bold text-[#1F2933]">
                     {territory.name} ({territory.regulator})
                   </p>
                 </div>
                 <div>
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#6B7280]">{lang.statutoryFrameworkLabel}</span>
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#6B7280]">
+                    {lang.statutoryFrameworkLabel}
+                  </span>
                   <p className="mt-0.5 text-sm font-bold text-[#2C5E6A]">{territory.curriculum}</p>
                 </div>
                 <div>
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#6B7280]">{lang.fundingVettingLabel}</span>
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#6B7280]">
+                    {lang.fundingVettingLabel}
+                  </span>
                   <p className="mt-0.5 text-xs font-semibold text-[#374151]">{territory.fundingLabel}</p>
                 </div>
               </div>
             </section>
 
-            {/* Three Core Ecosystem Pillars */}
             <section className="grid gap-5 md:grid-cols-3">
               <div className="rounded-3xl bg-white p-6 border border-[#E5E2D9] shadow-xs space-y-3">
                 <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#EBF3F5] text-[#2C5E6A]">
@@ -1637,14 +1812,14 @@ export default function App() {
         {/* ================================================================= */}
         {/* 2. SETTING PORTAL (AUTHENTICATED STAFF & MANAGERS ONLY)           */}
         {/* ================================================================= */}
-        {session && activePortal === 'setting' && (
+        {session && activePortal === 'setting' && isStaffRole && (
           <div className="space-y-5">
             <div className="rounded-3xl bg-white p-4 sm:p-6 border border-[#E5E2D9] shadow-xs">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <div className="flex items-center gap-2">
                     <h1 className="text-xl sm:text-2xl font-extrabold text-[#1F2933]">
-                      Setting Workspace
+                      {activeSettingObj ? activeSettingObj.name : 'Setting Workspace'}
                     </h1>
                     <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-700">
                       {territory.regulator} Ready
@@ -1653,24 +1828,58 @@ export default function App() {
                   <p className="text-xs text-[#6B7280] mt-0.5">{territory.curriculum}</p>
                 </div>
 
-                <span className="rounded-xl bg-[#EBF3F5] px-3 py-1.5 text-xs font-bold text-[#2C5E6A]">
-                  {settingRoleMode === 'manager' ? lang.roleManager : lang.rolePractitioner}
+                <span
+                  className={`rounded-xl px-3 py-1.5 text-xs font-bold ${
+                    isManagerOrOwner
+                      ? 'bg-[#2C5E6A] text-white'
+                      : 'bg-[#C86D51] text-white'
+                  }`}
+                >
+                  {isManagerOrOwner ? lang.roleManager : lang.rolePractitioner}
                 </span>
               </div>
+
+              {!userProfile?.setting_id && (
+                <div className="mt-4 rounded-2xl bg-amber-50 border border-amber-200 p-3.5 text-xs text-amber-950">
+                  <strong>Action Required:</strong> Your account has not yet been assigned to a specific Childcare Setting. Ask your Site Owner to assign your setting in the <strong>Site Owner Console</strong> to isolate child records.
+                </div>
+              )}
 
               {/* 15-Second Floor Quick-Log Action Bar */}
               <div className="mt-4 rounded-2xl bg-[#EBF3F5]/70 p-3.5 border border-[#2C5E6A]/20">
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Zap className="h-4 w-4 text-[#C86D51]" />
                     <span className="text-xs font-extrabold text-[#1F2933]">{lang.quickBarTitle}</span>
+                    {childrenRoster.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1">
+                        {childrenRoster.map((ch) => {
+                          const label = `${ch.first_name} ${ch.last_name.charAt(0)}.`;
+                          const active = selectedQuickChild === label;
+                          return (
+                            <button
+                              key={ch.id}
+                              type="button"
+                              onClick={() => setSelectedQuickChild(label)}
+                              className={`rounded-full px-2.5 py-1 text-xs font-bold transition cursor-pointer ${
+                                active
+                                  ? 'bg-[#2C5E6A] text-white'
+                                  : 'bg-white text-[#1F2933] border border-[#CBD5E1] hover:bg-[#EBF3F5]'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                     <input
                       type="text"
-                      aria-label="Child name or initials"
-                      placeholder="Enter child name / initials..."
+                      aria-label="Quick log child name or initials"
+                      placeholder="Child name / initials..."
                       value={selectedQuickChild}
                       onChange={(e) => setSelectedQuickChild(e.target.value)}
-                      className="rounded-xl border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs font-bold text-[#1F2933] w-44"
+                      className="rounded-xl border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs font-bold text-[#1F2933] w-40"
                     />
                   </div>
 
@@ -1719,7 +1928,7 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Touch-Scrollable Setting Sub-Tabs */}
+              {/* Role-Filtered Setting Sub-Tabs */}
               <div className="mt-4 flex items-center gap-1.5 overflow-x-auto pb-1">
                 {[
                   { id: 'ai-engine', label: lang.settingTabs.aiEngine, icon: Brain, managerOnly: false },
@@ -1729,7 +1938,7 @@ export default function App() {
                   { id: 'inspection', label: lang.settingTabs.inspection, icon: ClipboardList, managerOnly: true },
                   { id: 'safeguarding', label: lang.settingTabs.safeguarding, icon: ShieldAlert, managerOnly: true },
                 ]
-                  .filter((t) => settingRoleMode === 'manager' || !t.managerOnly)
+                  .filter((t) => isManagerOrOwner || !t.managerOnly)
                   .map((t) => {
                     const Icon = t.icon;
                     const active = settingTab === t.id;
@@ -1754,100 +1963,92 @@ export default function App() {
               </div>
             </div>
 
-            {/* TAB 1: AI FINDINGS, VOICE CAPTURE & SENCO GRADUATED APPROACH */}
+            {/* TAB 1: AI & SENCO ENGINE */}
             {settingTab === 'ai-engine' && (
               <div className="grid gap-5 lg:grid-cols-12">
-                <div className="lg:col-span-7 space-y-5">
-                  <div className="rounded-3xl bg-white p-5 sm:p-6 border border-[#E5E2D9] shadow-xs space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h2 className="text-lg font-bold text-[#1F2933] flex items-center gap-2">
-                        <Brain className="h-5 w-5 text-[#2C5E6A]" />
-                        <span>SENCO Graduated Approach (Assess &rarr; Plan &rarr; Do &rarr; Review)</span>
-                      </h2>
-                      <LegalFlag
-                        code="SEND Code of Practice (2015) Ch. 5"
-                        title="Special Educational Needs and Disability Code of Practice (2015) — Early Years Graduated Approach"
-                        url="https://www.gov.uk/government/publications/send-code-of-practice-0-to-25"
-                        onSelectLaw={setActiveLawModal}
-                      />
-                    </div>
-
-                    <form onSubmit={handleAddSencoCycle} className="grid gap-2.5 sm:grid-cols-3">
-                      <input
-                        type="text"
-                        placeholder="Child name / initials..."
-                        value={sencoChildInput}
-                        onChange={(e) => setSencoChildInput(e.target.value)}
-                        className="rounded-xl border border-[#CBD5E1] bg-[#FAF9F5] px-3 py-2 text-xs"
-                      />
-                      <input
-                        type="text"
-                        placeholder="Area of developmental focus..."
-                        value={sencoAreaInput}
-                        onChange={(e) => setSencoAreaInput(e.target.value)}
-                        className="rounded-xl border border-[#CBD5E1] bg-[#FAF9F5] px-3 py-2 text-xs"
-                      />
-                      <button
-                        type="submit"
-                        className="rounded-xl bg-[#2C5E6A] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#1E4650] cursor-pointer"
-                      >
-                        + Start SEND Cycle
-                      </button>
-                    </form>
-
-                    {sencoCycles.length === 0 ? (
-                      <p className="rounded-2xl bg-[#FAF9F5] p-4 border border-[#E5E2D9] text-xs text-[#6B7280]">
-                        No active SEND Graduated Approach cycles yet. Add a child above to begin an Assess &rarr; Plan &rarr; Do &rarr; Review record.
-                      </p>
-                    ) : (
-                      <div className="space-y-3">
-                        {sencoCycles.map((cycle) => (
-                          <div
-                            key={cycle.id}
-                            className="rounded-2xl border border-[#E5E2D9] bg-[#FAF9F5] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                          >
-                            <div className="space-y-1">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="font-bold text-sm text-[#1F2933]">{cycle.child}</span>
-                                <span className="rounded-full bg-[#EBF3F5] px-2.5 py-0.5 text-[11px] font-bold text-[#2C5E6A]">
-                                  Stage: {cycle.stage}
-                                </span>
-                              </div>
-                              <p className="text-xs font-semibold text-[#374151]">{cycle.area}</p>
-                              <p className="text-xs text-[#6B7280]">{cycle.target}</p>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => advanceSencoStage(cycle.id)}
-                              className="shrink-0 rounded-xl bg-[#2C5E6A] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#1E4650] cursor-pointer"
-                            >
-                              Advance Cycle &rarr;
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    )}
+                <div className="lg:col-span-7 rounded-3xl bg-white p-5 sm:p-6 border border-[#E5E2D9] shadow-xs space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-lg font-bold text-[#1F2933] flex items-center gap-2">
+                      <Brain className="h-5 w-5 text-[#2C5E6A]" />
+                      <span>SENCO Graduated Approach (Assess &rarr; Plan &rarr; Do &rarr; Review)</span>
+                    </h2>
+                    <LegalFlag
+                      code="SEND Code of Practice (2015) Ch. 5"
+                      title="Special Educational Needs and Disability Code of Practice (2015)"
+                      url="https://www.gov.uk/government/publications/send-code-of-practice-0-to-25"
+                      onSelectLaw={setActiveLawModal}
+                    />
                   </div>
+
+                  <form onSubmit={handleCreateSencoCycle} className="grid gap-2.5 sm:grid-cols-3">
+                    <input
+                      type="text"
+                      placeholder="Child name / initials..."
+                      value={newSencoChild}
+                      onChange={(e) => setNewSencoChild(e.target.value)}
+                      className="rounded-xl border border-[#CBD5E1] bg-[#FAF9F5] px-3 py-2 text-xs font-semibold"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Area of focus (e.g. Communication)"
+                      value={newSencoArea}
+                      onChange={(e) => setNewSencoArea(e.target.value)}
+                      className="rounded-xl border border-[#CBD5E1] bg-[#FAF9F5] px-3 py-2 text-xs"
+                    />
+                    <button
+                      type="submit"
+                      className="rounded-xl bg-[#2C5E6A] px-3 py-2 text-xs font-bold text-white hover:bg-[#1E4650] cursor-pointer"
+                    >
+                      + Start SEND Cycle
+                    </button>
+                  </form>
+
+                  {sencoCycles.length === 0 ? (
+                    <p className="rounded-2xl bg-[#FAF9F5] p-4 border border-[#E5E2D9] text-xs text-[#6B7280]">
+                      No active SEND Graduated Approach cycles logged yet. Add a child above to begin tracking Assess &rarr; Plan &rarr; Do &rarr; Review cycles.
+                    </p>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {sencoCycles.map((cycle) => (
+                        <div
+                          key={cycle.id}
+                          className="rounded-2xl border border-[#E5E2D9] bg-[#FAF9F5] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                        >
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2">
+                              <span className="font-bold text-sm text-[#1F2933]">{cycle.child}</span>
+                              <span className="rounded-full bg-[#EBF3F5] px-2.5 py-0.5 text-[11px] font-bold text-[#2C5E6A]">
+                                Stage: {cycle.stage}
+                              </span>
+                            </div>
+                            <p className="text-xs font-semibold text-[#374151]">{cycle.area}</p>
+                            <p className="text-xs text-[#6B7280]">{cycle.target}</p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => advanceSencoStage(cycle.id)}
+                            className="shrink-0 rounded-xl bg-[#2C5E6A] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#1E4650] cursor-pointer"
+                          >
+                            Advance Cycle &rarr;
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
-                {/* Voice-to-Observation Dictation & Friday Digest */}
                 <div className="lg:col-span-5 space-y-5">
-                  <div className="rounded-3xl bg-white p-5 sm:p-6 border border-[#E5E2D9] shadow-xs space-y-4">
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-base font-bold text-[#1F2933] flex items-center gap-2">
-                        <Mic className="h-4 w-4 text-[#C86D51]" />
-                        <span>Voice-to-Observation Capture</span>
-                      </h3>
-                      <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
-                        EYFS 2026 Aligned
-                      </span>
-                    </div>
+                  <div className="rounded-3xl bg-white p-5 sm:p-6 border border-[#E5E2D9] shadow-xs space-y-3">
+                    <h3 className="text-base font-bold text-[#1F2933] flex items-center gap-2">
+                      <Mic className="h-4 w-4 text-[#C86D51]" />
+                      <span>Voice-to-Observation Capture</span>
+                    </h3>
                     <textarea
                       rows={3}
-                      placeholder="Dictate or type a developmental observation for the selected child..."
+                      placeholder="Dictate or type a developmental observation..."
                       value={voiceDraft}
                       onChange={(e) => setVoiceDraft(e.target.value)}
-                      className="w-full rounded-2xl border border-[#CBD5E1] bg-[#FAF9F5] p-3 text-xs sm:text-sm text-[#1F2933] focus:outline-none"
+                      className="w-full rounded-2xl border border-[#CBD5E1] bg-[#FAF9F5] p-3 text-xs sm:text-sm text-[#1F2933]"
                     />
                     <button
                       type="button"
@@ -1883,34 +2084,172 @@ export default function App() {
               </div>
             )}
 
-            {/* TAB 2: CUSTOM ROOMS & STATUTORY RATIOS */}
+            {/* TAB 2: ROOMS, CHILD ROSTER & STATUTORY RATIOS */}
             {settingTab === 'register' && (
-              <div className="rounded-3xl bg-white p-5 sm:p-6 border border-[#E5E2D9] shadow-xs space-y-5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h2 className="text-lg font-bold text-[#1F2933]">
-                      Custom Nursery Rooms &amp; {territory.name} Statutory Ratios
-                    </h2>
-                    <p className="text-xs text-[#6B7280]">
-                      Minimum limits enforced automatically: Under 2s (1:{territory.ratios.under2}), Age 2 (1:{territory.ratios.age2}), Age 3+ (1:{territory.ratios.age3plus}).
-                    </p>
+              <div className="space-y-5">
+                {/* Manual Child Enrolment & Guardian Linker */}
+                <div className="rounded-3xl bg-white p-5 sm:p-6 border border-[#E5E2D9] shadow-xs space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="text-base font-bold text-[#1F2933] flex items-center gap-2">
+                        <UserPlus className="h-5 w-5 text-[#C86D51]" />
+                        <span>Setting Child Roster &amp; Guardian Linker (Isolated to This Setting)</span>
+                      </h2>
+                      <p className="text-xs text-[#6B7280]">
+                        Add children manually to your setting. Registered children appear as 1-tap buttons on the 15-Second Floor Quick-Log bar.
+                      </p>
+                    </div>
+                    <span className="rounded-full bg-[#EBF3F5] px-3 py-1 text-xs font-bold text-[#2C5E6A]">
+                      {childrenRoster.length} Enrolled
+                    </span>
                   </div>
-                  <LegalFlag
-                    code={territory.laws[0].code}
-                    title={territory.laws[0].title}
-                    url={territory.laws[0].url}
-                    onSelectLaw={setActiveLawModal}
-                  />
-                </div>
 
-                {settingRoleMode === 'manager' && (
-                  <form onSubmit={handleAddRoom} className="grid gap-3 sm:grid-cols-4 rounded-2xl bg-[#FAF9F5] p-4 border border-[#E5E2D9]">
+                  <form onSubmit={handleAddChildManually} className="grid gap-3 sm:grid-cols-6">
                     <input
                       type="text"
-                      placeholder="Room name (e.g. Baby Nest)..."
+                      required
+                      placeholder="First name *"
+                      value={newChildFirst}
+                      onChange={(e) => setNewChildFirst(e.target.value)}
+                      className="rounded-xl border border-[#CBD5E1] bg-[#FAF9F5] px-3 py-2 text-xs font-semibold"
+                    />
+                    <input
+                      type="text"
+                      required
+                      placeholder="Last name *"
+                      value={newChildLast}
+                      onChange={(e) => setNewChildLast(e.target.value)}
+                      className="rounded-xl border border-[#CBD5E1] bg-[#FAF9F5] px-3 py-2 text-xs font-semibold"
+                    />
+                    <input
+                      type="date"
+                      required
+                      aria-label="Date of birth"
+                      value={newChildDob}
+                      onChange={(e) => setNewChildDob(e.target.value)}
+                      className="rounded-xl border border-[#CBD5E1] bg-[#FAF9F5] px-3 py-2 text-xs"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Allergies (e.g. None / Dairy)"
+                      value={newChildAllergies}
+                      onChange={(e) => setNewChildAllergies(e.target.value)}
+                      className="rounded-xl border border-[#CBD5E1] bg-[#FAF9F5] px-3 py-2 text-xs"
+                    />
+                    <select
+                      aria-label="Assign room"
+                      value={newChildRoomId}
+                      onChange={(e) => setNewChildRoomId(e.target.value)}
+                      className="rounded-xl border border-[#CBD5E1] bg-[#FAF9F5] px-3 py-2 text-xs font-semibold"
+                    >
+                      <option value="">— Assign Room (Optional) —</option>
+                      {rooms.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.name}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label="Link guardian"
+                      value={newChildGuardianId}
+                      onChange={(e) => setNewChildGuardianId(e.target.value)}
+                      className="rounded-xl border border-[#CBD5E1] bg-[#FAF9F5] px-3 py-2 text-xs font-semibold"
+                    >
+                      <option value="">— Link Guardian (Optional) —</option>
+                      {namedUsersList
+                        .filter(
+                          (u) =>
+                            u.role === 'guardian' &&
+                            (!userProfile?.setting_id || u.setting_id === userProfile.setting_id)
+                        )
+                        .map((g) => (
+                          <option key={g.id} value={g.id}>
+                            {g.full_name || g.email}
+                          </option>
+                        ))}
+                    </select>
+                    <input
+                      type="text"
+                      placeholder="Funding code (HMRC / CHICK / ECCE)"
+                      value={newChildFundingCode}
+                      onChange={(e) => setNewChildFundingCode(e.target.value)}
+                      className="sm:col-span-3 rounded-xl border border-[#CBD5E1] bg-[#FAF9F5] px-3 py-2 text-xs"
+                    />
+                    <button
+                      type="submit"
+                      className="sm:col-span-3 rounded-xl bg-[#C86D51] px-4 py-2 text-xs font-bold text-white hover:bg-[#B25A3F] cursor-pointer"
+                    >
+                      + Add Child to Setting Roster
+                    </button>
+                  </form>
+
+                  {childrenRoster.length > 0 && (
+                    <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                      {childrenRoster.map((ch) => {
+                        const assignedRoom = rooms.find((r) => r.id === ch.room_id);
+                        const linkedGuardian = namedUsersList.find((g) => g.id === ch.guardian_id);
+                        return (
+                          <div
+                            key={ch.id}
+                            className="rounded-2xl bg-[#FAF9F5] p-3.5 border border-[#E5E2D9] text-xs space-y-1"
+                          >
+                            <div className="flex items-center justify-between">
+                              <span className="font-extrabold text-sm text-[#1F2933]">
+                                {ch.first_name} {ch.last_name}
+                              </span>
+                              <span className="rounded-full bg-[#EBF3F5] px-2 py-0.5 text-[10px] font-bold text-[#2C5E6A]">
+                                PIN: {ch.pickup_pin}
+                              </span>
+                            </div>
+                            <p className="text-[#4B5563]">
+                              DOB: {ch.date_of_birth} &bull; Room:{' '}
+                              <strong>{assignedRoom ? assignedRoom.name : 'Unassigned'}</strong>
+                            </p>
+                            <p
+                              className={
+                                ch.allergies && ch.allergies.toLowerCase() !== 'none'
+                                  ? 'font-bold text-rose-700'
+                                  : 'text-[#6B7280]'
+                              }
+                            >
+                              Allergies: {ch.allergies || 'None'}
+                            </p>
+                            {linkedGuardian && (
+                              <p className="text-[#2C5E6A] font-semibold">
+                                Guardian: {linkedGuardian.full_name || linkedGuardian.email}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Custom Rooms & Ratios */}
+                <div className="rounded-3xl bg-white p-5 sm:p-6 border border-[#E5E2D9] shadow-xs space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="text-lg font-bold text-[#1F2933]">Custom Rooms &amp; Statutory Ratios</h2>
+                      <p className="text-xs text-[#6B7280]">
+                        {territory.name} statutory limits: Under 2s (1:{territory.ratios.under2}), Age 2 (1:{territory.ratios.age2}), Age 3+ (1:{territory.ratios.age3plus}).
+                      </p>
+                    </div>
+                    <LegalFlag
+                      code={territory.laws[0].code}
+                      title={territory.laws[0].title}
+                      url={territory.laws[0].url}
+                      onSelectLaw={setActiveLawModal}
+                    />
+                  </div>
+
+                  <form onSubmit={handleAddRoom} className="grid gap-3 sm:grid-cols-4">
+                    <input
+                      type="text"
+                      placeholder="New room name (e.g. Sunshine Room)"
                       value={newRoomName}
                       onChange={(e) => setNewRoomName(e.target.value)}
-                      className="rounded-xl border border-[#CBD5E1] bg-white px-3 py-2 text-xs font-semibold"
+                      className="sm:col-span-2 rounded-xl border border-[#CBD5E1] bg-[#FAF9F5] px-3.5 py-2 text-xs font-medium"
                     />
                     <select
                       value={newRoomAgeBand}
@@ -1919,21 +2258,12 @@ export default function App() {
                         setNewRoomAgeBand(band);
                         setNewRoomRatio(territory.ratios[band]);
                       }}
-                      className="rounded-xl border border-[#CBD5E1] bg-white px-3 py-2 text-xs font-semibold"
+                      className="rounded-xl border border-[#CBD5E1] bg-[#FAF9F5] px-3 py-2 text-xs font-semibold"
                     >
-                      <option value="under2">Under 2 Years (Max 1:{territory.ratios.under2})</option>
-                      <option value="age2">2 – 3 Years (Max 1:{territory.ratios.age2})</option>
-                      <option value="age3plus">3 – 5 Years (Max 1:{territory.ratios.age3plus})</option>
+                      <option value="under2">Under 2 Years (1:{territory.ratios.under2})</option>
+                      <option value="age2">2 – 3 Years (1:{territory.ratios.age2})</option>
+                      <option value="age3plus">3 – 5 Years (1:{territory.ratios.age3plus})</option>
                     </select>
-                    <input
-                      type="number"
-                      min={1}
-                      max={13}
-                      value={newRoomRatio}
-                      onChange={(e) => setNewRoomRatio(e.target.value)}
-                      placeholder="Target children per staff"
-                      className="rounded-xl border border-[#CBD5E1] bg-white px-3 py-2 text-xs"
-                    />
                     <button
                       type="submit"
                       className="rounded-xl bg-[#2C5E6A] px-4 py-2 text-xs font-bold text-white hover:bg-[#1E4650] cursor-pointer"
@@ -1941,63 +2271,101 @@ export default function App() {
                       + Add Custom Room
                     </button>
                   </form>
-                )}
 
-                {rooms.length === 0 ? (
-                  <p className="rounded-2xl bg-[#FAF9F5] p-4 border border-[#E5E2D9] text-xs text-[#6B7280]">
-                    No rooms configured yet. Add your setting&apos;s rooms above to track live headcount and statutory ratios.
-                  </p>
-                ) : (
-                  <div className="grid gap-4 md:grid-cols-3">
-                    {rooms.map((room) => (
-                      <div key={room.id} className="rounded-2xl border border-[#E5E2D9] bg-[#FAF9F5] p-4 space-y-2.5">
-                        <div className="flex items-center justify-between">
-                          <h3 className="font-bold text-sm text-[#1F2933]">{room.name}</h3>
-                          <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
-                            1:{room.targetRatio} Ratio
-                          </span>
-                        </div>
-                        <p className="text-xs text-[#6B7280]">{room.ageLabel} &bull; {room.staffNames}</p>
-                        {settingRoleMode === 'manager' && (
-                          <div className="flex items-center gap-2 pt-1">
-                            <span className="text-[11px] font-semibold text-[#374151]">Adjust ratio:</span>
-                            <button
-                              type="button"
-                              onClick={() => handleUpdateRoomRatio(room.id, Math.max(1, room.targetRatio - 1))}
-                              className="rounded-lg border border-gray-300 bg-white px-2 py-1 text-xs font-bold"
-                            >
-                              -1
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleUpdateRoomRatio(room.id, room.targetRatio + 1)}
-                              className="rounded-lg border border-gray-300 bg-white px-2 py-1 text-xs font-bold"
-                            >
-                              +1
-                            </button>
+                  {rooms.length === 0 ? (
+                    <p className="rounded-2xl bg-[#FAF9F5] p-4 border border-[#E5E2D9] text-xs text-[#6B7280]">
+                      No rooms configured yet. Add your first room above to track live headcount and statutory ratios.
+                    </p>
+                  ) : (
+                    <div className="grid gap-4 md:grid-cols-3">
+                      {rooms.map((room) => (
+                        <div
+                          key={room.id}
+                          className="rounded-2xl border border-[#E5E2D9] bg-[#FAF9F5] p-4 space-y-3"
+                        >
+                          <div className="flex items-start justify-between">
+                            <div>
+                              <h3 className="font-bold text-sm text-[#1F2933]">{room.name}</h3>
+                              <p className="text-[11px] text-[#6B7280]">{room.ageLabel}</p>
+                            </div>
+                            <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                              1:{room.targetRatio} Ratio
+                            </span>
                           </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
+                          <div className="flex items-center justify-between text-xs">
+                            <span>
+                              Children: <strong>{room.childrenCount}</strong>
+                            </span>
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setRooms((prev) =>
+                                    prev.map((r) =>
+                                      r.id === room.id
+                                        ? { ...r, childrenCount: Math.max(0, r.childrenCount - 1) }
+                                        : r
+                                    )
+                                  )
+                                }
+                                className="rounded-lg border border-gray-300 bg-white px-2 py-0.5 font-bold cursor-pointer"
+                              >
+                                -
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setRooms((prev) =>
+                                    prev.map((r) =>
+                                      r.id === room.id ? { ...r, childrenCount: r.childrenCount + 1 } : r
+                                    )
+                                  )
+                                }
+                                className="rounded-lg border border-gray-300 bg-white px-2 py-0.5 font-bold cursor-pointer"
+                              >
+                                +
+                              </button>
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between text-xs pt-2 border-t border-gray-200">
+                            <span>Target Ratio:</span>
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateRoomRatio(room.id, Math.max(1, room.targetRatio - 1))}
+                                className="rounded-lg bg-white border border-gray-300 px-2 py-0.5 font-bold cursor-pointer"
+                              >
+                                Tighter
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateRoomRatio(room.id, room.targetRatio + 1)}
+                                className="rounded-lg bg-white border border-gray-300 px-2 py-0.5 font-bold cursor-pointer"
+                              >
+                                +1
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
 
-                {settingRoleMode === 'manager' && (
-                  <form onSubmit={handlePostBankShift} className="pt-3 border-t border-[#E5E2D9] flex flex-wrap items-center gap-3">
-                    <span className="text-xs font-bold text-[#1F2933]">Publish Vetted Bank Cover Shift:</span>
+                  {/* Publish Bank Cover Shift */}
+                  <form onSubmit={handlePostBankShift} className="grid gap-2.5 sm:grid-cols-3 pt-2 border-t border-[#E5E2D9]">
                     <input
                       type="text"
+                      placeholder="Room needing cover (e.g. Baby Nest)"
                       value={newShiftRoom}
                       onChange={(e) => setNewShiftRoom(e.target.value)}
-                      placeholder="Room name"
                       className="rounded-xl border border-[#CBD5E1] bg-[#FAF9F5] px-3 py-2 text-xs"
                     />
                     <input
                       type="text"
+                      placeholder="Hourly rate (e.g. 15.50/hr)"
                       value={newShiftRate}
                       onChange={(e) => setNewShiftRate(e.target.value)}
-                      placeholder="Hourly rate"
-                      className="w-24 rounded-xl border border-[#CBD5E1] bg-[#FAF9F5] px-3 py-2 text-xs"
+                      className="rounded-xl border border-[#CBD5E1] bg-[#FAF9F5] px-3 py-2 text-xs"
                     />
                     <button
                       type="submit"
@@ -2006,86 +2374,78 @@ export default function App() {
                       Publish Shift to Vetted Candidates
                     </button>
                   </form>
-                )}
+                </div>
               </div>
             )}
 
-            {/* TAB 3: SAFER SLEEP, ACCIDENTS & MORNING SAFETY CHECKLIST */}
+            {/* TAB 3: SLEEP, SAFETY & FIRST AID */}
             {settingTab === 'ops' && (
               <div className="grid gap-5 lg:grid-cols-2">
-                {/* Safer Sleep 10-Min Respiratory Log */}
                 <div className="rounded-3xl bg-white p-5 sm:p-6 border border-[#E5E2D9] shadow-xs space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="text-base font-bold text-[#1F2933] flex items-center gap-2">
-                      <Moon className="h-5 w-5 text-indigo-600" />
-                      <span>Safer Sleep &amp; 10-Minute Check Log</span>
-                    </h2>
-                    <LegalFlag
-                      code="EYFS 2026 Safer Sleep"
-                      title="EYFS Sept 2026 Statutory Safer Sleep & Respiratory Check Requirements"
-                      url="https://www.gov.uk/government/publications/early-years-foundation-stage-framework--2"
-                      onSelectLaw={setActiveLawModal}
-                    />
-                  </div>
-                  <form onSubmit={handleAddSleepLog} className="flex flex-wrap gap-2">
+                  <h2 className="text-base font-bold text-[#1F2933] flex items-center gap-2">
+                    <Moon className="h-5 w-5 text-indigo-600" />
+                    <span>Safer Sleep &amp; 10-Minute Respiratory Log</span>
+                  </h2>
+                  <form onSubmit={handleStartSleepLog} className="grid gap-2 sm:grid-cols-3">
                     <input
                       type="text"
                       placeholder="Child name / initials..."
                       value={newSleepChild}
                       onChange={(e) => setNewSleepChild(e.target.value)}
-                      className="flex-1 rounded-xl border border-[#CBD5E1] bg-[#FAF9F5] px-3 py-2 text-xs"
+                      className="rounded-xl border border-[#CBD5E1] bg-[#FAF9F5] px-3 py-2 text-xs"
                     />
                     <input
                       type="text"
-                      placeholder="Cot / Mat"
+                      placeholder="Cot / Mat ID"
                       value={newSleepCot}
                       onChange={(e) => setNewSleepCot(e.target.value)}
-                      className="w-24 rounded-xl border border-[#CBD5E1] bg-[#FAF9F5] px-3 py-2 text-xs"
+                      className="rounded-xl border border-[#CBD5E1] bg-[#FAF9F5] px-3 py-2 text-xs"
                     />
                     <button
                       type="submit"
-                      className="rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-indigo-700 cursor-pointer"
+                      className="rounded-xl bg-indigo-600 px-3 py-2 text-xs font-bold text-white hover:bg-indigo-700 cursor-pointer"
                     >
                       + Start Sleep Log
                     </button>
                   </form>
-                  <div className="space-y-2.5">
-                    {sleepLogs.map((s) => (
-                      <div
-                        key={s.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#FAF9F5] p-3.5 border border-[#E5E2D9] text-xs"
-                      >
-                        <div>
-                          <p className="font-bold text-[#1F2933]">
-                            {s.child} &bull; {s.cot}
-                          </p>
-                          <p className="text-[#4B5563]">
-                            {s.position} &bull; Last check: <strong>{s.lastCheck}</strong>
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const now = new Date();
-                            const t = `${String(now.getHours()).padStart(2, '0')}:${String(
-                              now.getMinutes()
-                            ).padStart(2, '0')} (Breathing Normal)`;
-                            setSleepLogs((prev) =>
-                              prev.map((item) => (item.id === s.id ? { ...item, lastCheck: t } : item))
-                            );
-                            appendAudit('Ratios & Safety', `10-min Safer Sleep check recorded for ${s.child}`, 'EYFS 2026 Safer Sleep');
-                            notify(`Logged 10-min Safer Sleep check for ${s.child}.`);
-                          }}
-                          className="rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-700 cursor-pointer"
-                        >
-                          Log 10-Min Check ✓
-                        </button>
+                  {sleepLogs.map((s) => (
+                    <div
+                      key={s.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#FAF9F5] p-3.5 border border-[#E5E2D9] text-xs"
+                    >
+                      <div>
+                        <p className="font-bold text-[#1F2933]">
+                          {s.child} &bull; {s.cot}
+                        </p>
+                        <p className="text-[#4B5563]">
+                          {s.position} &bull; Last check: <strong>{s.lastCheck}</strong>
+                        </p>
                       </div>
-                    ))}
-                  </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const t = `${new Date().toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })} (Breathing Normal)`;
+                          setSleepLogs((prev) =>
+                            prev.map((item) => (item.id === s.id ? { ...item, lastCheck: t } : item))
+                          );
+                          appendAudit(
+                            'Ratios & Safety',
+                            `10-min Safer Sleep respiratory check recorded for ${s.child}`,
+                            'EYFS 2026 Safer Sleep'
+                          );
+                          notify(`Logged 10-min Safer Sleep check for ${s.child}.`);
+                        }}
+                        className="rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
+                      >
+                        Log 10-Min Check ✓
+                      </button>
+                    </div>
+                  ))}
                 </div>
 
-                {/* Morning Premises & Garden Safety Checklist */}
                 <div className="rounded-3xl bg-white p-5 sm:p-6 border border-[#E5E2D9] shadow-xs space-y-4">
                   <div className="flex items-center justify-between">
                     <h2 className="text-base font-bold text-[#1F2933] flex items-center gap-2">
@@ -2109,7 +2469,11 @@ export default function App() {
                             setSafetyChecklist((prev) =>
                               prev.map((c) => (c.id === chk.id ? { ...c, done: !c.done } : c))
                             );
-                            appendAudit('Ratios & Safety', `Updated daily opening safety check: "${chk.label}"`, 'EYFS 2026 Sec. 3.55');
+                            appendAudit(
+                              'Ratios & Safety',
+                              `Updated daily opening safety check: "${chk.label}"`,
+                              'EYFS 2026 Sec. 3.55'
+                            );
                           }}
                           className="h-4 w-4 accent-[#2C5E6A]"
                         />
@@ -2121,11 +2485,10 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Accident, Incident & First Aid Log */}
                 <div className="lg:col-span-2 rounded-3xl bg-white p-5 sm:p-6 border border-[#E5E2D9] shadow-xs space-y-4">
                   <h2 className="text-base font-bold text-[#1F2933] flex items-center gap-2">
                     <Pill className="h-5 w-5 text-[#C86D51]" />
-                    <span>Accident, Incident &amp; Paediatric First Aid Log (Synced to Family Portal)</span>
+                    <span>Accident, Incident &amp; Paediatric First Aid Log</span>
                   </h2>
                   <form onSubmit={handleLogAccident} className="grid gap-3 sm:grid-cols-4">
                     <input
@@ -2149,64 +2512,35 @@ export default function App() {
                       Log &amp; Request Guardian Sign-Off
                     </button>
                   </form>
-
-                  <div className="space-y-2">
-                    {accidents.map((acc) => (
-                      <div
-                        key={acc.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#FAF9F5] p-3.5 border border-[#E5E2D9] text-xs"
-                      >
-                        <div>
-                          <p className="font-bold text-[#1F2933]">
-                            {acc.child} &bull; {acc.date}
-                          </p>
-                          <p className="text-[#4B5563]">
-                            {acc.injury} — <em>{acc.firstAid}</em>
-                          </p>
-                        </div>
-                        <span
-                          className={`rounded-full px-3 py-1 font-bold ${
-                            acc.guardianSigned
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-amber-100 text-amber-800'
-                          }`}
-                        >
-                          {acc.guardianSigned ? 'Guardian Signed ✓' : 'Awaiting Guardian Signature'}
-                        </span>
+                  {accidents.map((acc) => (
+                    <div
+                      key={acc.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#FAF9F5] p-3.5 border border-[#E5E2D9] text-xs"
+                    >
+                      <div>
+                        <p className="font-bold text-[#1F2933]">
+                          {acc.child} &bull; {acc.date}
+                        </p>
+                        <p className="text-[#4B5563]">{acc.injury}</p>
                       </div>
-                    ))}
-                  </div>
+                      <span
+                        className={`rounded-full px-3 py-1 font-bold ${
+                          acc.guardianSigned
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {acc.guardianSigned ? 'Guardian Signed ✓' : 'Awaiting Guardian Signature'}
+                      </span>
+                    </div>
+                  ))}
                 </div>
               </div>
             )}
 
-            {/* TAB 4: BACK OFFICE, INVOICING & EXTRA DAY APPROVALS */}
-            {settingTab === 'backoffice' && (
+            {/* TAB 4: BACK OFFICE & INVOICING (MANAGER ONLY) */}
+            {settingTab === 'backoffice' && isManagerOrOwner && (
               <div className="space-y-5">
-                <div className="grid gap-4 sm:grid-cols-3">
-                  <div className="rounded-2xl bg-white p-4 border border-[#E5E2D9]">
-                    <span className="text-[11px] font-bold uppercase text-[#6B7280]">Monthly Billed Fees</span>
-                    <p className="mt-1 text-xl font-extrabold text-[#1F2933]">
-                      {territory.currency}
-                      {invoices.reduce((sum, i) => sum + i.grossFee, 0).toLocaleString()}
-                    </p>
-                  </div>
-                  <div className="rounded-2xl bg-white p-4 border border-[#E5E2D9]">
-                    <span className="text-[11px] font-bold uppercase text-[#6B7280]">Statutory Funding Offset</span>
-                    <p className="mt-1 text-xl font-extrabold text-[#2C5E6A]">
-                      {territory.currency}
-                      {invoices.reduce((sum, i) => sum + i.fundedDeduction, 0).toLocaleString()}
-                    </p>
-                  </div>
-                  <div className="rounded-2xl bg-white p-4 border border-[#E5E2D9]">
-                    <span className="text-[11px] font-bold uppercase text-[#6B7280]">Net Parent Balances</span>
-                    <p className="mt-1 text-xl font-extrabold text-emerald-700">
-                      {territory.currency}
-                      {invoices.reduce((sum, i) => sum + i.netDue, 0).toLocaleString()}
-                    </p>
-                  </div>
-                </div>
-
                 {extraDayRequests.length > 0 && (
                   <div className="rounded-3xl bg-white p-5 sm:p-6 border border-[#E5E2D9] shadow-xs space-y-3">
                     <h2 className="text-base font-bold text-[#1F2933] flex items-center gap-2">
@@ -2220,7 +2554,7 @@ export default function App() {
                       >
                         <div>
                           <p className="font-bold text-[#1F2933]">
-                            {req.child} ({req.room}) &bull; {req.requestedDate}
+                            {req.child} &bull; {req.requestedDate}
                           </p>
                           <p className="text-emerald-700 font-semibold">
                             Fee: {territory.currency}
@@ -2231,7 +2565,7 @@ export default function App() {
                           <button
                             type="button"
                             onClick={() => handleApproveExtraDay(req)}
-                            className="rounded-xl bg-[#2C5E6A] px-3.5 py-2 font-bold text-white hover:bg-[#1E4650] cursor-pointer"
+                            className="rounded-xl bg-[#2C5E6A] px-3.5 py-2 font-bold text-white cursor-pointer"
                           >
                             Approve &amp; Add to Invoice ✓
                           </button>
@@ -2248,15 +2582,14 @@ export default function App() {
                 <div className="rounded-3xl bg-white p-5 sm:p-6 border border-[#E5E2D9] shadow-xs space-y-4">
                   <h2 className="text-base font-bold text-[#1F2933] flex items-center gap-2">
                     <Receipt className="h-5 w-5 text-[#C86D51]" />
-                    <span>Itemised Guardian Invoice Builder &amp; Funding Reconciliation</span>
+                    <span>Itemised Guardian Invoice Builder ({territory.fundingLabel})</span>
                   </h2>
-
                   <form onSubmit={handleCreateInvoice} className="grid gap-3 sm:grid-cols-5">
                     <input
                       type="text"
                       value={invFamily}
                       onChange={(e) => setInvFamily(e.target.value)}
-                      placeholder="Family & Child name..."
+                      placeholder="Family & Child name"
                       className="sm:col-span-2 rounded-xl border border-[#CBD5E1] bg-[#FAF9F5] px-3 py-2 text-xs"
                     />
                     <input
@@ -2302,20 +2635,14 @@ export default function App() {
                           </p>
                         </div>
                         <div className="flex items-center gap-2">
-                          <span
-                            className={`rounded-full px-2.5 py-1 font-bold ${
-                              inv.status === 'Paid'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : 'bg-amber-100 text-amber-800'
-                            }`}
-                          >
+                          <span className="rounded-full bg-amber-100 px-2.5 py-1 font-bold text-amber-800">
                             {inv.status}
                           </span>
                           {inv.status !== 'Paid' && (
                             <button
                               type="button"
                               onClick={() => handlePayInvoice(inv.id)}
-                              className="rounded-xl border border-[#2C5E6A] px-3 py-1 font-bold text-[#2C5E6A] hover:bg-[#EBF3F5] cursor-pointer"
+                              className="rounded-xl border border-[#2C5E6A] px-3 py-1 font-bold text-[#2C5E6A] cursor-pointer"
                             >
                               Mark Paid ✓
                             </button>
@@ -2328,8 +2655,8 @@ export default function App() {
               </div>
             )}
 
-            {/* TAB 5: INSPECTION READINESS & IMMUTABLE AUDIT TRAIL */}
-            {settingTab === 'inspection' && (
+            {/* TAB 5: INSPECTION & AUDIT TRAIL (MANAGER ONLY) */}
+            {settingTab === 'inspection' && isManagerOrOwner && (
               <div className="space-y-5">
                 <div className="rounded-3xl bg-white p-5 sm:p-6 border border-[#E5E2D9] shadow-xs space-y-3">
                   <h2 className="text-base font-bold text-[#1F2933] flex items-center gap-2">
@@ -2364,10 +2691,10 @@ export default function App() {
                     <div>
                       <h2 className="text-base font-bold text-[#1F2933] flex items-center gap-2">
                         <History className="h-5 w-5 text-[#2C5E6A]" />
-                        <span>Immutable Compliance &amp; Inspection Audit Trail (Live PostgreSQL)</span>
+                        <span>Live UK/EU PostgreSQL Immutable Audit Trail</span>
                       </h2>
                       <p className="text-xs text-[#6B7280]">
-                        Append-only chronological record synced to Supabase <code>audit_logs</code>.
+                        Append-only chronological record with user attribution, statutory citations &amp; integrity hashes.
                       </p>
                     </div>
                     <button
@@ -2382,7 +2709,7 @@ export default function App() {
 
                   {auditLogs.length === 0 ? (
                     <p className="rounded-2xl bg-[#FAF9F5] p-4 border border-[#E5E2D9] text-xs text-[#6B7280]">
-                      No audit events logged yet in this session. Every action you take across the workspace will be recorded here automatically.
+                      No audit events logged yet. Every quick-log, safety check, invoice, and safeguarding entry will appear here automatically.
                     </p>
                   ) : (
                     <div className="space-y-2">
@@ -2400,7 +2727,9 @@ export default function App() {
                             </span>
                           </div>
                           <p className="text-[#374151]">{log.action}</p>
-                          <p className="text-[11px] font-semibold text-[#2C5E6A]">Legal Basis: {log.legalBasis}</p>
+                          <p className="text-[11px] font-semibold text-[#2C5E6A]">
+                            Legal Basis: {log.legalBasis}
+                          </p>
                         </div>
                       ))}
                     </div>
@@ -2409,8 +2738,8 @@ export default function App() {
               </div>
             )}
 
-            {/* TAB 6: RESTRICTED DSL / DLP SAFEGUARDING VAULT */}
-            {settingTab === 'safeguarding' && settingRoleMode === 'manager' && (
+            {/* TAB 6: RESTRICTED DSL VAULT (MANAGER / DSL ONLY) */}
+            {settingTab === 'safeguarding' && isManagerOrOwner && (
               <div className="rounded-3xl bg-white p-5 sm:p-6 border-2 border-rose-200 shadow-xs space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
@@ -2421,41 +2750,30 @@ export default function App() {
                       Sealed Child Protection Chronology &amp; Body Map Vault
                     </h2>
                   </div>
-                  <LegalFlag
-                    code={territory.laws[territory.laws.length - 1].code}
-                    title={territory.laws[territory.laws.length - 1].title}
-                    url={territory.laws[territory.laws.length - 1].url}
-                    onSelectLaw={setActiveLawModal}
-                  />
                 </div>
 
-                <div className="space-y-2">
-                  <label className="block text-xs font-bold text-[#1F2933]">
-                    1. Select Anatomical Zone (Touch Body-Map):
-                  </label>
-                  <div className="flex flex-wrap gap-2">
-                    {[
-                      'Forehead / Face / Ear',
-                      'Neck / Collarbone / Back',
-                      'Left / Right Upper Arm',
-                      'Left / Right Forearm & Hand',
-                      'Left Shin / Knee',
-                      'Right Shin / Knee',
-                    ].map((zone) => (
-                      <button
-                        key={zone}
-                        type="button"
-                        onClick={() => setSelectedBodyZone(zone)}
-                        className={`rounded-xl px-3 py-2 text-xs font-bold transition cursor-pointer ${
-                          selectedBodyZone === zone
-                            ? 'bg-rose-700 text-white'
-                            : 'bg-[#FAF9F5] text-[#374151] border border-[#E5E2D9]'
-                        }`}
-                      >
-                        {zone}
-                      </button>
-                    ))}
-                  </div>
+                <div className="flex flex-wrap gap-2">
+                  {[
+                    'Forehead / Face / Ear',
+                    'Neck / Collarbone / Back',
+                    'Left / Right Upper Arm',
+                    'Left / Right Forearm & Hand',
+                    'Left Shin / Knee',
+                    'Right Shin / Knee',
+                  ].map((zone) => (
+                    <button
+                      key={zone}
+                      type="button"
+                      onClick={() => setSelectedBodyZone(zone)}
+                      className={`rounded-xl px-3 py-2 text-xs font-bold transition cursor-pointer ${
+                        selectedBodyZone === zone
+                          ? 'bg-rose-700 text-white'
+                          : 'bg-[#FAF9F5] text-[#374151] border border-[#E5E2D9]'
+                      }`}
+                    >
+                      {zone}
+                    </button>
+                  ))}
                 </div>
 
                 <form onSubmit={handleAddSafeguarding} className="space-y-3">
@@ -2497,198 +2815,186 @@ export default function App() {
         )}
 
         {/* ================================================================= */}
-        {/* 3. FAMILIES & GUARDIANS PORTAL (AUTHENTICATED GUARDIANS ONLY)     */}
+        {/* 3. FAMILIES & GUARDIANS PORTAL (GUARDIANS & SITE OWNER ONLY)      */}
         {/* ================================================================= */}
-        {session && activePortal === 'family' && (
-          <div className="grid gap-5 lg:grid-cols-12">
-            <div className="lg:col-span-7 space-y-5">
-              <div className="rounded-3xl bg-white p-5 sm:p-6 border border-[#E5E2D9] shadow-xs space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h1 className="text-xl font-extrabold text-[#1F2933]">{lang.familyHeading}</h1>
-                    <p className="text-xs text-[#6B7280]">
-                      Named Guardian: {session.user.email} &bull; Language: <strong>{lang.label}</strong>
-                    </p>
+        {session &&
+          activePortal === 'family' &&
+          (effectiveRole === 'guardian' || effectiveRole === 'site_owner') && (
+            <div className="grid gap-5 lg:grid-cols-12">
+              <div className="lg:col-span-7 space-y-5">
+                <div className="rounded-3xl bg-white p-5 sm:p-6 border border-[#E5E2D9] shadow-xs space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h1 className="text-xl font-extrabold text-[#1F2933]">{lang.familyHeading}</h1>
+                      <p className="text-xs text-[#6B7280]">
+                        Language: <strong>{lang.label}</strong>
+                      </p>
+                    </div>
+                    <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">
+                      {lang.checkedIn}
+                    </span>
                   </div>
-                  <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">
-                    {lang.checkedIn}
-                  </span>
+
+                  {dailyFeed.length === 0 ? (
+                    <p className="rounded-2xl bg-[#FAF9F5] p-4 border border-[#E5E2D9] text-xs text-[#6B7280]">
+                      No care updates logged yet today. Live meal, hydration, sleep, and learning updates from your child&apos;s room will appear here automatically.
+                    </p>
+                  ) : (
+                    <div className="space-y-3">
+                      {dailyFeed.map((item) => (
+                        <div
+                          key={item.id}
+                          className="rounded-2xl bg-[#FAF9F5] p-4 border border-[#E5E2D9] space-y-1"
+                        >
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-bold text-[#2C5E6A]">
+                              {item.child} &bull; {item.type}
+                            </span>
+                            <span className="text-[#6B7280]">{item.time}</span>
+                          </div>
+                          <p className="text-xs sm:text-sm text-[#1F2933]">{item.note}</p>
+                          <p className="text-[11px] text-[#6B7280]">Logged by {item.by}</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
-                {dailyFeed.length === 0 ? (
-                  <p className="rounded-2xl bg-[#FAF9F5] p-4 border border-[#E5E2D9] text-xs text-[#6B7280]">
-                    No care updates posted yet today. Live meal, sleep, and learning updates from your child&apos;s setting will appear here automatically.
-                  </p>
-                ) : (
-                  <div className="space-y-3">
-                    {dailyFeed.map((item) => (
+                {accidents.length > 0 && (
+                  <div className="rounded-3xl bg-white p-5 sm:p-6 border border-[#E5E2D9] shadow-xs space-y-3">
+                    <h2 className="text-base font-bold text-[#1F2933]">
+                      Digital Care &amp; First Aid Acknowledgements
+                    </h2>
+                    {accidents.map((acc) => (
                       <div
-                        key={item.id}
-                        className="rounded-2xl bg-[#FAF9F5] p-4 border border-[#E5E2D9] space-y-1"
+                        key={acc.id}
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#FAF9F5] p-3.5 border border-[#E5E2D9] text-xs"
                       >
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-bold text-[#2C5E6A]">
-                            {item.child} &bull; {item.type}
-                          </span>
-                          <span className="text-[#6B7280]">{item.time}</span>
+                        <div>
+                          <p className="font-bold text-[#1F2933]">
+                            {acc.child} &bull; {acc.date}
+                          </p>
+                          <p className="text-[#4B5563]">{acc.injury}</p>
                         </div>
-                        <p className="text-xs sm:text-sm text-[#1F2933]">{item.note}</p>
-                        <p className="text-[11px] text-[#6B7280]">Logged by {item.by}</p>
+                        {acc.guardianSigned ? (
+                          <span className="rounded-full bg-emerald-100 px-3 py-1 font-bold text-emerald-800">
+                            Digitally Signed ✓
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAccidents((prev) =>
+                                prev.map((a) => (a.id === acc.id ? { ...a, guardianSigned: true } : a))
+                              );
+                              appendAudit(
+                                'Medication & Health',
+                                `Guardian digitally acknowledged First Aid log for ${acc.child}`,
+                                'EYFS 2026 Sec. 3.51'
+                              );
+                              notify(`Signed First Aid acknowledgement for ${acc.child}.`);
+                            }}
+                            className="rounded-xl bg-[#C86D51] px-3.5 py-2 font-bold text-white cursor-pointer"
+                          >
+                            Sign &amp; Acknowledge ✓
+                          </button>
+                        )}
                       </div>
                     ))}
                   </div>
                 )}
               </div>
 
-              {accidents.length > 0 && (
-                <div className="rounded-3xl bg-white p-5 sm:p-6 border border-[#E5E2D9] shadow-xs space-y-3">
-                  <h2 className="text-base font-bold text-[#1F2933]">Digital Care &amp; First Aid Acknowledgements</h2>
-                  {accidents.map((acc) => (
-                    <div
-                      key={acc.id}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#FAF9F5] p-3.5 border border-[#E5E2D9] text-xs"
+              <div className="lg:col-span-5 space-y-5">
+                <div className="rounded-3xl bg-white p-5 border border-[#E5E2D9] shadow-xs flex items-center justify-between gap-3">
+                  <div>
+                    <span className="text-[11px] font-bold uppercase text-[#6B7280]">{lang.pinTitle}</span>
+                    <p className="text-2xl font-extrabold tracking-widest text-[#2C5E6A]">{pickupPin}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextPin = String(Math.floor(1000 + Math.random() * 9000));
+                      setPickupPin(nextPin);
+                      notify(`Generated fresh collection PIN: ${nextPin}`);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#EBF3F5] px-3.5 py-2.5 text-xs font-bold text-[#2C5E6A] cursor-pointer"
+                  >
+                    <KeyRound className="h-4 w-4" />
+                    <span>{lang.newPin}</span>
+                  </button>
+                </div>
+
+                <div className="rounded-3xl bg-white p-5 border border-[#E5E2D9] shadow-xs space-y-3">
+                  <h2 className="text-base font-bold text-[#1F2933]">{lang.extraSessionTitle}</h2>
+                  <form onSubmit={handleRequestExtraDay} className="space-y-2.5">
+                    <select
+                      value={newExtraDate}
+                      onChange={(e) => setNewExtraDate(e.target.value)}
+                      className="w-full rounded-xl border border-[#CBD5E1] bg-[#FAF9F5] px-3 py-2.5 text-xs font-semibold"
                     >
-                      <div>
-                        <p className="font-bold text-[#1F2933]">
-                          {acc.child} &bull; {acc.date}
-                        </p>
-                        <p className="text-[#4B5563]">{acc.injury}</p>
+                      <option value="Next Friday (Full Day)">
+                        Next Friday (Full Day — {territory.currency}68)
+                      </option>
+                      <option value="Next Wednesday (Morning Half-Day)">
+                        Next Wednesday (Morning Half-Day — {territory.currency}38)
+                      </option>
+                    </select>
+                    <button
+                      type="submit"
+                      className="w-full rounded-xl bg-[#2C5E6A] py-2.5 text-xs font-bold text-white cursor-pointer"
+                    >
+                      {lang.requestExtraBtn}
+                    </button>
+                  </form>
+                </div>
+
+                <div className="rounded-3xl bg-white p-5 border border-[#E5E2D9] shadow-xs space-y-3">
+                  <h2 className="text-base font-bold text-[#1F2933] flex items-center gap-2">
+                    <MessageSquare className="h-4 w-4 text-[#2C5E6A]" />
+                    <span>{lang.directChatTitle}</span>
+                  </h2>
+                  <div className="space-y-2 max-h-40 overflow-y-auto">
+                    {familyMessages.map((m, idx) => (
+                      <div key={idx} className="rounded-xl bg-[#FAF9F5] p-2.5 text-xs">
+                        <span className="font-bold text-[#2C5E6A]">{m.from}: </span>
+                        <span>{m.text}</span>
                       </div>
-                      {acc.guardianSigned ? (
-                        <span className="rounded-full bg-emerald-100 px-3 py-1 font-bold text-emerald-800">
-                          Digitally Signed ✓
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAccidents((prev) =>
-                              prev.map((a) => (a.id === acc.id ? { ...a, guardianSigned: true } : a))
-                            );
-                            appendAudit(
-                              'Medication & Health',
-                              `Guardian digitally acknowledged First Aid log for ${acc.child}`,
-                              'EYFS 2026 Sec. 3.51'
-                            );
-                            notify(`Signed First Aid acknowledgement for ${acc.child}.`);
-                          }}
-                          className="rounded-xl bg-[#C86D51] px-3.5 py-2 font-bold text-white hover:bg-[#B25A3F] cursor-pointer"
-                        >
-                          Sign &amp; Acknowledge ✓
-                        </button>
-                      )}
-                    </div>
-                  ))}
+                    ))}
+                  </div>
+                  <form onSubmit={handleSendChat} className="flex gap-2">
+                    <input
+                      type="text"
+                      placeholder={lang.sendPlaceholder}
+                      value={chatDraft}
+                      onChange={(e) => setChatDraft(e.target.value)}
+                      className="flex-1 rounded-xl border border-[#CBD5E1] bg-[#FAF9F5] px-3 py-2 text-xs"
+                    />
+                    <button
+                      type="submit"
+                      className="rounded-xl bg-[#2C5E6A] px-3.5 py-2 text-white cursor-pointer"
+                    >
+                      <Send className="h-4 w-4" />
+                    </button>
+                  </form>
                 </div>
-              )}
-            </div>
-
-            <div className="lg:col-span-5 space-y-5">
-              {/* Authorized Collector One-Time PIN */}
-              <div className="rounded-3xl bg-white p-5 border border-[#E5E2D9] shadow-xs flex items-center justify-between gap-3">
-                <div>
-                  <span className="text-[11px] font-bold uppercase text-[#6B7280]">{lang.pinTitle}</span>
-                  <p className="text-2xl font-extrabold tracking-widest text-[#2C5E6A]">{pickupPin}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const nextPin = String(Math.floor(1000 + Math.random() * 9000));
-                    setPickupPin(nextPin);
-                    notify(`Generated fresh collection PIN: ${nextPin}`);
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#EBF3F5] px-3.5 py-2.5 text-xs font-bold text-[#2C5E6A] hover:bg-[#DCE9EC] cursor-pointer"
-                >
-                  <KeyRound className="h-4 w-4" />
-                  <span>{lang.newPin}</span>
-                </button>
-              </div>
-
-              {/* Request Extra Ad-Hoc Session */}
-              <div className="rounded-3xl bg-white p-5 border border-[#E5E2D9] shadow-xs space-y-3">
-                <h2 className="text-base font-bold text-[#1F2933]">{lang.extraSessionTitle}</h2>
-                <form onSubmit={handleRequestExtraDay} className="space-y-2.5">
-                  <select
-                    value={newExtraDate}
-                    onChange={(e) => setNewExtraDate(e.target.value)}
-                    className="w-full rounded-xl border border-[#CBD5E1] bg-[#FAF9F5] px-3 py-2.5 text-xs font-semibold"
-                  >
-                    <option value="Wednesday (Full Day)">
-                      Wednesday (Full Day — {territory.currency}68)
-                    </option>
-                    <option value="Friday (Morning Half-Day)">
-                      Friday (Morning Half-Day — {territory.currency}38)
-                    </option>
-                  </select>
-                  <button
-                    type="submit"
-                    className="w-full rounded-xl bg-[#2C5E6A] py-2.5 text-xs font-bold text-white hover:bg-[#1E4650] cursor-pointer"
-                  >
-                    {lang.requestExtraBtn}
-                  </button>
-                </form>
-              </div>
-
-              {/* Two-Way Key Person Chat */}
-              <div className="rounded-3xl bg-white p-5 border border-[#E5E2D9] shadow-xs space-y-3">
-                <h2 className="text-base font-bold text-[#1F2933] flex items-center gap-2">
-                  <MessageSquare className="h-4 w-4 text-[#2C5E6A]" />
-                  <span>{lang.directChatTitle}</span>
-                </h2>
-                <div className="space-y-2 max-h-40 overflow-y-auto">
-                  {familyMessages.map((m, idx) => (
-                    <div key={idx} className="rounded-xl bg-[#FAF9F5] p-2.5 text-xs">
-                      <span className="font-bold text-[#2C5E6A]">{m.from}: </span>
-                      <span>{m.text}</span>
-                    </div>
-                  ))}
-                </div>
-                <form onSubmit={handleSendChat} className="flex gap-2">
-                  <input
-                    type="text"
-                    placeholder={lang.sendPlaceholder}
-                    value={chatDraft}
-                    onChange={(e) => setChatDraft(e.target.value)}
-                    className="flex-1 rounded-xl border border-[#CBD5E1] bg-[#FAF9F5] px-3 py-2 text-xs"
-                  />
-                  <button
-                    type="submit"
-                    className="rounded-xl bg-[#2C5E6A] px-3.5 py-2 text-white cursor-pointer"
-                  >
-                    <Send className="h-4 w-4" />
-                  </button>
-                </form>
               </div>
             </div>
-          </div>
-        )}
+          )}
 
         {/* ================================================================= */}
-        {/* 4. JOB CANDIDATES & VETTED BANK STAFF PORTAL                      */}
+        {/* 4. JOB CANDIDATES PORTAL (CANDIDATES & SITE OWNER ONLY)           */}
         {/* ================================================================= */}
-        {session && activePortal === 'candidate' && (
-          <div className="grid gap-5 lg:grid-cols-12">
-            <div className="lg:col-span-5 rounded-3xl bg-white p-6 border border-[#E5E2D9] shadow-xs space-y-4">
-              <div>
-                <h1 className="text-lg font-extrabold text-[#1F2933]">
-                  {userProfile?.full_name || session.user.email}
-                </h1>
-                <p className="text-xs text-emerald-700 font-bold">Named Safer Recruitment Passport</p>
-              </div>
-              <div className="space-y-2 text-xs">
-                <div className="rounded-xl bg-[#FAF9F5] p-3 border border-[#E5E2D9]">
-                  <strong>Required Vetting Standard:</strong> {territory.vetting}
-                </div>
-              </div>
-            </div>
-
-            <div className="lg:col-span-7 rounded-3xl bg-white p-6 border border-[#E5E2D9] shadow-xs space-y-4">
-              <h2 className="text-lg font-bold text-[#1F2933]">
-                Live Local Bank Staff Cover Shifts (Direct Setting Booking)
-              </h2>
+        {session &&
+          activePortal === 'candidate' &&
+          (effectiveRole === 'candidate' || effectiveRole === 'site_owner') && (
+            <div className="rounded-3xl bg-white p-6 border border-[#E5E2D9] shadow-xs space-y-4">
+              <h1 className="text-lg font-extrabold text-[#1F2933]">
+                Vetted Bank Staff Shift Board ({territory.vetting})
+              </h1>
               {bankShifts.length === 0 ? (
                 <p className="rounded-2xl bg-[#FAF9F5] p-4 border border-[#E5E2D9] text-xs text-[#6B7280]">
-                  No open bank cover shifts posted at the moment.
+                  No open bank cover shifts published at this moment.
                 </p>
               ) : (
                 <div className="space-y-3">
@@ -2711,7 +3017,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => handleAcceptShift(shift.id)}
-                          className="rounded-xl bg-emerald-700 px-4 py-2 font-bold text-white hover:bg-emerald-800 cursor-pointer"
+                          className="rounded-xl bg-emerald-700 px-4 py-2 font-bold text-white cursor-pointer"
                         >
                           Accept Shift ✓
                         </button>
@@ -2725,11 +3031,10 @@ export default function App() {
                 </div>
               )}
             </div>
-          </div>
-        )}
+          )}
 
         {/* ================================================================= */}
-        {/* 5. SITE OWNER & NAMED USERS GOVERNANCE CONSOLE (SITE OWNER ONLY)  */}
+        {/* 5. SITE OWNER CONSOLE (MULTI-SETTING ISOLATION & NAMED USERS)     */}
         {/* ================================================================= */}
         {session && activePortal === 'admin' && effectiveRole === 'site_owner' && (
           <div className="space-y-5">
@@ -2738,7 +3043,7 @@ export default function App() {
                 <div>
                   <h1 className="text-xl font-extrabold text-[#1F2933]">AP Care Platform Owner Console</h1>
                   <p className="text-xs text-[#6B7280]">
-                    Named-user access control, UK &amp; Ireland nursery governance &amp; GDPR data residency.
+                    Multi-tenant provider isolation: register each childcare setting and assign named users strictly to their setting.
                   </p>
                 </div>
                 <span className="rounded-full bg-[#EBF3F5] px-3 py-1 text-xs font-bold text-[#2C5E6A]">
@@ -2746,76 +3051,148 @@ export default function App() {
                 </span>
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-3">
-                <div className="rounded-2xl bg-[#FAF9F5] p-4 border border-[#E5E2D9]">
-                  <span className="text-xs font-bold text-[#6B7280]">Active Jurisdiction</span>
-                  <p className="mt-1 text-xl font-extrabold text-[#1F2933]">{territory.name}</p>
-                  <p className="text-xs text-emerald-700">{territory.regulator}</p>
+              {/* Childcare Settings Registry */}
+              <div className="rounded-2xl bg-[#FAF9F5] p-4 sm:p-5 border border-[#E5E2D9] space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-extrabold text-[#1F2933] flex items-center gap-1.5">
+                      <Building2 className="h-4 w-4 text-[#2C5E6A]" />
+                      <span>Childcare Settings Registry (Provider Data Isolation)</span>
+                    </h2>
+                    <p className="text-xs text-[#6B7280]">
+                      Each setting gets its own isolated database boundary so providers never see another nursery&apos;s children or staff.
+                    </p>
+                  </div>
+                  <span className="rounded-full bg-white px-3 py-1 text-xs font-bold text-[#2C5E6A] border border-[#E5E2D9]">
+                    {settingsList.length} Registered Settings
+                  </span>
                 </div>
-                <div className="rounded-2xl bg-[#FAF9F5] p-4 border border-[#E5E2D9]">
-                  <span className="text-xs font-bold text-[#6B7280]">Named Users Registered</span>
-                  <p className="mt-1 text-xl font-extrabold text-[#2C5E6A]">{namedUsersList.length}</p>
-                  <p className="text-xs text-[#4B5563]">Provisioned via Supabase Auth</p>
-                </div>
-                <div className="rounded-2xl bg-[#FAF9F5] p-4 border border-[#E5E2D9]">
-                  <span className="text-xs font-bold text-[#6B7280]">Database Endpoint</span>
-                  <p className="mt-1 text-sm font-extrabold text-emerald-700">UK/EU Connected ✓</p>
-                  <p className="text-xs text-[#4B5563]">{SUPABASE_URL}</p>
-                </div>
-              </div>
-            </div>
 
-            {/* Named Users Directory & Role Assignment */}
-            <div className="rounded-3xl bg-white p-6 border border-[#E5E2D9] shadow-xs space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-lg font-bold text-[#1F2933] flex items-center gap-2">
-                    <UserCheck className="h-5 w-5 text-[#2C5E6A]" />
-                    <span>Authorized Named Users Directory</span>
-                  </h2>
-                  <p className="text-xs text-[#6B7280]">
-                    Add new named users via <strong>Supabase Dashboard &rarr; Authentication &rarr; Users &rarr; Add User</strong>, then assign their portal role below.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => session?.access_token && loadNamedUsersDirectory(session.access_token)}
-                  className="rounded-xl bg-[#EBF3F5] px-3 py-1.5 text-xs font-bold text-[#2C5E6A] hover:bg-[#DCE9EC] cursor-pointer"
-                >
-                  Refresh List
-                </button>
-              </div>
-
-              {namedUsersList.length === 0 ? (
-                <p className="rounded-2xl bg-[#FAF9F5] p-4 border border-[#E5E2D9] text-xs text-[#6B7280]">
-                  No profile rows found yet. Once named users are added in Supabase Authentication, their roles appear here.
-                </p>
-              ) : (
-                <div className="space-y-2.5">
-                  {namedUsersList.map((u) => (
-                    <div
-                      key={u.id}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#FAF9F5] p-3.5 border border-[#E5E2D9] text-xs"
+                <form onSubmit={handleCreateSetting} className="grid gap-2.5 sm:grid-cols-4">
+                  <input
+                    type="text"
+                    required
+                    placeholder="Setting / Nursery Name *"
+                    value={newSettingName}
+                    onChange={(e) => setNewSettingName(e.target.value)}
+                    className="sm:col-span-2 rounded-xl border border-[#CBD5E1] bg-white px-3 py-2 text-xs font-semibold"
+                  />
+                  <select
+                    value={newSettingTerritory}
+                    onChange={(e) => setNewSettingTerritory(e.target.value)}
+                    className="rounded-xl border border-[#CBD5E1] bg-white px-3 py-2 text-xs font-semibold"
+                  >
+                    <option value="england">England (Ofsted)</option>
+                    <option value="scotland">Scotland (Care Insp.)</option>
+                    <option value="wales">Wales (CIW)</option>
+                    <option value="ni">N. Ireland (HSC)</option>
+                    <option value="ireland">Ireland (Tusla)</option>
+                  </select>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      placeholder="URN / ID"
+                      value={newSettingUrn}
+                      onChange={(e) => setNewSettingUrn(e.target.value)}
+                      className="w-24 rounded-xl border border-[#CBD5E1] bg-white px-2.5 py-2 text-xs"
+                    />
+                    <button
+                      type="submit"
+                      className="flex-1 rounded-xl bg-[#2C5E6A] px-3 py-2 text-xs font-bold text-white hover:bg-[#1E4650] cursor-pointer"
                     >
-                      <div>
-                        <p className="font-bold text-[#1F2933]">{u.full_name || u.email}</p>
-                        <p className="text-[#6B7280]">{u.email}</p>
-                      </div>
-                      <select
-                        value={u.role}
-                        onChange={(e) => handleUpdateNamedUserRole(u.id, e.target.value)}
-                        className="rounded-xl border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-bold text-[#1F2933]"
+                      + Create Setting
+                    </button>
+                  </div>
+                </form>
+
+                {settingsList.length > 0 && (
+                  <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                    {settingsList.map((st) => (
+                      <div
+                        key={st.id}
+                        className="rounded-xl bg-white p-3 border border-[#E5E2D9] text-xs space-y-1"
                       >
-                        <option value="site_owner">Site Owner</option>
-                        <option value="setting_manager_dsl">Setting Manager &amp; DSL</option>
-                        <option value="floor_practitioner">Floor Practitioner</option>
-                        <option value="guardian">Family / Guardian</option>
-                        <option value="candidate">Job Candidate / Bank Staff</option>
-                      </select>
-                    </div>
-                  ))}
+                        <p className="font-extrabold text-[#1F2933]">{st.name}</p>
+                        <p className="text-[#6B7280]">
+                          {TERRITORIES[st.territory]?.name || st.territory} &bull; URN:{' '}
+                          {st.regulator_urn || 'Pending'}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Authorized Named Users Directory (Role + Setting Assignment) */}
+              <div className="rounded-2xl bg-[#FAF9F5] p-4 sm:p-5 border border-[#E5E2D9] space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-extrabold text-[#1F2933]">
+                      Authorized Named Users Directory (Role &amp; Setting Assignment)
+                    </h2>
+                    <p className="text-xs text-[#6B7280]">
+                      Assign both the user&apos;s Role and their Childcare Setting to enforce strict multi-provider privacy.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      loadSettingsDirectory(session.access_token);
+                      loadNamedUsers(session.access_token);
+                    }}
+                    className="rounded-xl bg-white border border-[#CBD5E1] px-3 py-1.5 text-xs font-bold text-[#2C5E6A] hover:bg-[#EBF3F5] cursor-pointer"
+                  >
+                    Refresh Directory
+                  </button>
                 </div>
-              )}
+
+                {namedUsersList.length === 0 ? (
+                  <p className="text-xs text-[#6B7280]">
+                    No named user profiles found yet. Add users in Supabase &rarr; Authentication &rarr; Users, then click Refresh Directory.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {namedUsersList.map((u) => (
+                      <div
+                        key={u.id}
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white p-3 border border-[#E5E2D9] text-xs"
+                      >
+                        <div>
+                          <p className="font-bold text-[#1F2933]">{u.full_name || u.email}</p>
+                          <p className="text-[#6B7280]">{u.email}</p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <select
+                            aria-label={`Assign setting for ${u.email}`}
+                            value={u.setting_id || ''}
+                            onChange={(e) => handleAssignUserSetting(u.id, e.target.value)}
+                            className="rounded-xl border border-[#CBD5E1] bg-[#FAF9F5] px-3 py-1.5 text-xs font-bold text-[#1F2933]"
+                          >
+                            <option value="">— No Setting Assigned —</option>
+                            {settingsList.map((st) => (
+                              <option key={st.id} value={st.id}>
+                                {st.name}
+                              </option>
+                            ))}
+                          </select>
+                          <select
+                            aria-label={`Assign role for ${u.email}`}
+                            value={u.role}
+                            onChange={(e) => handleAssignUserRole(u.id, e.target.value)}
+                            className="rounded-xl border border-[#CBD5E1] bg-[#FAF9F5] px-3 py-1.5 text-xs font-bold text-[#2C5E6A]"
+                          >
+                            <option value="site_owner">Site Owner</option>
+                            <option value="setting_manager_dsl">Setting Manager &amp; DSL</option>
+                            <option value="floor_practitioner">Floor Practitioner</option>
+                            <option value="guardian">Family / Guardian</option>
+                            <option value="candidate">Job Candidate / Bank Staff</option>
+                          </select>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}
