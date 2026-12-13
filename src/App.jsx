@@ -629,7 +629,7 @@ export default function App() {
   const [settingTab, setSettingTab] = useState('ai-engine');
   const [activeLawModal, setActiveLawModal] = useState(null);
   const [toastMessage, setToastMessage] = useState('');
-
+  const appVersion = 'v2.4.0-uat';
   // Supabase Authentication & Named-User Profile State
   const [session, setSession] = useState(null);
   const [userProfile, setUserProfile] = useState(null);
@@ -4006,6 +4006,9 @@ export default function App() {
                   <span className="text-lg font-extrabold tracking-tight text-[#1F2933]">AP Care</span>
                   <span className="rounded-full bg-[#EBF3F5] px-2 py-0.5 text-[10px] font-bold text-[#2C5E6A]">
                     UK &amp; IE
+                  </span>
+                  <span className="rounded-full bg-[#FAF9F5] border border-[#E5E2D9] px-2 py-0.5 text-[10px] font-mono font-semibold text-[#4B5563]">
+                    {appVersion}
                   </span>
                 </div>
                 <p className="text-[11px] text-[#6B7280] hidden sm:block">{lang.brandSub}</p>
