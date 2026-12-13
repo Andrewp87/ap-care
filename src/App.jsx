@@ -717,12 +717,42 @@ export default function App() {
   // Supabase Live Connection & Auth State
   const [dbStatus, setDbStatus] = useState('Connecting to Supabase UK/EU...');
   const [session, setSession] = useState(null);
+  const [userProfile, setUserProfile] = useState(null); // Loaded from public.profiles
+  const [demoRoleOverride, setDemoRoleOverride] = useState('site_owner'); // Preview any role when signed out
   const [isSignUp, setIsSignUp] = useState(false);
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
   const [authFullName, setAuthFullName] = useState('');
   const [authRole, setAuthRole] = useState('setting_manager_dsl');
   const [authLoading, setAuthLoading] = useState(false);
+
+  const effectiveRole = session
+    ? userProfile?.role || session?.user?.user_metadata?.role || 'guardian'
+    : demoRoleOverride;
+
+  const ROLE_LABELS = {
+    site_owner: 'Site Owner (Full Platform)',
+    setting_manager_dsl: 'Setting Manager & DSL',
+    floor_practitioner: 'Floor Practitioner',
+    guardian: 'Family / Guardian',
+    candidate: 'Job Candidate / Bank Staff',
+  };
+
+  const ALLOWED_PORTALS_BY_ROLE = {
+    site_owner: ['public', 'setting', 'family', 'candidate', 'admin', 'auth'],
+    setting_manager_dsl: ['public', 'setting', 'auth'],
+    floor_practitioner: ['public', 'setting', 'auth'],
+    guardian: ['public', 'family', 'auth'],
+    candidate: ['public', 'candidate', 'auth'],
+  };
+
+  const DEFAULT_PORTAL_BY_ROLE = {
+    site_owner: 'admin',
+    setting_manager_dsl: 'setting',
+    floor_practitioner: 'setting',
+    guardian: 'family',
+    candidate: 'candidate',
+  };
 
   const territory = TERRITORIES[territoryKey];
   const lang = LANGUAGES[langKey];
@@ -732,27 +762,55 @@ export default function App() {
     setTimeout(() => setToastMessage(''), 4400);
   };
 
+  // Sync Setting Workspace permissions & active portal whenever effectiveRole changes
+  useEffect(() => {
+    if (effectiveRole === 'floor_practitioner') {
+      setSettingRoleMode('practitioner');
+      if (['backoffice', 'inspection', 'safeguarding'].includes(settingTab)) {
+        setSettingTab('ai-engine');
+      }
+    } else if (effectiveRole === 'setting_manager_dsl' || effectiveRole === 'site_owner') {
+      setSettingRoleMode('manager');
+    }
+
+    const allowed = ALLOWED_PORTALS_BY_ROLE[effectiveRole] || ['public', 'auth'];
+    if (!allowed.includes(activePortal)) {
+      setActivePortal(DEFAULT_PORTAL_BY_ROLE[effectiveRole] || 'public');
+    }
+  }, [effectiveRole]);
+
   // Verify UK/EU Supabase Database Connection on Load
   useEffect(() => {
-    let mounted = true;
-    async function checkSupabase() {
+    async function checkConnection() {
       try {
         await supabaseApi.select('settings', 'select=id&limit=1');
-        if (mounted) setDbStatus('Live UK/EU PostgreSQL Connected ✓');
+        setDbStatus('Live UK/EU PostgreSQL Connected ✓');
       } catch (_err) {
-        if (mounted) setDbStatus('Connected to Supabase UK/EU');
+        setDbStatus('Connected to Supabase UK/EU');
       }
     }
-    checkSupabase();
-    return () => {
-      mounted = false;
-    };
+    checkConnection();
   }, []);
 
-  // Load persisted audit logs from Supabase when authenticated
+  // Load persisted profile & audit logs from Supabase when authenticated
   useEffect(() => {
-    if (!session?.access_token) return;
-    async function loadLiveAudits() {
+    if (!session?.access_token || !session?.user?.id) return;
+    async function loadUserProfileAndAudits() {
+      try {
+        const profiles = await supabaseApi.select(
+          'profiles',
+          `select=*&id=eq.${session.user.id}&limit=1`,
+          session.access_token
+        );
+        if (Array.isArray(profiles) && profiles.length > 0) {
+          setUserProfile(profiles[0]);
+          const role = profiles[0].role;
+          setActivePortal(DEFAULT_PORTAL_BY_ROLE[role] || 'public');
+        }
+      } catch (_err) {
+        // Fallback to user_metadata.role if profile row not yet created
+      }
+
       try {
         const rows = await supabaseApi.select(
           'audit_logs',
@@ -776,7 +834,7 @@ export default function App() {
         // Keep seeded audit logs if table is empty or awaiting first write
       }
     }
-    loadLiveAudits();
+    loadUserProfileAndAudits();
   }, [session]);
 
   const handleAuthSubmit = async (e) => {
@@ -794,19 +852,17 @@ export default function App() {
         });
         if (data?.access_token && data?.user) {
           setSession(data);
-          await supabaseApi.upsert(
-            'profiles',
-            {
-              id: data.user.id,
-              full_name: authFullName || authEmail.split('@')[0],
-              email: authEmail,
-              role: authRole,
-              preferred_language: langKey,
-            },
-            data.access_token
-          );
-          notify('Account created & signed in to AP Care Live ✓');
-          setActivePortal('setting');
+          const createdProfile = {
+            id: data.user.id,
+            full_name: authFullName || authEmail.split('@')[0],
+            email: authEmail,
+            role: authRole,
+            preferred_language: langKey,
+          };
+          setUserProfile(createdProfile);
+          await supabaseApi.upsert('profiles', createdProfile, data.access_token);
+          notify(`Account created as ${ROLE_LABELS[authRole]} ✓`);
+          setActivePortal(DEFAULT_PORTAL_BY_ROLE[authRole] || 'public');
         } else {
           notify('Account created! Check email or disable Confirm Email in Supabase, then sign in.');
           setIsSignUp(false);
@@ -817,8 +873,9 @@ export default function App() {
           password: authPassword,
         });
         setSession(data);
-        notify('Signed in to AP Care Live UK/EU Database ✓');
-        setActivePortal('setting');
+        const signedInRole = data?.user?.user_metadata?.role || 'guardian';
+        notify(`Signed in (${ROLE_LABELS[signedInRole]}) ✓`);
+        setActivePortal(DEFAULT_PORTAL_BY_ROLE[signedInRole] || 'public');
       }
     } catch (err) {
       notify(err.message || 'Authentication failed — check email & password.');
@@ -829,6 +886,8 @@ export default function App() {
 
   const handleSignOut = () => {
     setSession(null);
+    setUserProfile(null);
+    setActivePortal('public');
     notify('Signed out safely.');
   };
 
@@ -1444,11 +1503,8 @@ export default function App() {
               <div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="text-lg font-extrabold tracking-tight text-[#1F2933]">AP Care</span>
-                  <span className="rounded-full bg-[#EBF3F5] px-2 py-0.5 text-[10px] font-bold text-[#2C5E6A]">
-                    UK &amp; IE
-                  </span>
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
-                    <Database className="h-3 w-3" />
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 border border-emerald-200">
+                    <Database className="h-2.5 w-2.5" />
                     {dbStatus}
                   </span>
                 </div>
@@ -1456,8 +1512,29 @@ export default function App() {
               </div>
             </button>
 
-            {/* Territory, Language & Sign In Controls */}
+            {/* Territory, Language, Active User Role & Sign In Controls */}
             <div className="flex flex-wrap items-center gap-2">
+              {!session && (
+                <div
+                  className="flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-2.5 py-1.5"
+                  title="Preview how each user type sees AP Care before signing in"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5 text-amber-700" />
+                  <select
+                    aria-label="Preview User Type"
+                    value={demoRoleOverride}
+                    onChange={(e) => setDemoRoleOverride(e.target.value)}
+                    className="bg-transparent text-xs font-bold text-amber-950 focus:outline-none min-h-[28px]"
+                  >
+                    <option value="site_owner">Demo Role: Site Owner (All)</option>
+                    <option value="setting_manager_dsl">Demo Role: Manager &amp; DSL</option>
+                    <option value="floor_practitioner">Demo Role: Floor Practitioner</option>
+                    <option value="guardian">Demo Role: Parent / Guardian</option>
+                    <option value="candidate">Demo Role: Bank Candidate</option>
+                  </select>
+                </div>
+              )}
+
               <div className="flex items-center gap-1.5 rounded-xl border border-[#E5E2D9] bg-[#FAF9F5] px-2.5 py-1.5">
                 <Shield className="h-3.5 w-3.5 text-[#2C5E6A]" />
                 <select
@@ -1491,14 +1568,19 @@ export default function App() {
               </div>
 
               {session ? (
-                <button
-                  type="button"
-                  onClick={handleSignOut}
-                  className="inline-flex items-center gap-1 rounded-xl bg-gray-100 px-3 py-2 text-xs font-bold text-gray-800 hover:bg-gray-200 cursor-pointer"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">{session.user.email}</span>
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <span className="rounded-xl bg-[#EBF3F5] px-2.5 py-2 text-xs font-bold text-[#2C5E6A]">
+                    {ROLE_LABELS[effectiveRole]}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleSignOut}
+                    className="inline-flex items-center gap-1 rounded-xl bg-gray-100 px-3 py-2 text-xs font-bold text-gray-800 hover:bg-gray-200 cursor-pointer"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">{session.user.email}</span>
+                  </button>
+                </div>
               ) : (
                 <button
                   type="button"
@@ -1512,7 +1594,7 @@ export default function App() {
             </div>
           </div>
 
-          {/* Portal Switcher Strip */}
+          {/* Role-Filtered Portal Switcher Strip */}
           <nav className="mt-2.5 flex items-center gap-1.5 overflow-x-auto pb-1">
             {[
               { id: 'public', label: lang.portals.public, icon: Sparkles },
@@ -1521,7 +1603,9 @@ export default function App() {
               { id: 'candidate', label: lang.portals.candidate, icon: Briefcase },
               { id: 'admin', label: lang.portals.admin, icon: Lock },
               { id: 'auth', label: lang.portals.auth, icon: LogIn },
-            ].map((tab) => {
+            ]
+              .filter((tab) => (ALLOWED_PORTALS_BY_ROLE[effectiveRole] || ['public', 'auth']).includes(tab.id))
+              .map((tab) => {
               const Icon = tab.icon;
               const active = activePortal === tab.id;
               return (
@@ -1569,9 +1653,13 @@ export default function App() {
 
             {session ? (
               <div className="space-y-4 text-xs">
-                <div className="rounded-2xl bg-[#FAF9F5] p-4 border border-[#E5E2D9] space-y-1">
+                <div className="rounded-2xl bg-[#FAF9F5] p-4 border border-[#E5E2D9] space-y-1.5">
                   <p>
                     <strong>Email:</strong> {session.user.email}
+                  </p>
+                  <p>
+                    <strong>Assigned User Type:</strong>{' '}
+                    <span className="font-bold text-[#2C5E6A]">{ROLE_LABELS[effectiveRole]}</span>
                   </p>
                   <p>
                     <strong>Database Status:</strong> {dbStatus}
@@ -1611,6 +1699,7 @@ export default function App() {
                         <option value="floor_practitioner">Floor Practitioner</option>
                         <option value="guardian">Family / Guardian</option>
                         <option value="candidate">Job Candidate / Bank Staff</option>
+                        <option value="site_owner">Site Owner (Platform Admin)</option>
                       </select>
                     </div>
                   </>
@@ -1627,12 +1716,12 @@ export default function App() {
                   />
                 </div>
                 <div>
-                  <label className="block font-bold mb-1">Password (min 6 characters)</label>
+                  <label className="block font-bold mb-1">Password</label>
                   <input
                     type="password"
                     required
                     minLength={6}
-                    placeholder="••••••••"
+                    placeholder="Minimum 6 characters"
                     value={authPassword}
                     onChange={(e) => setAuthPassword(e.target.value)}
                     className="w-full rounded-xl border border-gray-300 px-3 py-2.5"
@@ -1643,12 +1732,16 @@ export default function App() {
                   disabled={authLoading}
                   className="w-full rounded-2xl bg-[#2C5E6A] py-3 font-bold text-white hover:bg-[#1E4650] cursor-pointer"
                 >
-                  {authLoading ? 'Connecting...' : isSignUp ? 'Create Account' : 'Sign In'}
+                  {authLoading
+                    ? 'Connecting...'
+                    : isSignUp
+                    ? 'Create Account & Sign In'
+                    : 'Sign In to Live Database'}
                 </button>
                 <button
                   type="button"
                   onClick={() => setIsSignUp(!isSignUp)}
-                  className="w-full text-center font-bold text-[#2C5E6A] hover:underline pt-1 cursor-pointer"
+                  className="w-full text-center font-semibold text-[#2C5E6A] underline pt-1 cursor-pointer"
                 >
                   {isSignUp ? 'Already have an account? Sign In' : 'Need an account? Register here'}
                 </button>
@@ -1701,17 +1794,23 @@ export default function App() {
               {/* Active Jurisdiction Overview Strip */}
               <div className="mt-8 grid gap-4 sm:grid-cols-3 rounded-2xl bg-[#FAF9F5] p-4 border border-[#E5E2D9]">
                 <div>
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#6B7280]">{lang.activeTerritoryLabel}</span>
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#6B7280]">
+                    {lang.activeTerritoryLabel}
+                  </span>
                   <p className="mt-0.5 text-sm font-bold text-[#1F2933]">
                     {territory.name} ({territory.regulator})
                   </p>
                 </div>
                 <div>
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#6B7280]">{lang.statutoryFrameworkLabel}</span>
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#6B7280]">
+                    {lang.statutoryFrameworkLabel}
+                  </span>
                   <p className="mt-0.5 text-sm font-bold text-[#2C5E6A]">{territory.curriculum}</p>
                 </div>
                 <div>
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#6B7280]">{lang.fundingVettingLabel}</span>
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#6B7280]">
+                    {lang.fundingVettingLabel}
+                  </span>
                   <p className="mt-0.5 text-xs font-semibold text-[#374151]">{territory.fundingLabel}</p>
                 </div>
               </div>
@@ -1787,40 +1886,46 @@ export default function App() {
                   <p className="text-xs text-[#6B7280] mt-0.5">{territory.curriculum}</p>
                 </div>
 
-                {/* Role Mode Toggle */}
-                <div className="flex items-center gap-1.5 rounded-2xl bg-[#FAF9F5] p-1.5 border border-[#E5E2D9]">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSettingRoleMode('manager');
-                      appendAudit('Staff & Governance', 'Switched Setting session to Manager & DSL View', 'Access Control');
-                    }}
-                    className={`rounded-xl px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
-                      settingRoleMode === 'manager'
-                        ? 'bg-[#2C5E6A] text-white'
-                        : 'text-[#4B5563] hover:bg-white'
-                    }`}
-                  >
-                    {lang.roleManager}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSettingRoleMode('practitioner');
-                      if (['backoffice', 'inspection', 'safeguarding'].includes(settingTab)) {
-                        setSettingTab('ai-engine');
-                      }
-                      appendAudit('Staff & Governance', 'Switched Setting session to Floor Practitioner View', 'Least-Privilege Access');
-                    }}
-                    className={`rounded-xl px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
-                      settingRoleMode === 'practitioner'
-                        ? 'bg-[#C86D51] text-white'
-                        : 'text-[#4B5563] hover:bg-white'
-                    }`}
-                  >
-                    {lang.rolePractitioner}
-                  </button>
-                </div>
+                {/* Role Mode Toggle (Only Site Owner & Manager can toggle; Floor Practitioners are locked to Floor View) */}
+                {effectiveRole !== 'floor_practitioner' ? (
+                  <div className="flex items-center gap-1.5 rounded-2xl bg-[#FAF9F5] p-1.5 border border-[#E5E2D9]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSettingRoleMode('manager');
+                        appendAudit('Staff & Governance', 'Switched Setting session to Manager & DSL View', 'Access Control');
+                      }}
+                      className={`rounded-xl px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+                        settingRoleMode === 'manager'
+                          ? 'bg-[#2C5E6A] text-white'
+                          : 'text-[#4B5563] hover:bg-white'
+                      }`}
+                    >
+                      {lang.roleManager}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSettingRoleMode('practitioner');
+                        if (['backoffice', 'inspection', 'safeguarding'].includes(settingTab)) {
+                          setSettingTab('ai-engine');
+                        }
+                        appendAudit('Staff & Governance', 'Switched Setting session to Floor Practitioner View', 'Least-Privilege Access');
+                      }}
+                      className={`rounded-xl px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+                        settingRoleMode === 'practitioner'
+                          ? 'bg-[#C86D51] text-white'
+                          : 'text-[#4B5563] hover:bg-white'
+                      }`}
+                    >
+                      {lang.rolePractitioner}
+                    </button>
+                  </div>
+                ) : (
+                  <span className="rounded-xl bg-[#FDF1ED] px-3 py-2 text-xs font-bold text-[#C86D51]">
+                    Locked to {lang.rolePractitioner}
+                  </span>
+                )}
               </div>
 
               {/* 15-Second Floor Quick-Log Action Bar */}
