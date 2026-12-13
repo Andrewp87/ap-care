@@ -92,10 +92,48 @@ const DEVELOPMENTAL_AREAS = [
 ];
 
 const STORAGE_KEYS = {
-  USER: "apcare_live_user_v1",
-  OUTBOX: "apcare_live_outbox_v1",
-  FRAMEWORK: "apcare_live_framework_v1",
+  USER: "apcare_live_user_v2",
+  OUTBOX: "apcare_live_outbox_v2",
+  FRAMEWORK: "apcare_live_framework_v2",
 };
+
+const SITE_OWNER_EMAILS = ["elee21@outlook.com"];
+
+const DEFAULT_ROOMS_TEMPLATE = [
+  {
+    id: "r-baby",
+    name: "Little Acorns (0–2 yrs)",
+    ageBand: "under2",
+    ratioLabel: "1:3",
+    targetRatio: 3,
+    childrenCount: 0,
+    staffCount: 1,
+    roomTone: "amber",
+    roomSummary: "Cosy sleep corner, bottle station & soft sensory play",
+  },
+  {
+    id: "r-toddler",
+    name: "Busy Bees (2–3 yrs)",
+    ageBand: "age2",
+    ratioLabel: "1:5",
+    targetRatio: 5,
+    childrenCount: 0,
+    staffCount: 1,
+    roomTone: "emerald",
+    roomSummary: "Language baskets, messy play & outdoor mud kitchen",
+  },
+  {
+    id: "r-preschool",
+    name: "Mighty Oaks (3–5 yrs)",
+    ageBand: "age3plus",
+    ratioLabel: "1:8",
+    targetRatio: 8,
+    childrenCount: 0,
+    staffCount: 1,
+    roomTone: "sky",
+    roomSummary: "Phonics table, construction studio & school readiness",
+  },
+];
 
 // Lightweight REST helper for Supabase using environment variables if present
 function getSupabaseConfig() {
@@ -123,18 +161,19 @@ export default function App() {
     }
   });
   const [authMode, setAuthMode] = useState("signin");
-  const [authEmail, setAuthEmail] = useState("elee21@outlook.com");
+  const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
-  const [authFullName, setAuthFullName] = useState("E. Lee (Site Owner)");
-  const [authRole, setAuthRole] = useState("site_owner");
+  const [authFullName, setAuthFullName] = useState("");
+  const [authRole, setAuthRole] = useState("setting_manager_dsl");
   const [authLoading, setAuthLoading] = useState(false);
 
-  // Active Setting & Territory
+  // Active Setting & Territory (Scoped per authenticated user)
   const [activeSetting, setActiveSetting] = useState({
-    id: "setting-oakwood-01",
-    name: "Oakwood House Early Years & Family Hub",
+    id: "setting-default-01",
+    name: "My Early Years Setting",
+    ownerEmail: "",
     territory: "england",
-    regulatorUrn: "EY559281",
+    regulatorUrn: "PENDING-URN",
     currencySymbol: "£",
     isApproved: true,
   });
@@ -158,198 +197,37 @@ export default function App() {
   const [isSyncingOutbox, setIsSyncingOutbox] = useState(false);
 
   // Rooms & Ratios
-  const [rooms, setRooms] = useState([
-    {
-      id: "r-baby",
-      name: "Little Acorns (0–2 yrs)",
-      ageBand: "under2",
-      ratioLabel: "1:3",
-      targetRatio: 3,
-      childrenCount: 2,
-      staffCount: 1,
-      roomTone: "amber",
-      roomSummary: "Cosy sleep corner, bottle station & soft sensory play",
-    },
-    {
-      id: "r-toddler",
-      name: "Busy Bees (2–3 yrs)",
-      ageBand: "age2",
-      ratioLabel: "1:5",
-      targetRatio: 5,
-      childrenCount: 2,
-      staffCount: 1,
-      roomTone: "emerald",
-      roomSummary: "Language baskets, messy play & outdoor mud kitchen",
-    },
-    {
-      id: "r-preschool",
-      name: "Mighty Oaks (3–5 yrs)",
-      ageBand: "age3plus",
-      ratioLabel: "1:8",
-      targetRatio: 8,
-      childrenCount: 2,
-      staffCount: 1,
-      roomTone: "sky",
-      roomSummary: "Phonics table, construction studio & school readiness",
-    },
-  ]);
+  const [rooms, setRooms] = useState(DEFAULT_ROOMS_TEMPLATE);
 
-  // Children Roster
-  const [childrenRoster, setChildrenRoster] = useState([
-    {
-      id: "c-01",
-      firstName: "Arthur",
-      lastName: "Pendleton",
-      dob: "2024-06-14",
-      roomId: "r-baby",
-      allergies: "Dairy (Anaphylaxis - EpiPen in Red Box)",
-      fundingCode: "HMRC-50091827364",
-      pickupPin: "4829",
-      keyPerson: "Hannah Miller",
-    },
-    {
-      id: "c-02",
-      firstName: "Maya",
-      lastName: "Patel",
-      dob: "2024-09-02",
-      roomId: "r-baby",
-      allergies: "None",
-      fundingCode: "HMRC-50044192837",
-      pickupPin: "7310",
-      keyPerson: "Hannah Miller",
-    },
-    {
-      id: "c-03",
-      firstName: "Leo",
-      lastName: "O'Connor",
-      dob: "2023-05-19",
-      roomId: "r-toddler",
-      allergies: "Egg (Mild - Avoid raw/baked egg)",
-      fundingCode: "2YO-88371625341",
-      pickupPin: "9042",
-      keyPerson: "Chloe Davies",
-    },
-    {
-      id: "c-04",
-      firstName: "Sienna",
-      lastName: "Kowalski",
-      dob: "2023-08-11",
-      roomId: "r-toddler",
-      allergies: "None",
-      fundingCode: "HMRC-50077261524",
-      pickupPin: "1583",
-      keyPerson: "Chloe Davies",
-    },
-    {
-      id: "c-05",
-      firstName: "Noah",
-      lastName: "Al-Mansoor",
-      dob: "2022-02-27",
-      roomId: "r-preschool",
-      allergies: "Sesame",
-      fundingCode: "30H-99182736450",
-      pickupPin: "6294",
-      keyPerson: "Liam Thorne",
-    },
-    {
-      id: "c-06",
-      firstName: "Isla",
-      lastName: "MacLeod",
-      dob: "2022-04-08",
-      roomId: "r-preschool",
-      allergies: "None",
-      fundingCode: "15H-44332211009",
-      pickupPin: "3371",
-      keyPerson: "Liam Thorne",
-    },
-  ]);
+  // Children Roster (Strictly scoped to the signed-in user's setting)
+  const [childrenRoster, setChildrenRoster] = useState([]);
 
-  const [checkedInChildIds, setCheckedInChildIds] = useState([
-    "c-01",
-    "c-02",
-    "c-03",
-    "c-04",
-    "c-05",
-    "c-06",
-  ]);
-  const [selectedChildId, setSelectedChildId] = useState("c-03");
+  const [checkedInChildIds, setCheckedInChildIds] = useState([]);
+  const [selectedChildId, setSelectedChildId] = useState("");
   const [rosterSearch, setRosterSearch] = useState("");
 
   // Daily Floor Logs
-  const [dailyLogs, setDailyLogs] = useState([
-    {
-      id: "dl-1",
-      childId: "c-01",
-      childName: "Arthur Pendleton",
-      type: "Nutrition & Hydration",
-      note: "Finished 180ml oat milk bottle and mashed sweet potato lunch. Dairy-free protocol verified.",
-      statutory: "EYFS 2026 Safeguarding & Welfare · Allergen Control",
-      time: "12:15",
-      by: "Hannah Miller",
-    },
-    {
-      id: "dl-2",
-      childId: "c-03",
-      childName: "Leo O'Connor",
-      type: "EYFS Observation",
-      note: "Used two-word combinations ('more water', 'big tractor') during small-world play with visual prompt cards.",
-      statutory: "EYFS Prime Area: Communication & Language",
-      time: "10:40",
-      by: "Chloe Davies",
-    },
-  ]);
+  const [dailyLogs, setDailyLogs] = useState([]);
 
-  const [newLogChildId, setNewLogChildId] = useState("c-01");
+  const [newLogChildId, setNewLogChildId] = useState("");
   const [newLogType, setNewLogType] = useState("Nutrition & Hydration");
   const [newLogNote, setNewLogNote] = useState("");
 
   // Safer Sleep, Accidents & Two-Witness Medication
-  const [sleepLogs, setSleepLogs] = useState([
-    {
-      id: "sl-1",
-      childLabel: "Arthur Pendleton (Cot 1)",
-      cotIdentifier: "Cot 1",
-      sleepPosition: "Supine (On Back) ✓",
-      lastCheckSummary: "Breathing steady, chest rising, room temp 18.5°C",
-      isActive: true,
-      checkedAt: "12:30",
-    },
-  ]);
-  const [newSleepChild, setNewSleepChild] = useState("Maya Patel");
-  const [newSleepCot, setNewSleepCot] = useState("Cot 2");
+  const [sleepLogs, setSleepLogs] = useState([]);
+  const [newSleepChild, setNewSleepChild] = useState("");
+  const [newSleepCot, setNewSleepCot] = useState("Cot 1");
 
-  const [accidentReports, setAccidentReports] = useState([
-    {
-      id: "ac-1",
-      childId: "c-04",
-      childLabel: "Sienna Kowalski",
-      injurySummary: "Small graze on left knee after tripping on outdoor turf.",
-      firstAidGiven: "Cleaned with sterile saline wipe, cold compress applied for 5 mins.",
-      guardianSigned: false,
-      signedByName: "",
-      time: "11:05",
-    },
-  ]);
-  const [newAccidentChildId, setNewAccidentChildId] = useState("c-03");
+  const [accidentReports, setAccidentReports] = useState([]);
+  const [newAccidentChildId, setNewAccidentChildId] = useState("");
   const [newAccidentInjury, setNewAccidentInjury] = useState("");
   const [newAccidentFirstAid, setNewAccidentFirstAid] = useState("");
 
-  const [medicationLogs, setMedicationLogs] = useState([
-    {
-      id: "mar-1",
-      childId: "c-01",
-      childLabel: "Arthur Pendleton",
-      medicationName: "Cetirizine Oral Solution",
-      dosage: "2.5ml oral syringe",
-      administeredBy: "Hannah Miller",
-      witnessedBy: "Chloe Davies",
-      time: "09:30",
-    },
-  ]);
-  const [newMedChildId, setNewMedChildId] = useState("c-01");
+  const [medicationLogs, setMedicationLogs] = useState([]);
+  const [newMedChildId, setNewMedChildId] = useState("");
   const [newMedName, setNewMedName] = useState("");
   const [newMedDosage, setNewMedDosage] = useState("");
-  const [newMedWitness, setNewMedWitness] = useState("Liam Thorne");
+  const [newMedWitness, setNewMedWitness] = useState("");
 
   // Framework, Observations, ILPs (APDR) & Provision Mapping
   const [frameworkMode, setFrameworkMode] = useState(() => {
@@ -360,82 +238,29 @@ export default function App() {
     }
   });
   const [customFrameworkTitle, setCustomFrameworkTitle] = useState(
-    "Oakwood Setting Curriculum & Progression Model"
+    "Setting Curriculum & Progression Model"
   );
 
-  const [ilpPlans, setIlpPlans] = useState([
-    {
-      id: "ilp-01",
-      childId: "c-03",
-      templateSource: "Built-In SEND Code of Practice Template",
-      areaOfNeed: "Communication and Interaction",
-      strengths: "Enjoys vehicles, music, and turn-taking games with trusted adults.",
-      targets: "Use 20 functional Makaton signs and 2-word phrases during snack & play.",
-      desiredOutcomes: "Leo initiates requests independently with peers and key person.",
-      strategies: "Now & Next visual board, Makaton modelling, reduced background noise.",
-      provisionSummary: "Daily 15-min Bucket Time (Attention Autism Stage 1 & 2).",
-      responsibleLead: "Chloe Davies (Setting SENCO)",
-      reviewDate: "2027-02-15",
-      apdrStage: "Do",
-      isArchived: false,
-    },
-  ]);
+  const [ilpPlans, setIlpPlans] = useState([]);
 
-  const [childObservations, setChildObservations] = useState([
-    {
-      id: "obs-01",
-      childId: "c-03",
-      ilpPlanId: "ilp-01",
-      frameworkUsed: "Birth to 5 Matters (Range 4)",
-      developmentalArea: "Communication and Language",
-      sendArea: "Communication and Interaction",
-      whatChildCanDo: "Joined in 'Wheels on the Bus' actions and signed 'more' clearly.",
-      findingDifficult: "Transitions away from water tray without visual countdown.",
-      nextSteps: "Introduce 2-minute sand timer alongside Now & Next card before tidy-up.",
-      parentCarerContribution: "Mum shared Leo used 'more banana' at breakfast this morning.",
-      createdAt: "Today · 10:42",
-    },
-  ]);
+  const [childObservations, setChildObservations] = useState([]);
 
-  const [provisionRecords, setProvisionRecords] = useState([
-    {
-      id: "prov-01",
-      childId: "c-03",
-      provisionTier: "Targeted",
-      supportDescription: "Attention Autism (Bucket Time) & Visual Timetable",
-      rationale: "Supports joint attention and expressive language",
-      providerName: "Chloe Davies (SENCO)",
-      frequency: "Daily",
-      duration: "15 mins",
-      impactStatus: "Making a Difference ✓",
-    },
-  ]);
+  const [provisionRecords, setProvisionRecords] = useState([]);
 
-  const [ilpReviews, setIlpReviews] = useState([
-    {
-      id: "rev-01",
-      childId: "c-03",
-      ilpPlanId: "ilp-01",
-      stageCompleted: "Plan",
-      outcomeSummary: "Agreed 3 communication targets with parent and SaLT advice.",
-      nextSteps: "Move to Do phase for 6 weeks with daily observation tracking.",
-      reviewedBy: "Chloe Davies (SENCO)",
-      createdAt: "2026-11-28",
-    },
-  ]);
+  const [ilpReviews, setIlpReviews] = useState([]);
 
   // New Observation Form State
-  const [obsChildId, setObsChildId] = useState("c-03");
+  const [obsChildId, setObsChildId] = useState("");
   const [obsDevArea, setObsDevArea] = useState("Communication and Language");
   const [obsSendArea, setObsSendArea] = useState("Communication and Interaction");
-  const [obsIlpId, setObsIlpId] = useState("ilp-01");
+  const [obsIlpId, setObsIlpId] = useState("");
   const [obsCanDo, setObsCanDo] = useState("");
   const [obsDifficult, setObsDifficult] = useState("");
   const [obsNextSteps, setObsNextSteps] = useState("");
   const [obsParentVoice, setObsParentVoice] = useState("");
 
   // New ILP Form State
-  const [ilpChildId, setIlpChildId] = useState("c-03");
+  const [ilpChildId, setIlpChildId] = useState("");
   const [ilpAreaOfNeed, setIlpAreaOfNeed] = useState("Communication and Interaction");
   const [ilpStrengths, setIlpStrengths] = useState("");
   const [ilpTargets, setIlpTargets] = useState("");
@@ -444,7 +269,7 @@ export default function App() {
   const [ilpReviewDate, setIlpReviewDate] = useState("2027-03-01");
 
   // New Provision Record Form State
-  const [provChildId, setProvChildId] = useState("c-03");
+  const [provChildId, setProvChildId] = useState("");
   const [provTier, setProvTier] = useState("Targeted");
   const [provDesc, setProvDesc] = useState("");
   const [provRationale, setProvRationale] = useState("");
@@ -452,96 +277,209 @@ export default function App() {
   const [provDuration, setProvDuration] = useState("15 mins");
 
   // Safeguarding Vault (Restricted to DSL & Site Owner)
-  const [safeguardingRecords, setSafeguardingRecords] = useState([
-    {
-      id: "sg-01",
-      childInitials: "L.O.",
-      anatomicalZone: "Left Shin (Existing bruise noted at drop-off)",
-      chronologyNote: "Parent reported fall on garden steps Sunday evening; consistent with explanation. Logged for DSL chronology.",
-      recordedBy: "Setting Manager / DSL",
-      createdAt: "Yesterday · 08:45",
-    },
-  ]);
+  const [safeguardingRecords, setSafeguardingRecords] = useState([]);
   const [sgInitials, setSgInitials] = useState("");
   const [sgZone, setSgZone] = useState("");
   const [sgNote, setSgNote] = useState("");
 
   // Invoices & Parent Messaging
-  const [invoices, setInvoices] = useState([
-    {
-      id: "inv-01",
-      invoiceNumber: "INV-2026-104",
-      familyLabel: "Pendleton Family (Arthur)",
-      grossFee: 920.0,
-      fundedDeduction: 410.0,
-      tfcCredit: 102.0,
-      netDue: 408.0,
-      status: "Issued",
-    },
-    {
-      id: "inv-02",
-      invoiceNumber: "INV-2026-105",
-      familyLabel: "O'Connor Family (Leo)",
-      grossFee: 860.0,
-      fundedDeduction: 520.0,
-      tfcCredit: 68.0,
-      netDue: 272.0,
-      status: "Paid",
-    },
-  ]);
+  const [invoices, setInvoices] = useState([]);
 
-  const [messages, setMessages] = useState([
-    {
-      id: "msg-1",
-      childId: "c-03",
-      senderName: "Sarah O'Connor (Guardian)",
-      senderRole: "guardian",
-      messageText: "Hi team, Leo slept well last night and is excited for mud kitchen day!",
-      time: "08:20",
-    },
-    {
-      id: "msg-2",
-      childId: "c-03",
-      senderName: "Chloe Davies (Key Person)",
-      senderRole: "floor_practitioner",
-      messageText: "Thanks Sarah! He went straight to the water tray and has had a lovely morning.",
-      time: "09:10",
-    },
-  ]);
+  const [messages, setMessages] = useState([]);
   const [newMessageText, setNewMessageText] = useState("");
 
   // Single Central Record (SCR) & Immutable Audit Trail
-  const [scrEntries, setScrEntries] = useState([
-    {
-      id: "scr-1",
-      staffName: "Hannah Miller",
-      staffRole: "Room Leader (Level 3 Early Years)",
-      vettingRef: "DBS-00182736451 (Update Service Checked)",
-      pfaExpiry: "Valid until Nov 2028",
-      sgExpiry: "Valid until Sep 2027",
-      verifiedBy: "E. Lee (Site Owner)",
-    },
-    {
-      id: "scr-2",
-      staffName: "Chloe Davies",
-      staffRole: "Setting SENCO & Deputy DSL",
-      vettingRef: "DBS-00199283746 (Update Service Checked)",
-      pfaExpiry: "Valid until Jan 2029",
-      sgExpiry: "Valid until Oct 2027",
-      verifiedBy: "E. Lee (Site Owner)",
-    },
-  ]);
+  const [scrEntries, setScrEntries] = useState([]);
 
-  const [auditLogs, setAuditLogs] = useState([
-    {
-      id: "aud-1",
-      actorName: "System Bootstrap",
-      category: "Governance & RLS",
-      actionDescription: "Multi-tenant setting isolation & immutable audit triggers verified.",
-      legalBasis: "UK GDPR Art. 32 / EYFS 2026 Safeguarding",
-      integrityHash: "SHA256-9F82C1E4",
-      createdAt: "Today · 08:00",
-    },
+  const [auditLogs, setAuditLogs] = useState([]);
+
+  // Load isolated tenant workspace whenever currentUser changes
+  useEffect(() => {
+    if (!currentUser?.email) return;
+    const emailKey = currentUser.email.toLowerCase();
+    const isPrimarySiteOwner = SITE_OWNER_EMAILS.includes(emailKey);
+    const tenantStorageKey = `apcare_tenant_data_v2_${emailKey}`;
+
+    try {
+      const savedTenant = localStorage.getItem(tenantStorageKey);
+      if (savedTenant) {
+        const parsed = JSON.parse(savedTenant);
+        setActiveSetting(parsed.activeSetting);
+        setRooms(parsed.rooms || DEFAULT_ROOMS_TEMPLATE);
+        setChildrenRoster(parsed.childrenRoster || []);
+        setCheckedInChildIds(parsed.checkedInChildIds || []);
+        setDailyLogs(parsed.dailyLogs || []);
+        setSleepLogs(parsed.sleepLogs || []);
+        setAccidentReports(parsed.accidentReports || []);
+        setMedicationLogs(parsed.medicationLogs || []);
+        setIlpPlans(parsed.ilpPlans || []);
+        setChildObservations(parsed.childObservations || []);
+        setProvisionRecords(parsed.provisionRecords || []);
+        setIlpReviews(parsed.ilpReviews || []);
+        setSafeguardingRecords(parsed.safeguardingRecords || []);
+        setInvoices(parsed.invoices || []);
+        setMessages(parsed.messages || []);
+        setScrEntries(parsed.scrEntries || []);
+        setAuditLogs(parsed.auditLogs || []);
+        const firstChild = (parsed.childrenRoster || [])[0]?.id || "";
+        setSelectedChildId(firstChild);
+        setNewLogChildId(firstChild);
+        setNewAccidentChildId(firstChild);
+        setNewMedChildId(firstChild);
+        setObsChildId(firstChild);
+        setIlpChildId(firstChild);
+        setProvChildId(firstChild);
+        return;
+      }
+    } catch {
+      // Fall through to clean tenant initialization
+    }
+
+    if (isPrimarySiteOwner) {
+      // Seed E. Lee's Site Owner workspace only for elee21@outlook.com
+      const ownerChildren = [
+        {
+          id: "c-01",
+          firstName: "Arthur",
+          lastName: "Pendleton",
+          dob: "2024-06-14",
+          roomId: "r-baby",
+          allergies: "Dairy (Anaphylaxis - EpiPen in Red Box)",
+          fundingCode: "HMRC-50091827364",
+          pickupPin: "4829",
+          keyPerson: "Hannah Miller",
+        },
+        {
+          id: "c-03",
+          firstName: "Leo",
+          lastName: "O'Connor",
+          dob: "2023-05-19",
+          roomId: "r-toddler",
+          allergies: "Egg (Mild - Avoid raw/baked egg)",
+          fundingCode: "2YO-88371625341",
+          pickupPin: "9042",
+          keyPerson: "Chloe Davies",
+        },
+      ];
+      setActiveSetting({
+        id: "setting-oakwood-01",
+        name: "Oakwood House Early Years & Family Hub",
+        ownerEmail: emailKey,
+        territory: "england",
+        regulatorUrn: "EY559281",
+        currencySymbol: "£",
+        isApproved: true,
+      });
+      setChildrenRoster(ownerChildren);
+      setCheckedInChildIds(["c-01", "c-03"]);
+      setRooms(
+        recomputeRoomHeadcounts(ownerChildren, ["c-01", "c-03"], DEFAULT_ROOMS_TEMPLATE)
+      );
+      setSelectedChildId("c-03");
+      setNewLogChildId("c-01");
+      setNewAccidentChildId("c-03");
+      setNewMedChildId("c-01");
+      setObsChildId("c-03");
+      setIlpChildId("c-03");
+      setProvChildId("c-03");
+    } else {
+      // Strictly isolated clean workspace for any other user (e.g., andrewpiper87@gmail.com)
+      const personalLabel = currentUser.name || emailKey.split("@")[0];
+      setActiveSetting({
+        id: `setting-${emailKey.replace(/[^a-z0-9]/g, "-")}`,
+        name: `${personalLabel}'s Childcare Setting`,
+        ownerEmail: emailKey,
+        territory: "england",
+        regulatorUrn: "NEW-SETTING",
+        currencySymbol: "£",
+        isApproved: true,
+      });
+      setRooms(DEFAULT_ROOMS_TEMPLATE);
+      setChildrenRoster([]);
+      setCheckedInChildIds([]);
+      setDailyLogs([]);
+      setSleepLogs([]);
+      setAccidentReports([]);
+      setMedicationLogs([]);
+      setIlpPlans([]);
+      setChildObservations([]);
+      setProvisionRecords([]);
+      setIlpReviews([]);
+      setSafeguardingRecords([]);
+      setInvoices([]);
+      setMessages([]);
+      setScrEntries([]);
+      setAuditLogs([
+        {
+          id: `aud-${Date.now()}`,
+          actorName: personalLabel,
+          category: "Tenant Isolation",
+          actionDescription: `Initialized isolated workspace for ${emailKey}. Zero cross-tenant records loaded.`,
+          legalBasis: "UK GDPR Art. 32 / Multi-Tenant RLS",
+          integrityHash: "SHA256-ISOLATED01",
+          createdAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        },
+      ]);
+      setSelectedChildId("");
+      setNewLogChildId("");
+      setNewAccidentChildId("");
+      setNewMedChildId("");
+      setObsChildId("");
+      setIlpChildId("");
+      setProvChildId("");
+    }
+  }, [currentUser]);
+
+  // Persist current user's isolated tenant state
+  useEffect(() => {
+    if (!currentUser?.email) return;
+    const emailKey = currentUser.email.toLowerCase();
+    const tenantStorageKey = `apcare_tenant_data_v2_${emailKey}`;
+    try {
+      localStorage.setItem(
+        tenantStorageKey,
+        JSON.stringify({
+          activeSetting,
+          rooms,
+          childrenRoster,
+          checkedInChildIds,
+          dailyLogs,
+          sleepLogs,
+          accidentReports,
+          medicationLogs,
+          ilpPlans,
+          childObservations,
+          provisionRecords,
+          ilpReviews,
+          safeguardingRecords,
+          invoices,
+          messages,
+          scrEntries,
+          auditLogs,
+        })
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [
+    currentUser,
+    activeSetting,
+    rooms,
+    childrenRoster,
+    checkedInChildIds,
+    dailyLogs,
+    sleepLogs,
+    accidentReports,
+    medicationLogs,
+    ilpPlans,
+    childObservations,
+    provisionRecords,
+    ilpReviews,
+    safeguardingRecords,
+    invoices,
+    messages,
+    scrEntries,
+    auditLogs,
   ]);
 
   // Network listeners & local storage sync
@@ -697,7 +635,48 @@ export default function App() {
     );
   };
 
-  // Auth Handler (Supports Live Supabase Auth + Instant UAT Fallback)
+  // Add New Child to Setting Roster & Auto-Sign In
+  const handleAddChild = async (e) => {
+    e.preventDefault();
+    if (!newChildFirstName.trim() || !newChildLastName.trim()) return;
+
+    const generatedPin = String(Math.floor(1000 + Math.random() * 9000));
+    const createdChild = {
+      id: `c-${Date.now()}`,
+      firstName: newChildFirstName.trim(),
+      lastName: newChildLastName.trim(),
+      dob: newChildDob || "2024-01-15",
+      roomId: newChildRoomId || rooms[0]?.id || "r-baby",
+      allergies: newChildAllergies.trim() || "None",
+      fundingCode: newChildFundingCode.trim() || "Pending",
+      pickupPin: generatedPin,
+      keyPerson: newChildKeyPerson.trim() || "Key Person",
+    };
+
+    const nextRoster = [...childrenRoster, createdChild];
+    const nextCheckedIds = [...checkedInChildIds, createdChild.id];
+
+    setChildrenRoster(nextRoster);
+    setCheckedInChildIds(nextCheckedIds);
+    setRooms((prev) => recomputeRoomHeadcounts(nextRoster, nextCheckedIds, prev));
+    setSelectedChildId(createdChild.id);
+    setNewLogChildId(createdChild.id);
+    setObsChildId(createdChild.id);
+    setIlpChildId(createdChild.id);
+    setProvChildId(createdChild.id);
+
+    setNewChildFirstName("");
+    setNewChildLastName("");
+    setNewChildAllergies("None");
+    setShowAddChildForm(false);
+
+    setStatusBanner(
+      `Enrolled ${createdChild.firstName} ${createdChild.lastName} (PIN: ${generatedPin}) & signed into room.`
+    );
+    await appendAudit(
+      "Child Enrolment",
+      `Added ${createdChild.firstName} ${createdChild.lastName} to room ${createdChild.roomId}`,
+  // Auth Handler (Supports Live Supabase Auth + Strict Multi-Tenant Role Isolation)
   const handleAuthSubmit = async (e) => {
     e.preventDefault();
     const cleanEmail = authEmail.trim().toLowerCase();
@@ -707,8 +686,12 @@ export default function App() {
     }
 
     setAuthLoading(true);
-    const resolvedRole =
-      cleanEmail === "elee21@outlook.com" ? "site_owner" : authRole;
+    // Only designated platform owner emails can assume site_owner; all others are scoped to their own setting role
+    const requestedSafeRole =
+      authRole === "site_owner" ? "setting_manager_dsl" : authRole;
+    const resolvedRole = SITE_OWNER_EMAILS.includes(cleanEmail)
+      ? "site_owner"
+      : requestedSafeRole;
 
     try {
       if (supabaseUrl && supabaseAnonKey && authPassword.trim().length >= 6) {
@@ -733,18 +716,17 @@ export default function App() {
         const data = await res.json();
         if (res.ok && (data.access_token || data.user)) {
           const userObj = {
-            id: data.user?.id || "live-user",
+            id: data.user?.id || `user-${cleanEmail}`,
             email: cleanEmail,
-            name:
-              cleanEmail === "elee21@outlook.com"
-                ? "E. Lee (Site Owner)"
-                : authFullName || cleanEmail.split("@")[0],
+            name: SITE_OWNER_EMAILS.includes(cleanEmail)
+              ? "E. Lee (Site Owner)"
+              : authFullName.trim() || cleanEmail.split("@")[0],
             role: resolvedRole,
             accessToken: data.access_token || null,
           };
           setCurrentUser(userObj);
           setStatusBanner(
-            `Signed in live as ${userObj.name} (${userObj.role.replace("_", " ").toUpperCase()}).`
+            `Signed in as ${userObj.name} (${userObj.role.replace("_", " ").toUpperCase()}) · Isolated Tenant Active.`
           );
           setAuthLoading(false);
           return;
@@ -754,20 +736,19 @@ export default function App() {
       // Fallback to UAT session below if network/password test mode is used
     }
 
-    // UAT Direct Session Sign-In (for instant live UAT walkthroughs)
+    // UAT Direct Session Sign-In (Scoped strictly to cleanEmail)
     const fallbackUser = {
-      id: "uat-user-01",
+      id: `uat-${cleanEmail}`,
       email: cleanEmail,
-      name:
-        cleanEmail === "elee21@outlook.com"
-          ? "E. Lee (Site Owner)"
-          : authFullName || cleanEmail.split("@")[0],
+      name: SITE_OWNER_EMAILS.includes(cleanEmail)
+        ? "E. Lee (Site Owner)"
+        : authFullName.trim() || cleanEmail.split("@")[0],
       role: resolvedRole,
       accessToken: null,
     };
     setCurrentUser(fallbackUser);
     setStatusBanner(
-      `Active UAT Session: ${fallbackUser.name} · Role: ${fallbackUser.role.toUpperCase()}`
+      `Active Isolated Session: ${fallbackUser.name} (${cleanEmail}) · Role: ${fallbackUser.role.toUpperCase()}`
     );
     setAuthLoading(false);
   };
@@ -1201,7 +1182,7 @@ export default function App() {
                   value={authEmail}
                   onChange={(e) => setAuthEmail(e.target.value)}
                   className="w-full rounded-xl border border-stone-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-amber-600"
-                  placeholder="elee21@outlook.com"
+                  placeholder="name@example.com"
                 />
               </div>
 
@@ -1227,7 +1208,6 @@ export default function App() {
                   onChange={(e) => setAuthRole(e.target.value)}
                   className="w-full rounded-xl border border-stone-300 px-3.5 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-amber-600"
                 >
-                  <option value="site_owner">Site Owner (Full Platform & DSL Access)</option>
                   <option value="setting_manager_dsl">Setting Manager / DSL / SENCO</option>
                   <option value="floor_practitioner">Floor Practitioner / Key Person</option>
                   <option value="guardian">Parent / Guardian Portal</option>
@@ -1516,17 +1496,104 @@ export default function App() {
                       Tap sign-in/out to recalculate statutory room ratios in real time.
                     </p>
                   </div>
-                  <div className="relative">
-                    <Search className="h-3.5 w-3.5 text-stone-400 absolute left-3 top-2.5" />
-                    <input
-                      type="text"
-                      value={rosterSearch}
-                      onChange={(e) => setRosterSearch(e.target.value)}
-                      placeholder="Filter child or allergy..."
-                      className="rounded-xl border border-stone-300 pl-8 pr-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-amber-600"
-                    />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative">
+                      <Search className="h-3.5 w-3.5 text-stone-400 absolute left-3 top-2.5" />
+                      <input
+                        type="text"
+                        value={rosterSearch}
+                        onChange={(e) => setRosterSearch(e.target.value)}
+                        placeholder="Filter child or allergy..."
+                        className="rounded-xl border border-stone-300 pl-8 pr-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-amber-600"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowAddChildForm((prev) => !prev)}
+                      className="inline-flex items-center gap-1 rounded-xl bg-amber-700 hover:bg-amber-800 text-white font-semibold px-3 py-1.5 text-xs"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      {showAddChildForm ? "Close" : "Add Child"}
+                    </button>
                   </div>
                 </div>
+
+                {showAddChildForm && (
+                  <form
+                    onSubmit={handleAddChild}
+                    className="mb-4 rounded-2xl border border-amber-200 bg-amber-50/70 p-4 space-y-3"
+                  >
+                    <p className="text-xs font-bold text-amber-950">
+                      Enrol New Child into Setting
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <input
+                        type="text"
+                        required
+                        value={newChildFirstName}
+                        onChange={(e) => setNewChildFirstName(e.target.value)}
+                        placeholder="First Name"
+                        className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                      />
+                      <input
+                        type="text"
+                        required
+                        value={newChildLastName}
+                        onChange={(e) => setNewChildLastName(e.target.value)}
+                        placeholder="Last Name"
+                        className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                      />
+                      <select
+                        value={newChildRoomId}
+                        onChange={(e) => setNewChildRoomId(e.target.value)}
+                        className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                      >
+                        {rooms.map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {r.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <input
+                        type="date"
+                        value={newChildDob}
+                        onChange={(e) => setNewChildDob(e.target.value)}
+                        className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                      />
+                      <input
+                        type="text"
+                        value={newChildAllergies}
+                        onChange={(e) => setNewChildAllergies(e.target.value)}
+                        placeholder="Allergies (or None)"
+                        className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                      />
+                      <input
+                        type="text"
+                        value={newChildKeyPerson}
+                        onChange={(e) => setNewChildKeyPerson(e.target.value)}
+                        placeholder="Assigned Key Person"
+                        className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <input
+                        type="text"
+                        value={newChildFundingCode}
+                        onChange={(e) => setNewChildFundingCode(e.target.value)}
+                        placeholder="Funding Code (HMRC / NCS)"
+                        className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                      />
+                      <button
+                        type="submit"
+                        className="rounded-xl bg-amber-700 hover:bg-amber-800 text-white font-semibold px-4 py-2 text-xs"
+                      >
+                        Save & Sign In Child
+                      </button>
+                    </div>
+                  </form>
+                )}
 
                 <div className="divide-y divide-stone-100">
                   {filteredRoster.map((child) => {
