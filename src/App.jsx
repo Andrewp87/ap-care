@@ -1192,8 +1192,15 @@ export default function App() {
     }
   };
 
-  const loadNamedUsers = async (token) => {
+  // Alias kept for roster refresh & setting assignment handlers
+  const loadSettingChildren = async (settingId, token, roleOverride = null, userIdOverride = null) => {
+    await loadSettingOperationalData(settingId, token, roleOverride, userIdOverride);
+  };
+
+  const loadNamedUsers = async (token, fallbackUser = null, fallbackProfile = null) => {
     if (!token) return;
+    const activeUser = fallbackUser || session?.user || null;
+    const activeProf = fallbackProfile || userProfile || null;
     let lastError = null;
     try {
       const rows = await sbFetch(
@@ -1201,7 +1208,7 @@ export default function App() {
         {},
         token
       );
-      if (Array.isArray(rows)) {
+      if (Array.isArray(rows) && rows.length > 0) {
         setNamedUsersList(rows);
         return;
       }
@@ -1214,7 +1221,7 @@ export default function App() {
         {},
         token
       );
-      if (Array.isArray(altRows)) {
+      if (Array.isArray(altRows) && altRows.length > 0) {
         setNamedUsersList(altRows);
         return;
       }
@@ -1222,16 +1229,16 @@ export default function App() {
       lastError = err;
     }
 
-    // Fallback: surface the signed-in account if RLS blocks directory reads
-    if (session?.user) {
+    // Fallback: surface the signed-in account if directory query is empty or blocked by RLS
+    if (activeUser) {
       setNamedUsersList([
         {
-          id: session.user.id,
-          setting_id: userProfile?.setting_id || null,
-          full_name: userProfile?.full_name || session.user.user_metadata?.full_name || session.user.email,
-          email: userProfile?.email || session.user.email,
-          role: userProfile?.role || session.user.user_metadata?.role || 'guardian',
-          created_at: session.user.created_at || new Date().toISOString(),
+          id: activeUser.id,
+          setting_id: activeProf?.setting_id || null,
+          full_name: activeProf?.full_name || activeUser.user_metadata?.full_name || activeUser.email,
+          email: activeProf?.email || activeUser.email,
+          role: activeProf?.role || activeUser.user_metadata?.role || 'guardian',
+          created_at: activeUser.created_at || new Date().toISOString(),
         },
       ]);
     }
@@ -1285,7 +1292,7 @@ export default function App() {
         );
       }
 
-      await loadNamedUsers(session.access_token);
+      await loadNamedUsers(session.access_token, session.user, userProfile);
       setInviteEmail('');
       setInviteFullName('');
       appendAudit(
@@ -1355,9 +1362,10 @@ export default function App() {
         const parsed = JSON.parse(saved);
         if (parsed?.access_token && parsed?.user) {
           setSession(parsed);
-          loadUserProfile(parsed.user.id, parsed.access_token);
+          loadUserProfile(parsed.user.id, parsed.access_token).then((prof) => {
+            loadNamedUsers(parsed.access_token, parsed.user, prof);
+          });
           loadSettingsDirectory(parsed.access_token);
-          loadNamedUsers(parsed.access_token);
           loadAuditLogsFromSupabase(parsed.access_token);
         }
       } catch {
@@ -1401,7 +1409,7 @@ export default function App() {
         localStorage.setItem('ap_care_sb_session', JSON.stringify(authData));
         const profile = await loadUserProfile(authData.user.id, authData.access_token);
         await loadSettingsDirectory(authData.access_token);
-        await loadNamedUsers(authData.access_token);
+        await loadNamedUsers(authData.access_token, authData.user, profile);
         await loadAuditLogsFromSupabase(authData.access_token);
 
         const resolvedRole = profile?.role || authData.user.user_metadata?.role || 'guardian';
@@ -4337,11 +4345,13 @@ export default function App() {
                   <div className="pt-2 flex flex-wrap items-center gap-3">
                     <button
                       type="button"
-                      onClick={() => setActivePortal('auth')}
-                      className="inline-flex items-center gap-2 rounded-2xl bg-[#2C5E6A] px-6 py-3.5 text-sm font-bold text-white hover:bg-[#1E4650] cursor-pointer"
+                      onClick={() => {
+                        loadSettingsDirectory(session.access_token);
+                        loadNamedUsers(session.access_token, session.user, userProfile);
+                      }}
+                      className="rounded-xl bg-white border border-[#CBD5E1] px-3 py-1.5 text-xs font-bold text-[#2C5E6A] hover:bg-[#EBF3F5] cursor-pointer"
                     >
-                      <LogIn className="h-4 w-4" />
-                      <span>Named User Sign In</span>
+                      Refresh Directory
                     </button>
                     <span className="text-xs text-[#6B7280]">
                       Access restricted to verified settings, guardians, and vetted staff.
@@ -6205,7 +6215,7 @@ export default function App() {
                     type="button"
                     onClick={() => {
                       loadSettingsDirectory(session.access_token);
-                      loadNamedUsers(session.access_token);
+                      loadNamedUsers(session.access_token, session.user);
                     }}
                     className="rounded-xl bg-white border border-[#CBD5E1] px-3 py-1.5 text-xs font-bold text-[#2C5E6A] hover:bg-[#EBF3F5] cursor-pointer"
                   >
