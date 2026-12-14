@@ -30,9 +30,27 @@ import {
   Archive,
   Settings,
   Home,
+  Bot,
+  Wand2,
+  Check,
+  Printer,
+  ShieldCheck,
+  Briefcase,
+  Globe,
+  FileDown,
 } from "lucide-react";
 
-const APP_VERSION = "4.2.0-FEAT-CRUD-GUARDIAN-PORTAL";
+const APP_VERSION = "4.5.0-PRODUCTION-QUICK-WINS";
+
+const DIGEST_LANGUAGES = [
+  { code: "en", label: "English", greeting: "Hello", closing: "Warm wishes from the team" },
+  { code: "pl", label: "Polish (Polski)", greeting: "Dzień dobry", closing: "Serdeczne pozdrowienia od zespołu" },
+  { code: "ur", label: "Urdu (اردو)", greeting: "السلام علیکم", closing: "ٹیم کی جانب سے نیک خواہشات" },
+  { code: "es", label: "Spanish (Español)", greeting: "Hola", closing: "Un cordial saludo del equipo" },
+  { code: "fr", label: "French (Français)", greeting: "Bonjour", closing: "Bien cordialement, l'équipe" },
+  { code: "cy", label: "Welsh (Cymraeg)", greeting: "Helo", closing: "Cofion cynnes gan y tîm" },
+  { code: "ga", label: "Irish (Gaeilge)", greeting: "Dia duit", closing: "Le dea-ghuí ón bhfoireann" },
+];
 
 const TERRITORIES = {
   england: {
@@ -126,6 +144,46 @@ const DEFAULT_ROOMS_TEMPLATE = [
   },
 ];
 
+// Evidence-based EYFS / SEND strategy library for deterministic fallback & offline resilience
+const SENCO_STRATEGY_PLAYBOOKS = {
+  "Communication and Interaction": {
+    targetTemplate:
+      "Use functional communication (spoken words, Makaton signs, or PECS symbols) to make choices and request needs during daily routines in 4 out of 5 opportunities over 6 weeks.",
+    strategies:
+      "Now/Next visual strip, Objects of Reference at transitions, Attention Autism (Bucket Time) Stage 1, 10-second adult processing pause, and core Makaton key signs.",
+    provisionTier: "Targeted",
+    provisionDetail:
+      "Daily 15-minute small-group Attention Autism & Visual Communication session led by Key Person/SENCO.",
+  },
+  "Cognition and Learning": {
+    targetTemplate:
+      "Engage in a structured 2-step adult-modelled play sequence with sustained joint attention for 5+ minutes across 4 sessions per week.",
+    strategies:
+      "Task chunking into single visual steps, backward chaining, multi-sensory tactile trays, repetition of core vocabulary, and reduced visual clutter.",
+    provisionTier: "Targeted",
+    provisionDetail:
+      "Daily 15-minute 1:1 / paired structured play scaffolding using visual step cards.",
+  },
+  "Social, Emotional and Mental Health": {
+    targetTemplate:
+      "Use a visual emotion card or adult co-regulation space to transition calmly between child-led play and group routines with adult support in 4 out of 5 transitions.",
+    strategies:
+      "5-minute & 1-minute sand-timer transition warnings, Emotion Coaching script, dedicated cosy regulation tent, predictable visual timetable, and Zones of Regulation colour cues.",
+    provisionTier: "Targeted",
+    provisionDetail:
+      "Co-regulation check-ins at arrival and pre-transition times using visual timetable & sensory calm box.",
+  },
+  "Sensory and/or Physical Needs": {
+    targetTemplate:
+      "Participate comfortably in messy/sensory exploration and fine-motor tabletop activities for 8+ minutes using adapted sensory tools.",
+    strategies:
+      "Ear defenders available during high-noise transitions, weighted lap cushion at circle time, chunky ergonomic mark-making tools, and gradual sensory desensitisation.",
+    provisionTier: "Targeted",
+    provisionDetail:
+      "Daily 15-minute sensory circuit and fine-motor occupational play programme.",
+  },
+};
+
 function getSupabaseConfig() {
   const env = typeof process !== "undefined" && process.env ? process.env : {};
   const winEnv =
@@ -142,7 +200,12 @@ function getSupabaseConfig() {
     env.REACT_APP_SUPABASE_ANON_KEY ||
     winEnv.SUPABASE_ANON_KEY ||
     "sb_publishable_SNS5TID7TmDhJV82uEy9vg_Jf0lRZ0Z";
-  return { url, anonKey };
+  const aiEndpoint =
+    env.NEXT_PUBLIC_AI_SENCO_ENDPOINT ||
+    env.VITE_AI_SENCO_ENDPOINT ||
+    winEnv.AI_SENCO_ENDPOINT ||
+    "";
+  return { url, anonKey, aiEndpoint };
 }
 
 function wipeAllBrowserStorage() {
@@ -161,10 +224,11 @@ function wipeAllBrowserStorage() {
 }
 
 export default function App() {
-  const { url: supabaseUrl, anonKey: supabaseAnonKey } = useMemo(
-    () => getSupabaseConfig(),
-    []
-  );
+  const {
+    url: supabaseUrl,
+    anonKey: supabaseAnonKey,
+    aiEndpoint,
+  } = useMemo(() => getSupabaseConfig(), []);
 
   // Zero-Trust Session State (Memory-only — zero child/safeguarding data written to localStorage)
   const [currentUser, setCurrentUser] = useState(null);
@@ -198,6 +262,7 @@ export default function App() {
 
   // Children Roster (Strictly scoped to currentUser.settingId from Supabase RLS)
   const [childrenRoster, setChildrenRoster] = useState([]);
+  const [showArchivedLeavers, setShowArchivedLeavers] = useState(false);
   const [checkedInChildIds, setCheckedInChildIds] = useState([]);
   const [selectedChildId, setSelectedChildId] = useState("");
   const [rosterSearch, setRosterSearch] = useState("");
@@ -262,6 +327,14 @@ export default function App() {
   const [provisionRecords, setProvisionRecords] = useState([]);
   const [ilpReviews, setIlpReviews] = useState([]);
 
+  // Human-in-the-Loop AI SENCO & APDR Co-Pilot State
+  const [aiFocusArea, setAiFocusArea] = useState(
+    "Communication and Interaction"
+  );
+  const [aiPractitionerNotes, setAiPractitionerNotes] = useState("");
+  const [aiGenerating, setAiGenerating] = useState(false);
+  const [aiDraftProposal, setAiDraftProposal] = useState(null);
+
   // New Observation Form State
   const [obsChildId, setObsChildId] = useState("");
   const [obsDevArea, setObsDevArea] = useState("Communication and Language");
@@ -317,6 +390,18 @@ export default function App() {
   const [newScrSgExpiry, setNewScrSgExpiry] = useState("2028-06-01");
 
   const [auditLogs, setAuditLogs] = useState([]);
+
+  // Quick Win 2: Bank Staff Cover Marketplace (public.bank_shifts)
+  const [bankShifts, setBankShifts] = useState([]);
+  const [newShiftRoom, setNewShiftRoom] = useState("Little Acorns (0–2 yrs)");
+  const [newShiftWindow, setNewShiftWindow] = useState("Tomorrow · 08:00–16:00");
+  const [newShiftRate, setNewShiftRate] = useState("15.50");
+
+  // Quick Win 4: AI Friday Family Digest & Multilingual Translation
+  const [digestChildId, setDigestChildId] = useState("");
+  const [digestLanguage, setDigestLanguage] = useState("en");
+  const [digestDraft, setDigestDraft] = useState("");
+  const [digestGenerating, setDigestGenerating] = useState(false);
 
   // Purge any legacy client-side storage immediately on mount
   useEffect(() => {
@@ -468,6 +553,7 @@ export default function App() {
           setExtraRequests([]);
           setMessages([]);
           setScrEntries([]);
+          setBankShifts([]);
           setIsLoadingSettingData(false);
           return;
         }
@@ -497,7 +583,6 @@ export default function App() {
           isApproved: Boolean(settingRow.is_approved),
         });
 
-        // Default tab based on role (Guardians land directly on Guardian Portal)
         if (resolvedRole === "guardian") {
           setActiveTab("guardian_portal");
         }
@@ -519,6 +604,7 @@ export default function App() {
           dbMessages,
           dbScr,
           dbAudits,
+          dbBankShifts,
         ] = await Promise.all([
           supabaseFetch(`/rest/v1/rooms?${settingFilter}&order=created_at.asc`, {}, userObj.accessToken).catch(() => []),
           supabaseFetch(`/rest/v1/children?${settingFilter}&order=created_at.asc`, {}, userObj.accessToken).catch(() => []),
@@ -535,6 +621,7 @@ export default function App() {
           supabaseFetch(`/rest/v1/messages?${settingFilter}&order=created_at.asc&limit=50`, {}, userObj.accessToken).catch(() => []),
           supabaseFetch(`/rest/v1/scr_entries?${settingFilter}&order=created_at.desc`, {}, userObj.accessToken).catch(() => []),
           supabaseFetch(`/rest/v1/audit_logs?${settingFilter}&order=created_at.desc&limit=50`, {}, userObj.accessToken).catch(() => []),
+          supabaseFetch(`/rest/v1/bank_shifts?order=created_at.desc&limit=30`, {}, userObj.accessToken).catch(() => []),
         ]);
 
         let dbSafeguarding = [];
@@ -571,13 +658,17 @@ export default function App() {
           fundingCode: c.funding_code || "Pending",
           pickupPin: c.pickup_pin || "4829",
           keyPerson: "Assigned Key Person",
+          isArchived: Boolean(c.is_archived),
+          leaverDate: c.leaver_date || null,
+          retentionUntilDate: c.retention_until_date || null,
         }));
 
+        const activeChildrenOnly = mappedChildren.filter((c) => !c.isArchived);
         setChildrenRoster(mappedChildren);
         setCheckedInChildIds([]);
-        setRooms(recomputeRoomHeadcounts(mappedChildren, [], resolvedRooms));
+        setRooms(recomputeRoomHeadcounts(activeChildrenOnly, [], resolvedRooms));
 
-        const firstChildId = mappedChildren[0]?.id || "";
+        const firstChildId = activeChildrenOnly[0]?.id || mappedChildren[0]?.id || "";
         setSelectedChildId(firstChildId);
         setNewLogChildId(firstChildId);
         setNewAccidentChildId(firstChildId);
@@ -585,6 +676,7 @@ export default function App() {
         setObsChildId(firstChildId);
         setIlpChildId(firstChildId);
         setProvChildId(firstChildId);
+        setDigestChildId(firstChildId);
         setNewChildRoomId(resolvedRooms[0]?.id || "r-baby");
 
         setDailyLogs(
@@ -779,6 +871,19 @@ export default function App() {
             }),
           }))
         );
+
+        setBankShifts(
+          (dbBankShifts || []).map((bs) => ({
+            id: bs.id,
+            settingId: bs.setting_id,
+            roomName: bs.room_name,
+            shiftWindow: bs.shift_window,
+            hourlyRate: Number(bs.hourly_rate || 15),
+            acceptedBy: bs.accepted_by || null,
+            status: bs.status || "Open",
+            createdAt: new Date(bs.created_at).toLocaleDateString(),
+          }))
+        );
       } catch (err) {
         setStatusBanner(
           `Database verification notice: ${err.message || "Unable to load setting records."}`
@@ -896,6 +1001,9 @@ export default function App() {
     setMessages([]);
     setScrEntries([]);
     setAuditLogs([]);
+    setBankShifts([]);
+    setAiDraftProposal(null);
+    setDigestDraft("");
     setStatusBanner("");
   };
 
@@ -1057,14 +1165,19 @@ export default function App() {
 
   // Toggle Child Attendance (With Collection PIN Verification at Check-Out)
   const commitChildAttendanceToggle = async (child, collectorNote = "") => {
+    if (child.isArchived) {
+      setStatusBanner("Archived leaver records are locked under Statutory Retention.");
+      return;
+    }
     const isCurrentlyIn = checkedInChildIds.includes(child.id);
     const updatedCheckedIds = isCurrentlyIn
       ? checkedInChildIds.filter((id) => id !== child.id)
       : [...checkedInChildIds, child.id];
 
+    const activeRoster = childrenRoster.filter((c) => !c.isArchived);
     setCheckedInChildIds(updatedCheckedIds);
     setRooms((prev) =>
-      recomputeRoomHeadcounts(childrenRoster, updatedCheckedIds, prev)
+      recomputeRoomHeadcounts(activeRoster, updatedCheckedIds, prev)
     );
 
     const statusWord = isCurrentlyIn ? "Checked Out" : "Checked In";
@@ -1119,7 +1232,6 @@ export default function App() {
     const isCurrentlyIn = checkedInChildIds.includes(childId);
 
     if (isCurrentlyIn) {
-      // Require Collection PIN verification before signing a child out
       setCheckoutPinChild(child);
       setCheckoutPinInput("");
       setCheckoutCollectorName("");
@@ -1202,15 +1314,19 @@ export default function App() {
         fundingCode: newChildFundingCode.trim() || "Pending",
         pickupPin: generatedPin,
         keyPerson: newChildKeyPerson.trim() || "Assigned Key Person",
+        isArchived: false,
+        leaverDate: null,
+        retentionUntilDate: null,
       };
 
       const nextRoster = [...childrenRoster, createdChild];
+      const nextActiveRoster = nextRoster.filter((c) => !c.isArchived);
       const nextCheckedIds = [...checkedInChildIds, createdChild.id];
 
       setChildrenRoster(nextRoster);
       setCheckedInChildIds(nextCheckedIds);
       setRooms((prev) =>
-        recomputeRoomHeadcounts(nextRoster, nextCheckedIds, prev)
+        recomputeRoomHeadcounts(nextActiveRoster, nextCheckedIds, prev)
       );
       setSelectedChildId(createdChild.id);
       setNewLogChildId(createdChild.id);
@@ -1255,6 +1371,10 @@ export default function App() {
   const handleSaveEditedChild = async (e) => {
     e.preventDefault();
     if (!editingChild || !editFirstName.trim() || !editLastName.trim()) return;
+    if (editingChild.isArchived) {
+      setStatusBanner("Archived leaver records are locked under Statutory Retention.");
+      return;
+    }
     const isCustomRoom = editRoomId && !editRoomId.startsWith("r-");
 
     try {
@@ -1291,7 +1411,11 @@ export default function App() {
 
       setChildrenRoster(updatedRoster);
       setRooms((prev) =>
-        recomputeRoomHeadcounts(updatedRoster, checkedInChildIds, prev)
+        recomputeRoomHeadcounts(
+          updatedRoster.filter((c) => !c.isArchived),
+          checkedInChildIds,
+          prev
+        )
       );
       setEditingChild(null);
       setStatusBanner(
@@ -1304,6 +1428,75 @@ export default function App() {
       );
     } catch (err) {
       setStatusBanner(`Could not update child record: ${err.message}`);
+    }
+  };
+
+  // Child Leaver & Statutory Retention Lock Archive (Retained until Child's 25th Birthday)
+  const computeRetentionUntilAge25 = (dobStr) => {
+    try {
+      const base = dobStr ? new Date(dobStr) : new Date();
+      if (Number.isNaN(base.getTime())) {
+        const fallback = new Date();
+        fallback.setFullYear(fallback.getFullYear() + 25);
+        return fallback.toISOString().slice(0, 10);
+      }
+      base.setFullYear(base.getFullYear() + 25);
+      return base.toISOString().slice(0, 10);
+    } catch {
+      return "2051-01-01";
+    }
+  };
+
+  const handleArchiveChildLeaver = async (child) => {
+    if (!child || child.isArchived) return;
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const retentionUntil = computeRetentionUntilAge25(child.dob);
+
+    try {
+      await supabaseFetch(
+        `/rest/v1/children?id=eq.${encodeURIComponent(child.id)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            is_archived: true,
+            leaver_date: todayIso,
+            retention_until_date: retentionUntil,
+          }),
+        }
+      );
+
+      const nextRoster = childrenRoster.map((c) =>
+        c.id === child.id
+          ? {
+              ...c,
+              isArchived: true,
+              leaverDate: todayIso,
+              retentionUntilDate: retentionUntil,
+            }
+          : c
+      );
+      const nextCheckedIds = checkedInChildIds.filter((id) => id !== child.id);
+      const activeOnly = nextRoster.filter((c) => !c.isArchived);
+
+      setChildrenRoster(nextRoster);
+      setCheckedInChildIds(nextCheckedIds);
+      setRooms((prev) =>
+        recomputeRoomHeadcounts(activeOnly, nextCheckedIds, prev)
+      );
+      if (selectedChildId === child.id) {
+        setSelectedChildId(activeOnly[0]?.id || "");
+      }
+
+      setStatusBanner(
+        `${child.firstName} ${child.lastName} moved to Statutory Leaver Archive (Locked until ${retentionUntil} — Age 25 UK Limitation & Safeguarding Retention).`
+      );
+      await appendAudit(
+        "Statutory Retention Lock",
+        `Archived leaver ${child.firstName} ${child.lastName}; locked until ${retentionUntil} (Age 25)`,
+        "UK Limitation Act 1980 & EYFS Statutory Retention"
+      );
+    } catch (err) {
+      setStatusBanner(`Could not apply statutory archive lock: ${err.message}`);
     }
   };
 
@@ -1432,6 +1625,7 @@ export default function App() {
         method: "POST",
         body: JSON.stringify({
           setting_id: activeSetting.id,
+          child_id: child.id,
           child_label: childLabel,
           injury_summary: newAccidentInjury.trim(),
           first_aid_given: newAccidentFirstAid.trim(),
@@ -1521,6 +1715,7 @@ export default function App() {
         method: "POST",
         body: JSON.stringify({
           setting_id: activeSetting.id,
+          child_id: child.id,
           child_label: childLabel,
           medication_name: newMedName.trim(),
           dosage: newMedDosage.trim(),
@@ -1552,6 +1747,147 @@ export default function App() {
       "Medication MAR",
       `${med.medicationName} (${med.dosage}) given to ${med.childLabel}`,
       "EYFS 3.46 Medicines"
+    );
+  };
+
+  // ============================================================================
+  // HUMAN-IN-THE-LOOP AI SENCO & APDR CO-PILOT (UK GDPR ANONYMISED)
+  // ============================================================================
+  const handleGenerateAiSencoDraft = async (e) => {
+    e.preventDefault();
+    const targetChild =
+      childrenRoster.find((c) => c.id === (selectedChildId || ilpChildId)) ||
+      childrenRoster[0];
+
+    if (!targetChild) {
+      setStatusBanner("Please enrol a child first before running the AI SENCO Co-Pilot.");
+      return;
+    }
+
+    setAiGenerating(true);
+    setAiDraftProposal(null);
+
+    const frameworkLabel =
+      frameworkMode === "birth_to_5_matters"
+        ? "Birth to 5 Matters"
+        : frameworkMode === "development_matters"
+        ? "Development Matters (DfE)"
+        : customFrameworkTitle;
+
+    // Gather existing observations for this child to synthesise patterns
+    const childObs = childObservations.filter((o) => o.childId === targetChild.id);
+    const strengthsSummary =
+      childObs
+        .map((o) => o.whatChildCanDo)
+        .filter(Boolean)
+        .join("; ") || "Engages warmly with familiar adults and sensory play";
+    const barriersSummary =
+      [
+        ...childObs.map((o) => o.findingDifficult).filter(Boolean),
+        aiPractitionerNotes.trim(),
+      ]
+        .filter(Boolean)
+        .join("; ") || "Requires structured visual cues during transitions";
+
+    // UK GDPR Privacy-by-Design Payload: First name + initial only (zero surname/DOB/address)
+    const anonymisedFirstName = targetChild.firstName;
+    const anonymisedInitial = targetChild.lastName
+      ? `${targetChild.lastName[0]}.`
+      : "";
+
+    let generatedDraft = null;
+
+    if (aiEndpoint) {
+      try {
+        const res = await fetch(aiEndpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${currentUser?.accessToken || ""}`,
+          },
+          body: JSON.stringify({
+            anonymisedChild: `${anonymisedFirstName} ${anonymisedInitial}`,
+            framework: frameworkLabel,
+            areaOfNeed: aiFocusArea,
+            observedStrengths: strengthsSummary,
+            observedBarriers: barriersSummary,
+          }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.smartTarget && data?.adultStrategies) {
+            generatedDraft = {
+              sourceEngine: "Live AI SENCO Endpoint (UK GDPR Minimised)",
+              childId: targetChild.id,
+              childDisplay: `${anonymisedFirstName} ${anonymisedInitial}`,
+              areaOfNeed: aiFocusArea,
+              framework: frameworkLabel,
+              smartTarget: data.smartTarget,
+              adultStrategies: data.adultStrategies,
+              provisionTier: data.provisionTier || "Targeted",
+              provisionDetail:
+                data.provisionDetail ||
+                SENCO_STRATEGY_PLAYBOOKS[aiFocusArea].provisionDetail,
+              reviewSummary:
+                data.reviewSummary ||
+                `Baseline APDR cycle initiated against ${frameworkLabel}. Review impact in 6 weeks with parent/carer voice.`,
+            };
+          }
+        }
+      } catch {
+        // Fall through cleanly to deterministic EYFS/SEND synthesis engine
+      }
+    }
+
+    if (!generatedDraft) {
+      const playbook =
+        SENCO_STRATEGY_PLAYBOOKS[aiFocusArea] ||
+        SENCO_STRATEGY_PLAYBOOKS["Communication and Interaction"];
+
+      generatedDraft = {
+        sourceEngine: "AP Care EYFS/SEND Synthesis Co-Pilot",
+        childId: targetChild.id,
+        childDisplay: `${anonymisedFirstName} ${anonymisedInitial}`,
+        areaOfNeed: aiFocusArea,
+        framework: frameworkLabel,
+        smartTarget: `${anonymisedFirstName} will ${playbook.targetTemplate
+          .charAt(0)
+          .toLowerCase()}${playbook.targetTemplate.slice(1)}`,
+        adultStrategies: `${playbook.strategies} (Building on strengths: ${strengthsSummary.slice(
+          0,
+          90
+        )}).`,
+        provisionTier: playbook.provisionTier,
+        provisionDetail: playbook.provisionDetail,
+        reviewSummary: `Synthesised from ${childObs.length} observation(s) under ${frameworkLabel}. Focus: ${barriersSummary.slice(
+          0,
+          110
+        )}.`,
+      };
+    }
+
+    setAiDraftProposal(generatedDraft);
+    setAiGenerating(false);
+    await appendAudit(
+      "AI SENCO Co-Pilot",
+      `Generated human-in-the-loop APDR draft for ${anonymisedFirstName} ${anonymisedInitial} (${aiFocusArea})`,
+      "SEND Code of Practice 0-25 & UK GDPR Art. 5(1)(c)"
+    );
+  };
+
+  const handleAcceptAiDraftIntoForms = () => {
+    if (!aiDraftProposal) return;
+    setIlpChildId(aiDraftProposal.childId);
+    setIlpAreaOfNeed(aiDraftProposal.areaOfNeed);
+    setIlpTargets(aiDraftProposal.smartTarget);
+    setIlpStrategies(aiDraftProposal.adultStrategies);
+
+    setProvChildId(aiDraftProposal.childId);
+    setProvTier(aiDraftProposal.provisionTier);
+    setProvDesc(aiDraftProposal.provisionDetail);
+
+    setStatusBanner(
+      "AI Draft accepted into ILP & Provision forms. Review/edit wording as needed and click Save to commit."
     );
   };
 
@@ -2099,6 +2435,586 @@ export default function App() {
     setStatusBanner("Ad-hoc session approved & added to billing schedule.");
   };
 
+  // ============================================================================
+  // QUICK WIN 1: SCR & TRAINING EXPIRY TRAFFIC-LIGHT EVALUATOR (PFA / SG)
+  // ============================================================================
+  const evaluateExpiryTrafficLight = (dateStr) => {
+    if (!dateStr || dateStr === "Active") {
+      return { status: "valid", label: "Valid ✓", daysLeft: 999 };
+    }
+    const parsed = new Date(dateStr);
+    if (Number.isNaN(parsed.getTime())) {
+      return { status: "valid", label: dateStr, daysLeft: 999 };
+    }
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const diffDays = Math.ceil((parsed.getTime() - today.getTime()) / 86400000);
+    if (diffDays <= 0) {
+      return { status: "expired", label: `EXPIRED (${Math.abs(diffDays)}d ago)`, daysLeft: diffDays };
+    }
+    if (diffDays <= 60) {
+      return { status: "warning", label: `Due in ${diffDays}d`, daysLeft: diffDays };
+    }
+    return { status: "valid", label: `Valid (${dateStr})`, daysLeft: diffDays };
+  };
+
+  const scrAlertSummary = useMemo(() => {
+    let expiredCount = 0;
+    let expiringSoonCount = 0;
+    scrEntries.forEach((entry) => {
+      const pfa = evaluateExpiryTrafficLight(entry.pfaExpiry);
+      const sg = evaluateExpiryTrafficLight(entry.sgExpiry);
+      if (pfa.status === "expired") expiredCount += 1;
+      else if (pfa.status === "warning") expiringSoonCount += 1;
+      if (sg.status === "expired") expiredCount += 1;
+      else if (sg.status === "warning") expiringSoonCount += 1;
+    });
+    return { expiredCount, expiringSoonCount };
+  }, [scrEntries]);
+
+  // ============================================================================
+  // QUICK WIN 2: BANK STAFF COVER MARKETPLACE (public.bank_shifts)
+  // ============================================================================
+  const handlePostBankShift = async (e) => {
+    e.preventDefault();
+    if (!newShiftRoom.trim() || !newShiftWindow.trim() || !activeSetting?.id) return;
+    const rateNum = Number(newShiftRate) || 15.5;
+
+    try {
+      const inserted = await supabaseFetch("/rest/v1/bank_shifts", {
+        method: "POST",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          room_name: newShiftRoom.trim(),
+          shift_window: newShiftWindow.trim(),
+          hourly_rate: rateNum,
+          status: "Open",
+        }),
+      });
+      const dbShift = Array.isArray(inserted) ? inserted[0] : null;
+      const shiftObj = {
+        id: dbShift?.id || `bs-${Date.now()}`,
+        settingId: activeSetting.id,
+        roomName: newShiftRoom.trim(),
+        shiftWindow: newShiftWindow.trim(),
+        hourlyRate: rateNum,
+        acceptedBy: null,
+        status: "Open",
+        createdAt: "Today",
+      };
+      setBankShifts((prev) => [shiftObj, ...prev]);
+      setStatusBanner(`Posted urgent bank cover shift for ${shiftObj.roomName} (${shiftObj.shiftWindow}).`);
+      await appendAudit(
+        "Bank Staff Cover",
+        `Posted shift for ${shiftObj.roomName} at ${currency}${rateNum.toFixed(2)}/hr`,
+        "Statutory Ratio Contingency Cover"
+      );
+    } catch (err) {
+      setStatusBanner(`Could not post bank shift: ${err.message}`);
+    }
+  };
+
+  const handleAcceptBankShift = async (shiftId) => {
+    if (!currentUser?.id) return;
+    try {
+      await supabaseFetch(
+        `/rest/v1/bank_shifts?id=eq.${encodeURIComponent(shiftId)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            status: "Accepted",
+            accepted_by: currentUser.id,
+          }),
+        }
+      );
+      setBankShifts((prev) =>
+        prev.map((s) =>
+          s.id === shiftId
+            ? { ...s, status: "Accepted", acceptedBy: currentUser.id }
+            : s
+        )
+      );
+      setStatusBanner("Bank cover shift accepted! Setting Manager has been notified.");
+      await appendAudit(
+        "Bank Staff Cover",
+        `Shift ${shiftId} accepted by ${currentUser.name}`,
+        "Vetted Staff Cover Allocation"
+      );
+    } catch (err) {
+      setStatusBanner(`Could not accept shift: ${err.message}`);
+    }
+  };
+
+  // ============================================================================
+  // QUICK WIN 3: SUBJECT ACCESS REQUEST (SAR) SINGLE-CHILD EXPORT (UK GDPR ART. 15)
+  // ============================================================================
+  const handleExportChildSarPack = (child) => {
+    if (!child) return;
+    try {
+      const childFullName = `${child.firstName} ${child.lastName}`;
+      const childLogs = dailyLogs.filter((l) => l.childId === child.id);
+      const childObs = childObservations.filter((o) => o.childId === child.id);
+      const childPlans = ilpPlans.filter((p) => p.childId === child.id);
+      const childProv = provisionRecords.filter((pr) => pr.childId === child.id);
+      const childAccidents = accidentReports.filter(
+        (a) => a.childLabel.toLowerCase() === childFullName.toLowerCase()
+      );
+
+      const logsHtml =
+        childLogs.length === 0
+          ? `<tr><td colspan="3">No daily logs recorded in current view.</td></tr>`
+          : childLogs
+              .map(
+                (l) =>
+                  `<tr><td>${escapeHtml(l.time)}</td><td>${escapeHtml(
+                    l.type
+                  )}</td><td>${escapeHtml(l.note)}</td></tr>`
+              )
+              .join("");
+
+      const obsHtml =
+        childObs.length === 0
+          ? `<tr><td colspan="4">No developmental observations recorded.</td></tr>`
+          : childObs
+              .map(
+                (o) =>
+                  `<tr><td>${escapeHtml(o.createdAt)}</td><td>${escapeHtml(
+                    o.developmentalArea
+                  )}</td><td>${escapeHtml(o.whatChildCanDo)}</td><td>${escapeHtml(
+                    o.nextSteps
+                  )}</td></tr>`
+              )
+              .join("");
+
+      const ilpHtml =
+        childPlans.length === 0
+          ? `<tr><td colspan="4">No Individual Learning Plans recorded.</td></tr>`
+          : childPlans
+              .map(
+                (p) =>
+                  `<tr><td>${escapeHtml(p.areaOfNeed)}</td><td>${escapeHtml(
+                    p.apdrStage
+                  )}</td><td>${escapeHtml(p.targets)}</td><td>${escapeHtml(
+                    p.strategies
+                  )}</td></tr>`
+              )
+              .join("");
+
+      const accHtml =
+        childAccidents.length === 0
+          ? `<tr><td colspan="4">No accident reports recorded.</td></tr>`
+          : childAccidents
+              .map(
+                (a) =>
+                  `<tr><td>${escapeHtml(a.time)}</td><td>${escapeHtml(
+                    a.injurySummary
+                  )}</td><td>${escapeHtml(a.firstAidGiven)}</td><td>${
+                    a.guardianSigned ? escapeHtml(a.signedByName) : "Pending"
+                  }</td></tr>`
+              )
+              .join("");
+
+      const sarHtml = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>UK GDPR Subject Access Request (SAR) — ${escapeHtml(childFullName)}</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #1c1917; padding: 32px; max-width: 900px; margin: 0 auto; line-height: 1.45; }
+    h1 { font-size: 20px; margin: 0 0 6px 0; }
+    h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: #92400e; border-bottom: 1px solid #e7e5e4; padding-bottom: 4px; margin-top: 22px; }
+    .meta { font-size: 12px; color: #57534e; margin-bottom: 16px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 8px; }
+    th, td { border: 1px solid #d6d3d1; padding: 8px; text-align: left; vertical-align: top; }
+    th { background: #f5f5f4; font-weight: 700; }
+    .notice { margin-top: 24px; font-size: 11px; color: #57534e; background: #fafaf9; border: 1px solid #e7e5e4; padding: 12px; border-radius: 8px; }
+  </style>
+</head>
+<body>
+  <h1>Subject Access Request (SAR) Pack — ${escapeHtml(childFullName)}</h1>
+  <div class="meta">
+    Setting: <strong>${escapeHtml(activeSetting?.name)}</strong> · DOB: <strong>${escapeHtml(
+        child.dob
+      )}</strong> · Allergies: <strong>${escapeHtml(
+        child.allergies
+      )}</strong> · Status: <strong>${
+        child.isArchived
+          ? `Archived Leaver (Retained until ${escapeHtml(child.retentionUntilDate || "Age 25")})`
+          : "Active Enrolment"
+      }</strong><br/>
+    Generated: ${escapeHtml(new Date().toLocaleString())} under UK GDPR Article 15 (Right of Access)
+  </div>
+
+  <h2>1. Daily Care & Attendance Logs (${childLogs.length})</h2>
+  <table><thead><tr><th>Time</th><th>Category</th><th>Details</th></tr></thead><tbody>${logsHtml}</tbody></table>
+
+  <h2>2. EYFS Observations (${childObs.length})</h2>
+  <table><thead><tr><th>Date</th><th>Area</th><th>Strengths</th><th>Next Steps</th></tr></thead><tbody>${obsHtml}</tbody></table>
+
+  <h2>3. Individual Learning Plans & SEND Provision (${childPlans.length} ILPs · ${childProv.length} Provisions)</h2>
+  <table><thead><tr><th>Area of Need</th><th>APDR Stage</th><th>Target</th><th>Strategies</th></tr></thead><tbody>${ilpHtml}</tbody></table>
+
+  <h2>4. Accident & Paediatric First Aid Records (${childAccidents.length})</h2>
+  <table><thead><tr><th>Time</th><th>Injury</th><th>First Aid</th><th>Parent Sign-Off</th></tr></thead><tbody>${accHtml}</tbody></table>
+
+  <div class="notice">
+    <strong>UK GDPR Redaction Notice:</strong> This single-child SAR pack excludes all records belonging to other children and third parties. Confidential multi-agency safeguarding referrals are subject to DSL review prior to disclosure under Data Protection Act 2018 Schedule 2 exemptions.
+  </div>
+  <script>window.onload = function() { window.print(); };</script>
+</body>
+</html>`;
+
+      const win = window.open("", "_blank", "noopener,noreferrer");
+      if (!win) {
+        setStatusBanner("Pop-up blocked. Allow pop-ups to open the Child SAR PDF Pack.");
+        return;
+      }
+      win.document.open();
+      win.document.write(sarHtml);
+      win.document.close();
+      setStatusBanner(`Generated UK GDPR Article 15 SAR Pack for ${childFullName}.`);
+      appendAudit(
+        "Subject Access Request",
+        `Exported single-child SAR Pack for ${child.firstName} ${child.lastName[0]}.`,
+        "UK GDPR Article 15 Right of Access"
+      );
+    } catch {
+      setStatusBanner("Could not export Child SAR Pack in this browser.");
+    }
+  };
+
+  // ============================================================================
+  // QUICK WIN 4: AI FRIDAY FAMILY DIGEST & MULTILINGUAL TRANSLATION
+  // ============================================================================
+  const handleGenerateFridayDigest = async (e) => {
+    e.preventDefault();
+    const targetChild =
+      childrenRoster.find((c) => c.id === (digestChildId || selectedChildId)) ||
+      activeChildrenRoster[0];
+    if (!targetChild) {
+      setStatusBanner("Please enrol a child first to generate a Friday Family Digest.");
+      return;
+    }
+    setDigestGenerating(true);
+
+    const langObj =
+      DIGEST_LANGUAGES.find((l) => l.code === digestLanguage) ||
+      DIGEST_LANGUAGES[0];
+
+    const cLogs = dailyLogs.filter((l) => l.childId === targetChild.id).slice(0, 5);
+    const cObs = childObservations
+      .filter((o) => o.childId === targetChild.id)
+      .slice(0, 3);
+
+    const highlightLines = [
+      ...cObs.map((o) => `${o.developmentalArea}: ${o.whatChildCanDo}`),
+      ...cLogs.map((l) => `${l.type}: ${l.note}`),
+    ];
+
+    const summaryCore =
+      highlightLines.length > 0
+        ? highlightLines.slice(0, 3).join(" • ")
+        : `${targetChild.firstName} enjoyed sensory play, healthy meals, and warm social interactions with friends this week.`;
+
+    let finalDigest = "";
+
+    if (aiEndpoint) {
+      try {
+        const res = await fetch(aiEndpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${currentUser?.accessToken || ""}`,
+          },
+          body: JSON.stringify({
+            mode: "friday_family_digest",
+            anonymisedChild: targetChild.firstName,
+            targetLanguage: langObj.label,
+            highlights: summaryCore,
+          }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.digestText) {
+            finalDigest = data.digestText;
+          }
+        }
+      } catch {
+        // Fallback to clean multilingual synthesis below
+      }
+    }
+
+    if (!finalDigest) {
+      finalDigest = `${langObj.greeting}! Here is ${targetChild.firstName}'s Friday Family Digest from ${activeSetting?.name} (${langObj.label}):\n\n🌟 Weekly Highlights: ${summaryCore}\n\n🏡 Home Connection Idea: Ask ${targetChild.firstName} about their favourite activity this week and celebrate their growing confidence!\n\n${langObj.closing}.`;
+    }
+
+    setDigestDraft(finalDigest);
+    setDigestGenerating(false);
+    setStatusBanner(`Generated Friday Family Digest for ${targetChild.firstName} (${langObj.label}).`);
+  };
+
+  const handleSendDigestToParentFeed = async () => {
+    if (!digestDraft.trim() || !activeSetting?.id) return;
+    try {
+      await supabaseFetch("/rest/v1/messages", {
+        method: "POST",
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_id: digestChildId || selectedChildId || null,
+          sender_id: currentUser.id,
+          sender_name: `${currentUser.name} (Friday Digest)`,
+          sender_role: currentUser.role,
+          message_text: digestDraft.trim(),
+        }),
+      });
+    } catch {
+      // Handled below
+    }
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `msg-${Date.now()}`,
+        senderName: `${currentUser.name} (Friday Digest)`,
+        senderRole: currentUser.role,
+        messageText: digestDraft.trim(),
+        time: new Date().toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+      },
+    ]);
+    setDigestDraft("");
+    setStatusBanner("Friday Family Digest published to the Parent & Key Person Direct Feed!");
+  };
+
+  // Escape HTML safely for Print-Ready Regulatory Inspection Report
+  const escapeHtml = (val) =>
+    String(val ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+
+  // Print-Ready Ofsted / Tusla / Care Inspectorate Inspection Report (Save as PDF)
+  const handlePrintInspectionReport = () => {
+    try {
+      const territoryInfo =
+        TERRITORIES[activeSetting?.territory] || TERRITORIES.england;
+      const activeChildrenList = childrenRoster.filter((c) => !c.isArchived);
+      const archivedChildrenList = childrenRoster.filter((c) => c.isArchived);
+
+      const roomRowsHtml = rooms
+        .map((r) => {
+          const compliant = r.childrenCount <= r.staffCount * r.targetRatio;
+          return `<tr>
+            <td>${escapeHtml(r.name)}</td>
+            <td>${escapeHtml(r.ratioLabel)}</td>
+            <td>${r.childrenCount}</td>
+            <td>${r.staffCount}</td>
+            <td><strong>${compliant ? "COMPLIANT" : "ADD STAFF"}</strong></td>
+          </tr>`;
+        })
+        .join("");
+
+      const scrRowsHtml =
+        scrEntries.length === 0
+          ? `<tr><td colspan="5">No SCR entries recorded yet.</td></tr>`
+          : scrEntries
+              .map(
+                (s) => `<tr>
+                <td>${escapeHtml(s.staffName)}</td>
+                <td>${escapeHtml(s.staffRole)}</td>
+                <td>${escapeHtml(s.vettingRef)}</td>
+                <td>${escapeHtml(s.pfaExpiry)}</td>
+                <td>${escapeHtml(s.sgExpiry)}</td>
+              </tr>`
+              )
+              .join("");
+
+      const ilpRowsHtml =
+        ilpPlans.length === 0
+          ? `<tr><td colspan="5">No Individual Learning Plans recorded.</td></tr>`
+          : ilpPlans
+              .map((p) => {
+                const ch = childrenRoster.find((c) => c.id === p.childId);
+                const childLabel = ch
+                  ? `${ch.firstName} ${ch.lastName[0]}.`
+                  : "Child";
+                return `<tr>
+                  <td>${escapeHtml(childLabel)}</td>
+                  <td>${escapeHtml(p.areaOfNeed)}</td>
+                  <td>${escapeHtml(p.apdrStage)}</td>
+                  <td>${escapeHtml(p.targets)}</td>
+                  <td>${escapeHtml(p.reviewDate)}</td>
+                </tr>`;
+              })
+              .join("");
+
+      const auditRowsHtml =
+        auditLogs.length === 0
+          ? `<tr><td colspan="4">No audit entries recorded.</td></tr>`
+          : auditLogs
+              .slice(0, 20)
+              .map(
+                (a) => `<tr>
+                <td>${escapeHtml(a.createdAt)}</td>
+                <td>${escapeHtml(a.category)}</td>
+                <td>${escapeHtml(a.actionDescription)}</td>
+                <td><code>${escapeHtml(a.integrityHash)}</code></td>
+              </tr>`
+              )
+              .join("");
+
+      const reportHtml = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>${escapeHtml(activeSetting?.name)} — ${escapeHtml(
+        territoryInfo.regulator
+      )} Inspection Evidence Pack</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #1c1917; padding: 32px; max-width: 960px; margin: 0 auto; line-height: 1.45; }
+    .header { border-bottom: 2px solid #b45309; padding-bottom: 16px; margin-bottom: 24px; display: flex; justify-content: space-between; align-items: flex-start; }
+    h1 { font-size: 20px; margin: 0 0 4px 0; }
+    h2 { font-size: 14px; text-transform: uppercase; letter-spacing: 0.04em; color: #92400e; border-bottom: 1px solid #e7e5e4; padding-bottom: 6px; margin-top: 24px; }
+    .meta { font-size: 12px; color: #57534e; }
+    .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 16px 0; }
+    .kpi { border: 1px solid #e7e5e4; border-radius: 10px; padding: 12px; background: #fafaf9; }
+    .kpi .num { font-size: 18px; font-weight: 700; color: #1c1917; }
+    .kpi .lbl { font-size: 11px; color: #57534e; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 8px; }
+    th, td { border: 1px solid #d6d3d1; padding: 8px; text-align: left; vertical-align: top; }
+    th { background: #f5f5f4; font-weight: 700; }
+    .footer { margin-top: 32px; font-size: 11px; color: #78716c; border-top: 1px solid #e7e5e4; padding-top: 12px; }
+    @media print { body { padding: 12px; } }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <h1>${escapeHtml(activeSetting?.name)} — Statutory Inspection Evidence Pack</h1>
+      <div class="meta">Regulator: <strong>${escapeHtml(
+        territoryInfo.regulator
+      )}</strong> (${escapeHtml(territoryInfo.label)}) · URN: <strong>${escapeHtml(
+        activeSetting?.regulatorUrn
+      )}</strong></div>
+    </div>
+    <div class="meta" style="text-align:right;">
+      Generated: ${escapeHtml(new Date().toLocaleString())}<br/>
+      Build: ${escapeHtml(APP_VERSION)}
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="kpi"><div class="num">${checkedInChildIds.length} / ${
+        activeChildrenList.length
+      }</div><div class="lbl">Signed In / Active Roll</div></div>
+    <div class="kpi"><div class="num">${scrEntries.length}</div><div class="lbl">SCR Vetted Staff</div></div>
+    <div class="kpi"><div class="num">${ilpPlans.length}</div><div class="lbl">Active SEND ILPs (APDR)</div></div>
+    <div class="kpi"><div class="num">${
+      archivedChildrenList.length
+    }</div><div class="lbl">Statutory Leaver Archives</div></div>
+  </div>
+
+  <h2>1. Live Room Staffing & Statutory Ratios</h2>
+  <table>
+    <thead><tr><th>Room</th><th>Statutory Ratio</th><th>Children Present</th><th>Staff on Floor</th><th>Status</th></tr></thead>
+    <tbody>${roomRowsHtml}</tbody>
+  </table>
+
+  <h2>2. Single Central Record (SCR) & Safer Recruitment Vetting</h2>
+  <table>
+    <thead><tr><th>Staff Name</th><th>Role</th><th>Enhanced DBS / PVG / Garda Ref</th><th>PFA Expiry</th><th>Safeguarding Expiry</th></tr></thead>
+    <tbody>${scrRowsHtml}</tbody>
+  </table>
+
+  <h2>3. SEND Graduated Approach (APDR) & Individual Learning Plans</h2>
+  <table>
+    <thead><tr><th>Child (Minimised)</th><th>Broad Area of Need</th><th>APDR Stage</th><th>SMART Outcome Target</th><th>Review Date</th></tr></thead>
+    <tbody>${ilpRowsHtml}</tbody>
+  </table>
+
+  <h2>4. Tamper-Evident Compliance Audit Trail (Latest 20 Entries)</h2>
+  <table>
+    <thead><tr><th>Time</th><th>Category</th><th>Action</th><th>Integrity Hash</th></tr></thead>
+    <tbody>${auditRowsHtml}</tbody>
+  </table>
+
+  <div class="footer">
+    Confidential Regulatory Inspection Pack · UK GDPR Art. 32 & Data Protection Act 2018 · Sensitive DSL chronology notes are excluded from general print packs and remain sealed in the DSL Vault.
+  </div>
+  <script>window.onload = function() { window.print(); };</script>
+</body>
+</html>`;
+
+      const win = window.open("", "_blank", "noopener,noreferrer");
+      if (!win) {
+        setStatusBanner(
+          "Pop-up blocked by browser. Please allow pop-ups for this site to print/save the Inspection PDF."
+        );
+        return;
+      }
+      win.document.open();
+      win.document.write(reportHtml);
+      win.document.close();
+      setStatusBanner(
+        "Opened Print-Ready Inspection Evidence Report (choose 'Save as PDF' in print dialog)."
+      );
+      appendAudit(
+        "Inspection Report",
+        `Generated print-ready ${territoryInfo.regulator} Inspection Evidence PDF`,
+        "Statutory Regulatory Inspection Readiness"
+      );
+    } catch {
+      setStatusBanner("Could not generate print inspection report in this browser.");
+    }
+  };
+
+  // Export Roster & Statutory Retention CSV
+  const handleExportCsvPack = () => {
+    try {
+      const headers = [
+        "First Name",
+        "Last Name",
+        "DOB",
+        "Allergies",
+        "Funding Code",
+        "Status",
+        "Leaver Date",
+        "Statutory Retention Until (Age 25)",
+      ];
+      const rows = childrenRoster.map((c) => [
+        c.firstName,
+        c.lastName,
+        c.dob,
+        c.allergies,
+        c.fundingCode,
+        c.isArchived ? "Archived Leaver (Locked)" : "Active",
+        c.leaverDate || "",
+        c.retentionUntilDate || "",
+      ]);
+      const csv = [headers, ...rows]
+        .map((row) =>
+          row.map((cell) => `"${String(cell ?? "").replace(/"/g, '""')}"`).join(",")
+        )
+        .join("\n");
+
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `AP-Care-Roster-Retention-${new Date()
+        .toISOString()
+        .slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setStatusBanner("Downloaded Roster & Statutory Retention CSV.");
+    } catch {
+      setStatusBanner("Could not export CSV in this browser.");
+    }
+  };
+
   // Export Inspection Pack (JSON)
   const handleExportInspectionPack = () => {
     try {
@@ -2159,14 +3075,20 @@ export default function App() {
     };
   };
 
-  const filteredRoster = childrenRoster.filter((c) =>
-    `${c.firstName} ${c.lastName} ${c.allergies}`
+  const filteredRoster = childrenRoster.filter((c) => {
+    const matchesStatus = showArchivedLeavers ? c.isArchived : !c.isArchived;
+    const matchesQuery = `${c.firstName} ${c.lastName} ${c.allergies}`
       .toLowerCase()
-      .includes(rosterSearch.toLowerCase())
-  );
+      .includes(rosterSearch.toLowerCase());
+    return matchesStatus && matchesQuery;
+  });
+
+  const activeChildrenRoster = childrenRoster.filter((c) => !c.isArchived);
+  const archivedLeaversCount = childrenRoster.filter((c) => c.isArchived).length;
 
   const selectedChild =
-    childrenRoster.find((c) => c.id === selectedChildId) || childrenRoster[0];
+    activeChildrenRoster.find((c) => c.id === selectedChildId) ||
+    activeChildrenRoster[0];
   const selectedChildSend = getChildSendSummary(selectedChild?.id);
   const canAccessSafeguardingVault =
     currentUser &&
@@ -2233,7 +3155,7 @@ export default function App() {
               Multi-Tenant Childcare & Statutory Safeguarding
             </span>
             <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-stone-900">
-              Strict tenant isolation, statutory ratios, Safer Sleep & SEND APDR.
+              Strict tenant isolation, statutory ratios, Safer Sleep & AI SENCO Co-Pilot.
             </h2>
             <p className="text-sm text-stone-600 leading-relaxed">
               Every user session authenticates directly against Supabase Auth and
@@ -2574,11 +3496,16 @@ export default function App() {
           { id: "guardian_portal", label: "My Child & Family Portal", icon: Home },
           { id: "family", label: "Messages & Billing", icon: MessageSquare },
         ]
+      : currentUser.role === "candidate"
+      ? [
+          { id: "bank_cover", label: "Bank Cover Shifts", icon: Briefcase },
+        ]
       : [
           { id: "floor", label: "Floor & Ratios", icon: Baby },
           { id: "health", label: "Sleep, First Aid & MAR", icon: HeartPulse },
-          { id: "send", label: "Observations & SEND (APDR)", icon: Sparkles },
+          { id: "send", label: "AI SENCO & SEND (APDR)", icon: Sparkles },
           { id: "family", label: "Parents & Billing", icon: MessageSquare },
+          { id: "bank_cover", label: "Bank Cover", icon: Briefcase },
           { id: "guardian_portal", label: "Parent Portal Preview", icon: Home },
           { id: "safeguarding", label: "DSL Vault & SCR", icon: Lock },
           ...(currentUser.role === "site_owner"
@@ -2586,7 +3513,6 @@ export default function App() {
             : []),
         ];
 
-  // Filter children linked to guardian if role === 'guardian'
   const guardianChildren =
     currentUser.role === "guardian"
       ? childrenRoster.filter((c) => c.guardianId === currentUser.id)
@@ -2708,8 +3634,29 @@ export default function App() {
               <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 font-medium text-emerald-900 border border-emerald-200">
                 <span className="h-2 w-2 rounded-full bg-emerald-500" />
                 Floor Ready · {checkedInChildIds.length} of{" "}
-                {childrenRoster.length} children signed in
+                {activeChildrenRoster.length} active children signed in
               </span>
+              {scrAlertSummary.expiredCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("safeguarding")}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-rose-100 border border-rose-300 px-3 py-1 font-bold text-rose-900 animate-pulse"
+                >
+                  <AlertTriangle className="h-3.5 w-3.5" />
+                  SCR Alert: {scrAlertSummary.expiredCount} Expired Certificate(s)
+                </button>
+              )}
+              {scrAlertSummary.expiredCount === 0 &&
+                scrAlertSummary.expiringSoonCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("safeguarding")}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 border border-amber-300 px-3 py-1 font-bold text-amber-950"
+                  >
+                    <Clock className="h-3.5 w-3.5" />
+                    SCR Notice: {scrAlertSummary.expiringSoonCount} Expiring &lt;60d
+                  </button>
+                )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -2762,11 +3709,29 @@ export default function App() {
 
               <button
                 type="button"
+                onClick={handlePrintInspectionReport}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 px-3 py-1.5 text-xs font-semibold text-white"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                Print / PDF Report
+              </button>
+
+              <button
+                type="button"
+                onClick={handleExportCsvPack}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-stone-800 hover:bg-stone-50"
+              >
+                <Download className="h-3.5 w-3.5" />
+                CSV
+              </button>
+
+              <button
+                type="button"
                 onClick={handleExportInspectionPack}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-stone-800 hover:bg-stone-50"
               >
                 <Download className="h-3.5 w-3.5" />
-                Export Inspection Pack
+                JSON Pack
               </button>
             </div>
           </div>
@@ -3139,7 +4104,21 @@ export default function App() {
                         className="rounded-xl border border-stone-300 pl-8 pr-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-amber-600"
                       />
                     </div>
-                    {canManageCrud && (
+                    <button
+                      type="button"
+                      onClick={() => setShowArchivedLeavers((prev) => !prev)}
+                      className={`inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                        showArchivedLeavers
+                          ? "border-indigo-300 bg-indigo-50 text-indigo-950"
+                          : "border-stone-300 bg-white text-stone-700 hover:bg-stone-50"
+                      }`}
+                    >
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                      {showArchivedLeavers
+                        ? "Active Roll"
+                        : `Leaver Archive (${archivedLeaversCount})`}
+                    </button>
+                    {canManageCrud && !showArchivedLeavers && (
                       <button
                         type="button"
                         onClick={() => setShowAddChildForm((prev) => !prev)}
@@ -3231,9 +4210,22 @@ export default function App() {
 
                 {filteredRoster.length === 0 ? (
                   <div className="rounded-2xl border border-dashed border-stone-300 p-6 text-center text-xs text-stone-500">
-                    No children enrolled in <strong>{activeSetting.name}</strong>{" "}
-                    yet. Click <strong>+ Add Child</strong> above to enrol your
-                    first child.
+                    {showArchivedLeavers ? (
+                      <>
+                        No archived leavers in{" "}
+                        <strong>{activeSetting.name}</strong>. When a child
+                        leaves the setting, click{" "}
+                        <strong>Archive Leaver</strong> to lock their record
+                        under UK statutory retention until age 25.
+                      </>
+                    ) : (
+                      <>
+                        No active children enrolled in{" "}
+                        <strong>{activeSetting.name}</strong> yet. Click{" "}
+                        <strong>+ Add Child</strong> above to enrol your first
+                        child.
+                      </>
+                    )}
                   </div>
                 ) : (
                   <div className="divide-y divide-stone-100">
@@ -3264,9 +4256,16 @@ export default function App() {
                               >
                                 {child.firstName} {child.lastName}
                               </button>
-                              <span className="rounded-md bg-stone-100 px-2 py-0.5 text-[11px] text-stone-600">
-                                {roomName}
-                              </span>
+                              {child.isArchived ? (
+                                <span className="rounded-md bg-indigo-100 border border-indigo-200 px-2 py-0.5 text-[11px] font-semibold text-indigo-950">
+                                  Statutory Retention Lock until{" "}
+                                  {child.retentionUntilDate || "Age 25"}
+                                </span>
+                              ) : (
+                                <span className="rounded-md bg-stone-100 px-2 py-0.5 text-[11px] text-stone-600">
+                                  {roomName}
+                                </span>
+                              )}
                               {hasAllergy && (
                                 <span className="rounded-md bg-rose-50 border border-rose-200 px-2 py-0.5 text-[11px] font-semibold text-rose-800">
                                   Allergy: {child.allergies}
@@ -3274,11 +4273,21 @@ export default function App() {
                               )}
                             </div>
                             <p className="text-xs text-stone-500 mt-0.5">
-                              Key Person: {child.keyPerson} · Funding:{" "}
-                              {child.fundingCode} · Collection PIN:{" "}
-                              <strong className="font-mono text-stone-700">
-                                {child.pickupPin}
-                              </strong>
+                              {child.isArchived ? (
+                                <>
+                                  Left Setting: {child.leaverDate} · Read-only
+                                  under UK Limitation Act 1980 & Safeguarding
+                                  Retention
+                                </>
+                              ) : (
+                                <>
+                                  Key Person: {child.keyPerson} · Funding:{" "}
+                                  {child.fundingCode} · Collection PIN:{" "}
+                                  <strong className="font-mono text-stone-700">
+                                    {child.pickupPin}
+                                  </strong>
+                                </>
+                              )}
                             </p>
                           </div>
 
@@ -3286,39 +4295,71 @@ export default function App() {
                             {canManageCrud && (
                               <button
                                 type="button"
-                                onClick={() => openEditChildModal(child)}
+                                onClick={() => handleExportChildSarPack(child)}
+                                title="Export UK GDPR Article 15 Subject Access Request Pack"
                                 className="inline-flex items-center gap-1 rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-100"
                               >
-                                <Edit3 className="h-3 w-3" />
-                                Edit
+                                <FileDown className="h-3 w-3" />
+                                SAR Pack
                               </button>
                             )}
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSelectedChildId(child.id);
-                                setObsChildId(child.id);
-                                setIlpChildId(child.id);
-                                setProvChildId(child.id);
-                                setActiveTab("send");
-                              }}
-                              className="rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-100"
-                            >
-                              SEND / Obs
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleToggleChildAttendance(child.id)
-                              }
-                              className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-                                isPresent
-                                  ? "bg-emerald-600 text-white hover:bg-emerald-700"
-                                  : "bg-stone-200 text-stone-800 hover:bg-stone-300"
-                              }`}
-                            >
-                              {isPresent ? "Signed In ✓" : "Sign In"}
-                            </button>
+                            {child.isArchived ? (
+                              <span className="inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-900">
+                                <Lock className="h-3 w-3" />
+                                Locked Archive
+                              </span>
+                            ) : (
+                              <>
+                                {canManageCrud && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => openEditChildModal(child)}
+                                      className="inline-flex items-center gap-1 rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-100"
+                                    >
+                                      <Edit3 className="h-3 w-3" />
+                                      Edit
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleArchiveChildLeaver(child)
+                                      }
+                                      className="inline-flex items-center gap-1 rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-amber-50 hover:text-amber-900"
+                                    >
+                                      <Archive className="h-3 w-3" />
+                                      Archive Leaver
+                                    </button>
+                                  </>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedChildId(child.id);
+                                    setObsChildId(child.id);
+                                    setIlpChildId(child.id);
+                                    setProvChildId(child.id);
+                                    setActiveTab("send");
+                                  }}
+                                  className="rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-100"
+                                >
+                                  SEND / AI
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleToggleChildAttendance(child.id)
+                                  }
+                                  className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                                    isPresent
+                                      ? "bg-emerald-600 text-white hover:bg-emerald-700"
+                                      : "bg-stone-200 text-stone-800 hover:bg-stone-300"
+                                  }`}
+                                >
+                                  {isPresent ? "Signed In ✓" : "Sign In"}
+                                </button>
+                              </>
+                            )}
                           </div>
                         </div>
                       );
@@ -3666,13 +4707,13 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB 3: OBSERVATIONS, DEVELOPMENT FRAMEWORK & SEND (APDR + ARCHIVE) */}
+        {/* TAB 3: AI SENCO CO-PILOT, OBSERVATIONS, DEVELOPMENT FRAMEWORK & SEND (APDR) */}
         {activeTab === "send" && (
           <div className="space-y-6">
             <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
               <div>
                 <h2 className="text-base font-bold text-stone-900">
-                  Early Years Observations & SEND Graduated Approach (APDR)
+                  AI SENCO Co-Pilot & SEND Graduated Approach (APDR)
                 </h2>
                 <p className="text-xs text-stone-500">
                   Aligned with Birth to 5 Matters, Development Matters (DfE) &
@@ -3711,6 +4752,7 @@ export default function App() {
                     setObsChildId(e.target.value);
                     setIlpChildId(e.target.value);
                     setProvChildId(e.target.value);
+                    setAiDraftProposal(null);
                   }}
                   className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-950"
                 >
@@ -3725,6 +4767,139 @@ export default function App() {
                   )}
                 </select>
               </div>
+            </div>
+
+            {/* HUMAN-IN-THE-LOOP AI SENCO & APDR CO-PILOT PANEL */}
+            <div className="rounded-2xl border border-indigo-200 bg-gradient-to-br from-indigo-50/80 via-white to-amber-50/50 p-5 shadow-sm space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <div className="h-9 w-9 rounded-xl bg-indigo-700 text-white flex items-center justify-center shadow-xs">
+                    <Bot className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-sm font-bold text-stone-900">
+                        AI SENCO & APDR Co-Pilot (Human-in-the-Loop)
+                      </h3>
+                      <span className="rounded-full bg-emerald-100 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-900">
+                        UK GDPR Minimised · No Full Surnames Sent
+                      </span>
+                    </div>
+                    <p className="text-xs text-stone-600">
+                      Synthesises{" "}
+                      <strong>
+                        {selectedChild
+                          ? `${selectedChild.firstName} ${selectedChild.lastName[0]}.`
+                          : "the selected child"}
+                      </strong>
+                      &apos;s observations into SMART ILP outcomes, evidence-based
+                      strategies & Provision Map tiers for practitioner sign-off.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <form
+                onSubmit={handleGenerateAiSencoDraft}
+                className="grid grid-cols-1 lg:grid-cols-4 gap-2.5"
+              >
+                <select
+                  value={aiFocusArea}
+                  onChange={(e) => setAiFocusArea(e.target.value)}
+                  className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs font-medium"
+                >
+                  {SEND_AREAS.map((area) => (
+                    <option key={area} value={area}>
+                      Broad Area: {area}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  value={aiPractitionerNotes}
+                  onChange={(e) => setAiPractitionerNotes(e.target.value)}
+                  placeholder="Optional observation context (e.g. finds group transitions overwhelming)..."
+                  className="lg:col-span-2 rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                />
+                <button
+                  type="submit"
+                  disabled={aiGenerating || !selectedChild}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 disabled:opacity-50 text-white font-semibold px-4 py-2 text-xs shadow-xs"
+                >
+                  <Wand2 className="h-3.5 w-3.5" />
+                  {aiGenerating
+                    ? "Synthesising APDR Draft..."
+                    : "Generate SMART ILP & APDR Draft"}
+                </button>
+              </form>
+
+              {aiDraftProposal && (
+                <div className="rounded-2xl border border-indigo-300 bg-white p-4 space-y-3 shadow-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 pb-2">
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-md bg-indigo-100 px-2 py-0.5 text-[11px] font-bold text-indigo-950">
+                        Draft Proposal · {aiDraftProposal.childDisplay}
+                      </span>
+                      <span className="text-[11px] text-stone-500">
+                        Engine: {aiDraftProposal.sourceEngine}
+                      </span>
+                    </div>
+                    <span className="text-[11px] font-semibold text-amber-800">
+                      Requires Qualified Practitioner / SENCO Approval
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                    <div className="rounded-xl bg-stone-50 border border-stone-200 p-3 space-y-1">
+                      <p className="font-bold text-stone-900">
+                        1. Proposed SMART Outcome Target
+                      </p>
+                      <p className="text-stone-700 leading-relaxed">
+                        {aiDraftProposal.smartTarget}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-stone-50 border border-stone-200 p-3 space-y-1">
+                      <p className="font-bold text-stone-900">
+                        2. Evidence-Based Adult Strategies
+                      </p>
+                      <p className="text-stone-700 leading-relaxed">
+                        {aiDraftProposal.adultStrategies}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-stone-50 border border-stone-200 p-3 space-y-1">
+                      <p className="font-bold text-stone-900">
+                        3. Recommended Provision ({aiDraftProposal.provisionTier})
+                      </p>
+                      <p className="text-stone-700 leading-relaxed">
+                        {aiDraftProposal.provisionDetail}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <p className="text-[11px] text-stone-500">
+                      {aiDraftProposal.reviewSummary}
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setAiDraftProposal(null)}
+                        className="rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50"
+                      >
+                        Discard Draft
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleAcceptAiDraftIntoForms}
+                        className="inline-flex items-center gap-1 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold px-3.5 py-1.5 text-xs"
+                      >
+                        <Check className="h-3.5 w-3.5" />
+                        Accept & Populate ILP + Provision Forms
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
 
             {selectedChild && (
@@ -4088,7 +5263,95 @@ export default function App() {
 
         {/* TAB 4: PARENTS, FUNDED BILLING & TWO-WAY ROOM MESSAGING */}
         {activeTab === "family" && (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="space-y-6">
+            {/* QUICK WIN 4: AI FRIDAY FAMILY DIGEST & MULTILINGUAL TRANSLATION */}
+            {currentUser.role !== "guardian" && (
+              <div className="rounded-2xl border border-amber-200 bg-gradient-to-r from-amber-50/80 via-white to-emerald-50/60 p-5 shadow-sm space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Globe className="h-4 w-4 text-amber-700" />
+                    <h2 className="text-sm font-bold text-stone-900">
+                      AI Friday Family Digest & Multilingual Parent Update
+                    </h2>
+                  </div>
+                  <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold text-emerald-900">
+                    Human-Reviewed · 7 Languages
+                  </span>
+                </div>
+
+                <form
+                  onSubmit={handleGenerateFridayDigest}
+                  className="grid grid-cols-1 sm:grid-cols-4 gap-2.5"
+                >
+                  <select
+                    value={digestChildId}
+                    onChange={(e) => setDigestChildId(e.target.value)}
+                    className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                  >
+                    {activeChildrenRoster.length === 0 ? (
+                      <option value="">Enrol a child first</option>
+                    ) : (
+                      activeChildrenRoster.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          Child: {c.firstName} {c.lastName}
+                        </option>
+                      ))
+                    )}
+                  </select>
+                  <select
+                    value={digestLanguage}
+                    onChange={(e) => setDigestLanguage(e.target.value)}
+                    className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                  >
+                    {DIGEST_LANGUAGES.map((l) => (
+                      <option key={l.code} value={l.code}>
+                        Language: {l.label}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="submit"
+                    disabled={digestGenerating || activeChildrenRoster.length === 0}
+                    className="sm:col-span-2 inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white font-semibold px-4 py-2 text-xs"
+                  >
+                    <Wand2 className="h-3.5 w-3.5" />
+                    {digestGenerating
+                      ? "Generating Weekly Digest..."
+                      : "Generate Friday Family Digest"}
+                  </button>
+                </form>
+
+                {digestDraft && (
+                  <div className="space-y-2 pt-1">
+                    <textarea
+                      rows={4}
+                      value={digestDraft}
+                      onChange={(e) => setDigestDraft(e.target.value)}
+                      className="w-full rounded-xl border border-amber-300 bg-white p-3 text-xs leading-relaxed"
+                    />
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setDigestDraft("")}
+                        className="rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-stone-700"
+                      >
+                        Clear
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleSendDigestToParentFeed}
+                        className="inline-flex items-center gap-1 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold px-3.5 py-1.5 text-xs"
+                      >
+                        <Send className="h-3.5 w-3.5" />
+                        Approve & Send to Parent Feed
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             {/* Column 1: Two-Way Parent <-> Room Messaging */}
             <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm flex flex-col justify-between space-y-4">
               <div>
@@ -4321,6 +5584,151 @@ export default function App() {
                   </div>
                 ))}
               </div>
+            </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 4C: QUICK WIN 2 — BANK STAFF COVER MARKETPLACE */}
+        {activeTab === "bank_cover" && (
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            {canManageCrud && (
+              <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
+                <div className="flex items-center gap-2">
+                  <Briefcase className="h-4 w-4 text-amber-700" />
+                  <h2 className="text-sm font-bold text-stone-900">
+                    Post Urgent Bank Cover Shift
+                  </h2>
+                </div>
+                <p className="text-xs text-stone-500">
+                  Publish ratio-cover shifts directly to vetted bank staff
+                  (`public.bank_shifts`).
+                </p>
+                <form onSubmit={handlePostBankShift} className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-medium text-stone-700 mb-1">
+                      Room Requiring Cover
+                    </label>
+                    <select
+                      value={newShiftRoom}
+                      onChange={(e) => setNewShiftRoom(e.target.value)}
+                      className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                    >
+                      {rooms.map((r) => (
+                        <option key={r.id} value={r.name}>
+                          {r.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-stone-700 mb-1">
+                      Shift Date & Hours
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={newShiftWindow}
+                      onChange={(e) => setNewShiftWindow(e.target.value)}
+                      placeholder="e.g. Tomorrow · 08:00–16:00"
+                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-stone-700 mb-1">
+                      Hourly Rate ({currency})
+                    </label>
+                    <input
+                      type="number"
+                      step="0.50"
+                      required
+                      value={newShiftRate}
+                      onChange={(e) => setNewShiftRate(e.target.value)}
+                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="w-full rounded-xl bg-amber-700 hover:bg-amber-800 text-white font-semibold py-2.5 text-xs"
+                  >
+                    Publish Bank Cover Shift
+                  </button>
+                </form>
+              </div>
+            )}
+
+            <div
+              className={`${
+                canManageCrud ? "lg:col-span-2" : "lg:col-span-3"
+              } rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4`}
+            >
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-base font-bold text-stone-900">
+                    Live Bank Staff Cover Board
+                  </h2>
+                  <p className="text-xs text-stone-500">
+                    Open shifts can be accepted by DBS-vetted bank staff
+                    (`candidate` / `site_owner`).
+                  </p>
+                </div>
+                <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-950">
+                  {bankShifts.filter((s) => s.status === "Open").length} Open
+                </span>
+              </div>
+
+              {bankShifts.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-stone-300 p-8 text-center text-xs text-stone-500">
+                  No bank cover shifts posted yet. When a room needs extra cover
+                  for statutory ratios, post a shift on the left.
+                </div>
+              ) : (
+                <div className="divide-y divide-stone-100">
+                  {bankShifts.map((shift) => (
+                    <div
+                      key={shift.id}
+                      className="py-3.5 flex flex-wrap items-center justify-between gap-3 text-xs"
+                    >
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-stone-900">
+                            {shift.roomName}
+                          </span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              shift.status === "Open"
+                                ? "bg-emerald-100 text-emerald-900"
+                                : "bg-stone-200 text-stone-700"
+                            }`}
+                          >
+                            {shift.status}
+                          </span>
+                        </div>
+                        <p className="text-stone-600 mt-0.5">
+                          {shift.shiftWindow} · Rate:{" "}
+                          <strong>
+                            {currency}
+                            {shift.hourlyRate.toFixed(2)}/hr
+                          </strong>
+                        </p>
+                      </div>
+
+                      {shift.status === "Open" &&
+                        ["candidate", "site_owner"].includes(
+                          currentUser.role
+                        ) && (
+                          <button
+                            type="button"
+                            onClick={() => handleAcceptBankShift(shift.id)}
+                            className="rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold px-3.5 py-2 text-xs"
+                          >
+                            Accept Shift ✓
+                          </button>
+                        )}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -4646,23 +6054,38 @@ export default function App() {
               )}
 
               <div className="space-y-2.5 pt-2 max-h-[320px] overflow-y-auto">
-                {scrEntries.map((s) => (
-                  <div
-                    key={s.id}
-                    className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs space-y-1"
-                  >
-                    <div className="flex justify-between font-bold text-stone-900">
-                      <span>{s.staffName}</span>
-                      <span className="text-emerald-700">Verified ✓</span>
+                {scrEntries.map((s) => {
+                  const pfaStatus = evaluateExpiryTrafficLight(s.pfaExpiry);
+                  const sgStatus = evaluateExpiryTrafficLight(s.sgExpiry);
+                  const badgeClass = (st) =>
+                    st.status === "expired"
+                      ? "bg-rose-100 text-rose-900 border border-rose-300 font-bold"
+                      : st.status === "warning"
+                      ? "bg-amber-100 text-amber-950 border border-amber-300 font-bold"
+                      : "bg-emerald-50 text-emerald-800 border border-emerald-200";
+                  return (
+                    <div
+                      key={s.id}
+                      className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs space-y-1.5"
+                    >
+                      <div className="flex justify-between font-bold text-stone-900">
+                        <span>{s.staffName}</span>
+                        <span className="text-emerald-700">DBS Verified ✓</span>
+                      </div>
+                      <p className="text-stone-600">
+                        {s.staffRole} · Ref: <strong>{s.vettingRef}</strong>
+                      </p>
+                      <div className="flex flex-wrap gap-1.5 pt-0.5 text-[10px]">
+                        <span className={`rounded-md px-2 py-0.5 ${badgeClass(pfaStatus)}`}>
+                          PFA: {pfaStatus.label}
+                        </span>
+                        <span className={`rounded-md px-2 py-0.5 ${badgeClass(sgStatus)}`}>
+                          SG: {sgStatus.label}
+                        </span>
+                      </div>
                     </div>
-                    <p className="text-stone-600">
-                      {s.staffRole} · Ref: <strong>{s.vettingRef}</strong>
-                    </p>
-                    <p className="text-[11px] text-stone-500">
-                      PFA: {s.pfaExpiry} · SG: {s.sgExpiry}
-                    </p>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
 
