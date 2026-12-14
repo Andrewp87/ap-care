@@ -52,21 +52,22 @@ const APP_VERSION = "4.6.2-PUSH2-ONE-PAGE-PROFILES";
 const SUPABASE_URL =
   (typeof process !== "undefined" &&
     (process.env?.NEXT_PUBLIC_SUPABASE_URL ||
+      process.env?.VITE_SUPABASE_URL ||
       process.env?.REACT_APP_SUPABASE_URL)) ||
-  (typeof import.meta !== "undefined" && import.meta.env?.VITE_SUPABASE_URL) ||
   "https://znyvqgtzzfgwddvoixgd.supabase.co";
 
 const SUPABASE_ANON_KEY =
   (typeof process !== "undefined" &&
     (process.env?.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+      process.env?.VITE_SUPABASE_ANON_KEY ||
       process.env?.REACT_APP_SUPABASE_ANON_KEY)) ||
-  (typeof import.meta !== "undefined" &&
-    import.meta.env?.VITE_SUPABASE_ANON_KEY) ||
   "PASTE_YOUR_REAL_SUPABASE_ANON_KEY_HERE";
 
 const AI_SENCO_ENDPOINT =
-  (typeof process !== "undefined" && process.env?.NEXT_PUBLIC_AI_SENCO_ENDPOINT) ||
-  (typeof import.meta !== "undefined" && import.meta.env?.VITE_AI_SENCO_ENDPOINT) ||
+  (typeof process !== "undefined" &&
+    (process.env?.NEXT_PUBLIC_AI_SENCO_ENDPOINT ||
+      process.env?.VITE_AI_SENCO_ENDPOINT ||
+      process.env?.REACT_APP_AI_SENCO_ENDPOINT)) ||
   "";
 
 const TERRITORY_RULES = {
