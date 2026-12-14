@@ -61,7 +61,7 @@ const SUPABASE_ANON_KEY =
     (process.env?.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
       process.env?.VITE_SUPABASE_ANON_KEY ||
       process.env?.REACT_APP_SUPABASE_ANON_KEY)) ||
-  "PASTE_YOUR_REAL_SUPABASE_ANON_KEY_HERE";
+  "sb_publishable_SNS5TID7TmDhJV82uEy9vg_Jf0lRZ0Z";
 
 const AI_SENCO_ENDPOINT =
   (typeof process !== "undefined" &&
@@ -3294,6 +3294,586 @@ export default function APCareLiveApp() {
                     </p>
                   </div>
                 ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ================================================================ */}
+        {/* TAB 3: OBSERVATIONS (COETL + HOME OBS), AI SENCO & SEND (APDR)    */}
+        {/* ================================================================ */}
+        {activeTab === "send" && (
+          <div className="space-y-6">
+            {/* Child Focus & Framework Bar */}
+            <div className="rounded-2xl border border-indigo-200 bg-gradient-to-r from-indigo-50/70 via-white to-amber-50/50 p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2">
+                  <Sparkles className="h-4 w-4 text-indigo-700" />
+                  <h2 className="text-base font-bold text-stone-900">
+                    Observations, CoETL &amp; SEND Graduated Approach (APDR)
+                  </h2>
+                </div>
+                <p className="text-xs text-stone-600 mt-0.5">
+                  Record EYFS observations with Characteristics of Effective Teaching
+                  &amp; Learning, approve parent home observations, and run the
+                  human-in-the-loop AI SENCO Co-Pilot.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={selectedChild?.id || ""}
+                  onChange={(e) => {
+                    setSelectedChildId(e.target.value);
+                    setObsChildId(e.target.value);
+                    setIlpChildId(e.target.value);
+                    setProvChildId(e.target.value);
+                  }}
+                  className="rounded-xl border border-indigo-300 bg-white px-3 py-2 text-xs font-semibold text-indigo-950"
+                >
+                  {activeChildrenRoster.length === 0 ? (
+                    <option value="">No child enrolled</option>
+                  ) : (
+                    activeChildrenRoster.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        Focus Child: {c.firstName} {c.lastName}
+                      </option>
+                    ))
+                  )}
+                </select>
+                <select
+                  value={frameworkMode}
+                  onChange={(e) => setFrameworkMode(e.target.value)}
+                  className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs font-semibold text-stone-700"
+                >
+                  <option value="birth_to_5_matters">Birth to 5 Matters</option>
+                  <option value="development_matters">
+                    Development Matters (DfE)
+                  </option>
+                  <option value="custom_setting_doc">Custom Curriculum</option>
+                </select>
+                {frameworkMode === "custom_setting_doc" && (
+                  <input
+                    type="text"
+                    value={customFrameworkTitle}
+                    onChange={(e) => setCustomFrameworkTitle(e.target.value)}
+                    placeholder="Custom Framework Name"
+                    className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                  />
+                )}
+              </div>
+            </div>
+
+            {/* PUSH 1: Pending Parent Home Observations Approval Queue */}
+            {pendingHomeObservations.length > 0 && (
+              <div className="rounded-2xl border border-emerald-300 bg-emerald-50/70 p-5 shadow-sm space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Home className="h-4 w-4 text-emerald-800" />
+                    <h3 className="text-sm font-bold text-emerald-950">
+                      Parent Home Observations Awaiting Key Person Review (
+                      {pendingHomeObservations.length})
+                    </h3>
+                  </div>
+                  <select
+                    value={homeObsApprovalFramework}
+                    onChange={(e) => setHomeObsApprovalFramework(e.target.value)}
+                    className="rounded-xl border border-emerald-300 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-950"
+                  >
+                    <option value="Birth to 5 Matters">
+                      Link to: Birth to 5 Matters
+                    </option>
+                    <option value="Development Matters (DfE)">
+                      Link to: Development Matters (DfE)
+                    </option>
+                    <option value={customFrameworkTitle}>
+                      Link to: {customFrameworkTitle}
+                    </option>
+                  </select>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {pendingHomeObservations.map((ho) => {
+                    const ch = childrenRoster.find((c) => c.id === ho.childId);
+                    return (
+                      <div
+                        key={ho.id}
+                        className="rounded-xl border border-emerald-200 bg-white p-3.5 text-xs space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-stone-900">
+                            {ch ? `${ch.firstName} ${ch.lastName}` : "Child"} ·{" "}
+                            {ho.developmentalArea}
+                          </span>
+                          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900">
+                            Pending Review
+                          </span>
+                        </div>
+                        <p className="text-stone-700">{ho.whatChildCanDo}</p>
+                        {ho.evidenceAttachmentLabel && (
+                          <p className="text-[11px] text-indigo-700 font-semibold">
+                            📷 {ho.evidenceAttachmentLabel}
+                          </p>
+                        )}
+                        <div className="flex items-center justify-between pt-1">
+                          <span className="text-[10px] text-stone-500">
+                            {ho.parentCarerContribution}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleApproveHomeObservation(
+                                ho.id,
+                                homeObsApprovalFramework
+                              )
+                            }
+                            className="rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white px-3 py-1.5 text-[11px] font-semibold"
+                          >
+                            Approve &amp; Link ✓
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Human-in-the-Loop AI SENCO Co-Pilot */}
+            {selectedChild && (
+              <div className="rounded-2xl border border-indigo-200 bg-white p-5 shadow-sm space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="h-4 w-4 text-indigo-700" />
+                    <h3 className="text-sm font-bold text-stone-900">
+                      Human-in-the-Loop AI SENCO &amp; APDR Co-Pilot (UK GDPR Minimised)
+                    </h3>
+                  </div>
+                  <span className="rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-[10px] font-bold text-indigo-900">
+                    Anonymised Subject: {selectedChild.firstName}{" "}
+                    {selectedChild.lastName?.[0] || ""}.
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                  <select
+                    value={aiSencoArea}
+                    onChange={(e) => setAiSencoArea(e.target.value)}
+                    className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                  >
+                    {SEND_AREAS.map((area) => (
+                      <option key={area} value={area}>
+                        {area}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    value={aiPractitionerContext}
+                    onChange={(e) => setAiPractitionerContext(e.target.value)}
+                    placeholder="Optional practitioner notes (no surnames or DOBs)..."
+                    className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                  />
+                  <button
+                    type="button"
+                    disabled={isGeneratingAi}
+                    onClick={handleGenerateAiSencoDraft}
+                    className="rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white font-semibold px-4 py-2 text-xs disabled:opacity-60"
+                  >
+                    {isGeneratingAi
+                      ? "Synthesising EYFS/SEND Draft..."
+                      : "Generate AI SENCO Draft ✨"}
+                  </button>
+                </div>
+
+                {aiDraftProposal && (
+                  <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-4 text-xs space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-indigo-950">
+                        Draft Proposal ({aiDraftProposal.areaOfNeed})
+                      </span>
+                      <span className="text-[10px] font-semibold text-indigo-700">
+                        {aiDraftProposal.engineLabel}
+                      </span>
+                    </div>
+                    <p className="text-stone-800">
+                      <strong>SMART Target:</strong> {aiDraftProposal.smartTarget}
+                    </p>
+                    <p className="text-stone-800">
+                      <strong>Adult Strategies:</strong>{" "}
+                      {aiDraftProposal.strategies}
+                    </p>
+                    <p className="text-stone-800">
+                      <strong>Provision Suggestion:</strong>{" "}
+                      {aiDraftProposal.provisionSuggestion}
+                    </p>
+                    <div className="pt-1 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={handleAcceptAiDraftIntoForms}
+                        className="rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold px-3.5 py-1.5 text-xs"
+                      >
+                        Accept &amp; Populate ILP + Provision Forms ✓
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Main 2-Column Workspace: Observations + CoETL (Left) | ILPs & Provision (Right) */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {/* Left Column: Practitioner Observation + CoETL Form & Feed */}
+              <div className="space-y-4">
+                <form
+                  onSubmit={handleAddObservation}
+                  className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3"
+                >
+                  <h3 className="text-sm font-bold text-stone-900">
+                    Record Practitioner Observation &amp; CoETL
+                  </h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <select
+                      value={obsDevArea}
+                      onChange={(e) => setObsDevArea(e.target.value)}
+                      className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                    >
+                      {DEVELOPMENTAL_AREAS.map((a) => (
+                        <option key={a} value={a}>
+                          {a}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={obsSendArea}
+                      onChange={(e) => setObsSendArea(e.target.value)}
+                      className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                    >
+                      <option value="">No SEND Area Link</option>
+                      {SEND_AREAS.map((a) => (
+                        <option key={a} value={a}>
+                          SEND: {a}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* PUSH 1: Multi-Select Characteristics of Effective Teaching & Learning */}
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-3 space-y-2">
+                    <p className="text-[11px] font-bold text-amber-950">
+                      Characteristics of Effective Teaching &amp; Learning (Select
+                      one or more)
+                    </p>
+                    {COETL_GROUPS.map((group) => (
+                      <div key={group.category} className="space-y-1">
+                        <p className="text-[10px] font-bold uppercase tracking-wide text-stone-600">
+                          {group.category}
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {group.items.map((tag) => {
+                            const active = obsCoetlSelected.includes(tag);
+                            return (
+                              <button
+                                key={tag}
+                                type="button"
+                                onClick={() => handleToggleCoetlTag(tag)}
+                                className={`rounded-lg border px-2 py-1 text-[10px] font-semibold transition ${
+                                  active
+                                    ? "border-amber-700 bg-amber-700 text-white"
+                                    : "border-stone-300 bg-white text-stone-700 hover:bg-amber-50"
+                                }`}
+                              >
+                                {active ? "★ " : "+ "}
+                                {tag.split(" – ")[1] || tag}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <textarea
+                    rows={2}
+                    required
+                    value={obsCanDo}
+                    onChange={(e) => setObsCanDo(e.target.value)}
+                    placeholder="What the child can do / observed learning..."
+                    className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
+                  />
+                  <input
+                    type="text"
+                    value={obsDifficult}
+                    onChange={(e) => setObsDifficult(e.target.value)}
+                    placeholder="Any emerging barriers / finding difficult (optional)"
+                    className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                  />
+                  <input
+                    type="text"
+                    required
+                    value={obsNextSteps}
+                    onChange={(e) => setObsNextSteps(e.target.value)}
+                    placeholder="Next steps / adult scaffolding..."
+                    className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                  />
+                  <input
+                    type="text"
+                    value={obsParentVoice}
+                    onChange={(e) => setObsParentVoice(e.target.value)}
+                    placeholder="Parent / carer voice (optional)"
+                    className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                  />
+                  <button
+                    type="submit"
+                    className="w-full rounded-xl bg-amber-700 hover:bg-amber-800 text-white font-semibold py-2 text-xs"
+                  >
+                    Save Observation to Learning Journey
+                  </button>
+                </form>
+
+                {/* Learning Journey Feed */}
+                <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3">
+                  <h3 className="text-sm font-bold text-stone-900">
+                    Learning Journey Observations (
+                    {selectedChildSend.observations.length})
+                  </h3>
+                  {selectedChildSend.observations.length === 0 ? (
+                    <p className="text-xs text-stone-500">
+                      No observations recorded for this child yet.
+                    </p>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {selectedChildSend.observations.map((obs) => (
+                        <div
+                          key={obs.id}
+                          className={`rounded-xl border p-3 text-xs space-y-1.5 ${
+                            obs.sourceType === "parent_home"
+                              ? "border-emerald-200 bg-emerald-50/40"
+                              : "border-stone-200 bg-stone-50"
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-bold text-stone-900">
+                              {obs.developmentalArea}
+                            </span>
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                obs.sourceType === "parent_home"
+                                  ? "bg-emerald-100 text-emerald-900"
+                                  : "bg-indigo-100 text-indigo-900"
+                              }`}
+                            >
+                              {obs.sourceType === "parent_home"
+                                ? "🏡 Home Observation (Parent Contribution)"
+                                : "Practitioner Assessment"}
+                            </span>
+                          </div>
+                          <p className="text-stone-800">{obs.whatChildCanDo}</p>
+                          {obs.findingDifficult && (
+                            <p className="text-rose-800">
+                              <strong>Barrier:</strong> {obs.findingDifficult}
+                            </p>
+                          )}
+                          <p className="text-stone-600">
+                            <strong>Next Steps:</strong> {obs.nextSteps}
+                          </p>
+                          {obs.coetlTags && obs.coetlTags.length > 0 && (
+                            <div className="flex flex-wrap gap-1 pt-1">
+                              {obs.coetlTags.map((tag) => (
+                                <span
+                                  key={tag}
+                                  className="rounded-full bg-amber-100 border border-amber-200 px-2 py-0.5 text-[10px] font-semibold text-amber-950"
+                                >
+                                  ★ {tag}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                          <p className="text-[10px] text-stone-500">
+                            {obs.observationDate} · {obs.frameworkUsed}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Right Column: ILPs (APDR) & Graduated Provision Records */}
+              <div className="space-y-4">
+                <form
+                  onSubmit={handleAddIlp}
+                  className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-2.5"
+                >
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-bold text-stone-900">
+                      Individual Learning Plan (ILP / APDR)
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setShowArchivedIlps((p) => !p)}
+                      className="text-[11px] font-semibold text-indigo-700 hover:underline"
+                    >
+                      {showArchivedIlps ? "Hide Archived" : "Show Archived"}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <select
+                      value={ilpAreaOfNeed}
+                      onChange={(e) => setIlpAreaOfNeed(e.target.value)}
+                      className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                    >
+                      {SEND_AREAS.map((a) => (
+                        <option key={a} value={a}>
+                          {a}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="date"
+                      value={ilpReviewDate}
+                      onChange={(e) => setIlpReviewDate(e.target.value)}
+                      className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <textarea
+                    rows={2}
+                    required
+                    value={ilpTargets}
+                    onChange={(e) => setIlpTargets(e.target.value)}
+                    placeholder="SMART Outcome Target..."
+                    className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
+                  />
+                  <textarea
+                    rows={2}
+                    value={ilpStrategies}
+                    onChange={(e) => setIlpStrategies(e.target.value)}
+                    placeholder="Evidence-based adult strategies..."
+                    className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
+                  />
+                  <button
+                    type="submit"
+                    className="w-full rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white font-semibold py-2 text-xs"
+                  >
+                    Save Individual Learning Plan
+                  </button>
+
+                  <div className="space-y-2 pt-2">
+                    {selectedChildSend.ilps.map((plan) => (
+                      <div
+                        key={plan.id}
+                        className="rounded-xl border border-indigo-100 bg-indigo-50/40 p-3 text-xs space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-indigo-950">
+                            {plan.areaOfNeed}
+                          </span>
+                          <span className="rounded-full bg-indigo-700 text-white px-2 py-0.5 text-[10px] font-bold">
+                            Stage: {plan.apdrStage}
+                          </span>
+                        </div>
+                        <p className="text-stone-800">
+                          <strong>Target:</strong> {plan.targets}
+                        </p>
+                        <p className="text-stone-600">
+                          <strong>Strategies:</strong> {plan.strategies}
+                        </p>
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                          <span className="text-[10px] text-stone-500">
+                            Review: {plan.reviewDate || "Scheduled"}
+                          </span>
+                          <div className="flex gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleAdvanceApdrStage(plan)}
+                              className="rounded-lg bg-white border border-indigo-300 px-2 py-0.5 text-[10px] font-semibold text-indigo-900"
+                            >
+                              Advance APDR →
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleArchiveIlp(plan)}
+                              className="rounded-lg bg-white border border-stone-300 px-2 py-0.5 text-[10px] font-semibold text-stone-700"
+                            >
+                              {plan.isArchived ? "Restore" : "Archive"}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </form>
+
+                {/* Graduated Provision Records */}
+                <form
+                  onSubmit={handleAddProvision}
+                  className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-2.5"
+                >
+                  <div className="flex items-center gap-2">
+                    <Layers className="h-4 w-4 text-emerald-700" />
+                    <h3 className="text-sm font-bold text-stone-900">
+                      Graduated Provision Map Support
+                    </h3>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <select
+                      value={provTier}
+                      onChange={(e) => setProvTier(e.target.value)}
+                      className="rounded-xl border border-stone-300 bg-white px-2.5 py-2 text-xs"
+                    >
+                      {PROVISION_TIERS.map((t) => (
+                        <option key={t} value={t}>
+                          {t}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      value={provFrequency}
+                      onChange={(e) => setProvFrequency(e.target.value)}
+                      placeholder="Frequency"
+                      className="rounded-xl border border-stone-300 px-2.5 py-2 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={provDuration}
+                      onChange={(e) => setProvDuration(e.target.value)}
+                      placeholder="Duration"
+                      className="rounded-xl border border-stone-300 px-2.5 py-2 text-xs"
+                    />
+                  </div>
+                  <input
+                    type="text"
+                    required
+                    value={provDesc}
+                    onChange={(e) => setProvDesc(e.target.value)}
+                    placeholder="Intervention / support description..."
+                    className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                  />
+                  <button
+                    type="submit"
+                    className="w-full rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold py-2 text-xs"
+                  >
+                    Add Provision Record
+                  </button>
+
+                  <div className="space-y-2 pt-2">
+                    {selectedChildSend.provisionRecords.map((pr) => (
+                      <div
+                        key={pr.id}
+                        className="rounded-xl border border-emerald-100 bg-emerald-50/50 p-3 text-xs space-y-0.5"
+                      >
+                        <div className="flex justify-between font-bold text-emerald-950">
+                          <span>{pr.provisionTier} Provision</span>
+                          <span>
+                            {pr.frequency} · {pr.duration}
+                          </span>
+                        </div>
+                        <p className="text-stone-800">{pr.supportDescription}</p>
+                        <p className="text-[10px] text-emerald-800 font-semibold">
+                          Impact: {pr.impactStatus}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </form>
               </div>
             </div>
           </div>
