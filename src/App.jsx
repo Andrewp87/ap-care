@@ -860,6 +860,8 @@ function APCareLiveAppContent() {
   const [pendingSyncQueue, setPendingSyncQueue] = useState([]);
   const [lastUndoAction, setLastUndoAction] = useState(null);
   const [showChildSnapshot, setShowChildSnapshot] = useState(false);
+  const [snapshotCopied, setSnapshotCopied] = useState(false);
+  const [showUrgentOnlyQueue, setShowUrgentOnlyQueue] = useState(false);
 
   useEffect(() => {
     wipeAllBrowserStorage();
@@ -1811,6 +1813,28 @@ function APCareLiveAppContent() {
     );
   }, [activeChildrenRoster, sharedChildId]);
 
+  const parentChildTodaySummary = useMemo(() => {
+    if (!activeSharedChild) return null;
+    const childLogs = dailyLogs.filter((l) => l.childId === activeSharedChild.id);
+    const childObs = observations.filter(
+      (o) => o.childId === activeSharedChild.id
+    );
+    const childActivities = activityCompletions.filter(
+      (ac) => ac.childId === activeSharedChild.id && ac.sharedWithParent
+    );
+    const childInvoices = invoices.filter((inv) =>
+      String(inv.familyLabel || "")
+        .toLowerCase()
+        .includes(String(activeSharedChild.lastName || "").toLowerCase())
+    );
+    return {
+      childLogs,
+      childObs,
+      childActivities,
+      childInvoices,
+    };
+  }, [activeSharedChild, dailyLogs, observations, activityCompletions, invoices]);
+
   // Synchronise active child selection across tabs and workflows
   function handleSelectSharedChild(nextChildId) {
     if (!nextChildId) return;
@@ -1864,6 +1888,39 @@ function APCareLiveAppContent() {
     setLastUndoAction(null);
     await action.revertFn();
     setStatusBanner(`Reverted: ${action.label}`);
+  }
+
+  // Copy a plain-text handover summary for quick paste into emails or notes
+  async function handleCopyChildSnapshotSummary() {
+    if (!activeSharedChild) return;
+    const activeIlpText =
+      ilpPlans
+        .filter((p) => p.childId === activeSharedChild.id && !p.isArchived)
+        .map((p) => `${p.areaOfNeed} (${p.apdrStage}): ${p.targets}`)
+        .join("; ") || "None";
+    const recentObsText =
+      observations
+        .filter((o) => o.childId === activeSharedChild.id)
+        .slice(0, 2)
+        .map((o) => `${o.developmentalArea}: ${o.whatChildCanDo}`)
+        .join(" | ") || "None";
+    const summaryText = [
+      `Child Handover: ${activeSharedChild.firstName} ${activeSharedChild.lastName}`,
+      `Allergies / Care: ${activeSharedChild.allergies} | Collection PIN: ${activeSharedChild.pickupPin}`,
+      `Active ILPs: ${activeIlpText}`,
+      `Recent Notes: ${recentObsText}`,
+    ].join("\n");
+
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(summaryText);
+        setSnapshotCopied(true);
+        window.setTimeout(() => setSnapshotCopied(false), 2000);
+        setStatusBanner("Copied child handover summary to clipboard.");
+      }
+    } catch {
+      setStatusBanner("Could not copy automatically — use Print Full Pack.");
+    }
   }
 
   const endOfDayChecklist = useMemo(() => {
@@ -4736,16 +4793,25 @@ function APCareLiveAppContent() {
                 Child Handover Snapshot — {activeSharedChild.firstName}{" "}
                 {activeSharedChild.lastName}
               </h3>
-              <button
-                type="button"
-                onClick={() => {
-                  setSendPackChildId(activeSharedChild.id);
-                  handlePrintChildSendPack();
-                }}
-                className="rounded-lg bg-stone-900 text-white px-2.5 py-1 text-[11px] font-semibold"
-              >
-                Print Full Pack
-              </button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleCopyChildSnapshotSummary}
+                  className="rounded-lg border border-stone-300 bg-white hover:bg-stone-100 text-stone-900 px-2.5 py-1 text-[11px] font-semibold"
+                >
+                  {snapshotCopied ? "Copied ✓" : "Copy Summary"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSendPackChildId(activeSharedChild.id);
+                    handlePrintChildSendPack();
+                  }}
+                  className="rounded-lg bg-stone-900 text-white px-2.5 py-1 text-[11px] font-semibold"
+                >
+                  Print Full Pack
+                </button>
+              </div>
             </div>
             <p className="text-stone-700">
               <strong>Allergies / Care:</strong> {activeSharedChild.allergies} ·{" "}
@@ -4766,6 +4832,75 @@ function APCareLiveAppContent() {
                 .map((o) => `${o.developmentalArea}: ${o.whatChildCanDo}`)
                 .join(" | ") || "No recent observations logged."}
             </p>
+          </div>
+        )}
+
+        {activeSetting && isGuardian && activeSharedChild && parentChildTodaySummary && (
+          <div className="rounded-2xl border border-emerald-200 bg-white p-4 shadow-sm space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold text-stone-900">
+                  Today for {activeSharedChild.firstName}{" "}
+                  {activeSharedChild.lastName}
+                </h2>
+                <p className="text-[11px] text-stone-600">
+                  Quick family overview of care updates, learning notes, shared
+                  play ideas, and balances.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("send")}
+                  className="rounded-lg border border-stone-300 bg-stone-50 hover:bg-stone-100 px-2.5 py-1 text-[11px] font-semibold text-stone-800"
+                >
+                  Add Home Note
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("activity_library")}
+                  className="rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white px-2.5 py-1 text-[11px] font-semibold"
+                >
+                  Explore Home Play
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="rounded-xl border border-stone-200 bg-stone-50 p-3 space-y-1">
+                <p className="font-bold text-stone-800">
+                  Care &amp; Daily Notes ({parentChildTodaySummary.childLogs.length})
+                </p>
+                <p className="text-stone-700">
+                  {parentChildTodaySummary.childLogs[0]
+                    ? `${parentChildTodaySummary.childLogs[0].logType} (${parentChildTodaySummary.childLogs[0].createdAt}): ${parentChildTodaySummary.childLogs[0].note}`
+                    : "No daily care notes logged yet today."}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-stone-200 bg-stone-50 p-3 space-y-1">
+                <p className="font-bold text-stone-800">
+                  Learning &amp; Home Notes ({parentChildTodaySummary.childObs.length})
+                </p>
+                <p className="text-stone-700">
+                  {parentChildTodaySummary.childObs[0]
+                    ? `${parentChildTodaySummary.childObs[0].developmentalArea}: ${parentChildTodaySummary.childObs[0].whatChildCanDo}`
+                    : "No observations or home notes recorded yet."}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-stone-200 bg-stone-50 p-3 space-y-1">
+                <p className="font-bold text-stone-800">
+                  Shared Activities &amp; Billing
+                </p>
+                <p className="text-stone-700">
+                  Shared play sessions:{" "}
+                  <strong>{parentChildTodaySummary.childActivities.length}</strong>{" "}
+                  · Family invoices:{" "}
+                  <strong>{parentChildTodaySummary.childInvoices.length}</strong>
+                </p>
+              </div>
+            </div>
           </div>
         )}
 
@@ -5024,52 +5159,79 @@ function APCareLiveAppContent() {
 
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                   <div className="lg:col-span-2 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3">
-                    <div>
-                      <h2 className="text-sm font-bold text-stone-900">
-                        Needs Attention Today ({managerActionItems.length})
-                      </h2>
-                      <p className="text-xs text-stone-600">
-                        Actionable floor, compliance, SEND, and family items
-                        with direct shortcuts.
-                      </p>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h2 className="text-sm font-bold text-stone-900">
+                          Needs Attention Today ({managerActionItems.length})
+                        </h2>
+                        <p className="text-xs text-stone-600">
+                          Actionable floor, compliance, SEND, and family items
+                          with direct shortcuts.
+                        </p>
+                      </div>
+                      {managerActionItems.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setShowUrgentOnlyQueue((v) => !v)}
+                          className={`rounded-xl px-3 py-1.5 text-[11px] font-semibold ${
+                            showUrgentOnlyQueue
+                              ? "bg-rose-700 text-white"
+                              : "border border-stone-300 bg-white text-stone-800"
+                          }`}
+                        >
+                          {showUrgentOnlyQueue
+                            ? "Showing High-Priority Only"
+                            : "High-Priority Only"}
+                        </button>
+                      )}
                     </div>
 
-                    {managerActionItems.length === 0 ? (
-                      <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-xs text-emerald-950 font-semibold">
-                        All clear — no urgent ratio breaches, overdue sleep
-                        checks, unsigned incidents, or expiring SCR items right
-                        now.
-                      </div>
-                    ) : (
-                      <div className="space-y-2.5">
-                        {managerActionItems.map((item) => (
-                          <div
-                            key={item.id}
-                            className={`rounded-xl border p-3.5 text-xs flex flex-wrap items-center justify-between gap-3 ${
-                              item.severity === "high"
-                                ? "border-rose-200 bg-rose-50/60"
-                                : item.severity === "medium"
-                                ? "border-amber-200 bg-amber-50/60"
-                                : "border-stone-200 bg-stone-50"
-                            }`}
-                          >
-                            <div className="space-y-0.5">
-                              <p className="font-bold text-stone-900">
-                                {item.title}
-                              </p>
-                              <p className="text-stone-600">{item.detail}</p>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => setActiveTab(item.targetTab)}
-                              className="rounded-xl bg-stone-900 hover:bg-stone-800 text-white px-3 py-1.5 text-[11px] font-semibold"
-                            >
-                              {item.actionLabel} →
-                            </button>
+                    {(() => {
+                      const visibleQueueItems = showUrgentOnlyQueue
+                        ? managerActionItems.filter(
+                            (it) => it.severity === "high"
+                          )
+                        : managerActionItems;
+                      if (visibleQueueItems.length === 0) {
+                        return (
+                          <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-xs text-emerald-950 font-semibold">
+                            {showUrgentOnlyQueue
+                              ? "No high-priority ratio breaches or overdue sleep checks right now."
+                              : "All clear — no urgent ratio breaches, overdue sleep checks, unsigned incidents, or expiring SCR items right now."}
                           </div>
-                        ))}
-                      </div>
-                    )}
+                        );
+                      }
+                      return (
+                        <div className="space-y-2.5">
+                          {visibleQueueItems.map((item) => (
+                            <div
+                              key={item.id}
+                              className={`rounded-xl border p-3.5 text-xs flex flex-wrap items-center justify-between gap-3 ${
+                                item.severity === "high"
+                                  ? "border-rose-200 bg-rose-50/60"
+                                  : item.severity === "medium"
+                                  ? "border-amber-200 bg-amber-50/60"
+                                  : "border-stone-200 bg-stone-50"
+                              }`}
+                            >
+                              <div className="space-y-0.5">
+                                <p className="font-bold text-stone-900">
+                                  {item.title}
+                                </p>
+                                <p className="text-stone-600">{item.detail}</p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setActiveTab(item.targetTab)}
+                                className="rounded-xl bg-stone-900 hover:bg-stone-800 text-white px-3 py-1.5 text-[11px] font-semibold"
+                              >
+                                {item.actionLabel} →
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
