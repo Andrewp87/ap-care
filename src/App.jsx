@@ -16,11 +16,8 @@ import {
   LogOut,
   Wifi,
   WifiOff,
-  BookOpen,
   Stethoscope,
   Moon,
-  Send,
-  FolderCheck,
   ShieldAlert,
 } from "lucide-react";
 
@@ -169,6 +166,8 @@ export default function App() {
 
   // Active Database-Bound Setting State
   const [activeSetting, setActiveSetting] = useState(null);
+  const [allPlatformSettings, setAllPlatformSettings] = useState([]);
+  const [allPlatformProfiles, setAllPlatformProfiles] = useState([]);
   const [isLoadingSettingData, setIsLoadingSettingData] = useState(false);
 
   // Navigation & Status
@@ -384,8 +383,21 @@ export default function App() {
         };
         setCurrentUser(verifiedUser);
 
+        // If Site Owner, fetch platform-wide settings & user directory for Site Owner Admin console
+        if (resolvedRole === "site_owner") {
+          const [platformSettings, platformProfiles] = await Promise.all([
+            supabaseFetch("/rest/v1/settings?order=created_at.desc", {}, userObj.accessToken).catch(() => []),
+            supabaseFetch("/rest/v1/profiles?order=created_at.desc", {}, userObj.accessToken).catch(() => []),
+          ]);
+          setAllPlatformSettings(Array.isArray(platformSettings) ? platformSettings : []);
+          setAllPlatformProfiles(Array.isArray(platformProfiles) ? platformProfiles : []);
+        }
+
         if (!resolvedSettingId) {
           setActiveSetting(null);
+          if (resolvedRole === "site_owner") {
+            setActiveTab("admin");
+          }
           setChildrenRoster([]);
           setCheckedInChildIds([]);
           setDailyLogs([]);
@@ -755,6 +767,8 @@ export default function App() {
     wipeAllBrowserStorage();
     setCurrentUser(null);
     setActiveSetting(null);
+    setAllPlatformSettings([]);
+    setAllPlatformProfiles([]);
     setAuthEmail("");
     setAuthPassword("");
     setAuthError("");
@@ -824,6 +838,46 @@ export default function App() {
       setStatusBanner(`Created isolated setting: ${createdSetting.name}`);
     } catch (err) {
       setStatusBanner(err.message);
+    }
+  };
+
+  // Site Owner Admin Actions: Switch into any setting, exit to platform view, or update user roles
+  const handleSiteOwnerEnterSetting = async (targetSettingId) => {
+    if (!currentUser?.accessToken) return;
+    try {
+      await supabaseFetch(
+        `/rest/v1/profiles?id=eq.${encodeURIComponent(currentUser.id)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ setting_id: targetSettingId }),
+        }
+      );
+      setActiveTab("floor");
+      await loadTenantFromSupabase({
+        ...currentUser,
+        settingId: targetSettingId,
+      });
+    } catch (err) {
+      setStatusBanner(`Could not switch setting: ${err.message}`);
+    }
+  };
+
+  const handleSiteOwnerUpdateUserRole = async (targetProfileId, nextRole) => {
+    if (!currentUser?.accessToken || currentUser.role !== "site_owner") return;
+    try {
+      await supabaseFetch(
+        `/rest/v1/profiles?id=eq.${encodeURIComponent(targetProfileId)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ role: nextRole }),
+        }
+      );
+      setAllPlatformProfiles((prev) =>
+        prev.map((p) => (p.id === targetProfileId ? { ...p, role: nextRole } : p))
+      );
+      setStatusBanner(`Updated user role to ${nextRole}.`);
+    } catch (err) {
+      setStatusBanner(`Role update notice: ${err.message}`);
     }
   };
 
@@ -1716,7 +1770,7 @@ export default function App() {
   }
 
   // ============================================================================
-  // 2. UNASSIGNED SETTING ISOLATION GATE (PREVENTS CROSS-TENANT EXPOSURE)
+  // 2. UNASSIGNED SETTING ISOLATION GATE & SITE OWNER PLATFORM CONSOLE
   // ============================================================================
   if (isLoadingSettingData) {
     return (
@@ -1765,19 +1819,105 @@ export default function App() {
           <div className="rounded-3xl border border-emerald-200 bg-emerald-50/70 p-6 space-y-2">
             <div className="flex items-center gap-2 text-emerald-900 font-bold text-sm">
               <ShieldAlert className="h-5 w-5 text-emerald-700" />
-              Account Strictly Isolated (No Setting Linked)
+              {currentUser.role === "site_owner"
+                ? "Site Owner Platform Console (No Setting Locked)"
+                : "Account Strictly Isolated (No Setting Linked)"}
             </div>
             <p className="text-xs text-emerald-950 leading-relaxed">
               Your account (<strong>{currentUser.email}</strong>) is verified and
-              has zero access to any other childcare setting&apos;s records. Create
-              your own isolated childcare setting below or ask your Setting
-              Manager / Site Owner to assign your profile to an existing setting.
+              has zero access to any other childcare setting&apos;s records unless you
+              explicitly enter one below. Create a new setting or use the Site Owner
+              Admin controls.
             </p>
           </div>
 
           {statusBanner && (
             <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-950">
               {statusBanner}
+            </div>
+          )}
+
+          {currentUser.role === "site_owner" && (
+            <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-bold text-stone-900">
+                  Site Owner Admin · Registered Settings & Users
+                </h2>
+                <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-900">
+                  {allPlatformSettings.length} Settings
+                </span>
+              </div>
+
+              {allPlatformSettings.length === 0 ? (
+                <p className="text-xs text-stone-500">
+                  No childcare settings created yet. Create one below.
+                </p>
+              ) : (
+                <div className="divide-y divide-stone-100">
+                  {allPlatformSettings.map((st) => (
+                    <div
+                      key={st.id}
+                      className="py-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+                    >
+                      <div>
+                        <p className="font-bold text-stone-900">{st.name}</p>
+                        <p className="text-stone-500">
+                          Territory: {st.territory} · URN: {st.regulator_urn || "Pending"}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleSiteOwnerEnterSetting(st.id)}
+                        className="rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-semibold px-3 py-1.5 text-xs"
+                      >
+                        Open Setting →
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {allPlatformProfiles.length > 0 && (
+                <div className="border-t border-stone-100 pt-4 space-y-2">
+                  <p className="text-xs font-bold text-stone-800">
+                    Platform User Accounts & Role Governance
+                  </p>
+                  <div className="divide-y divide-stone-100">
+                    {allPlatformProfiles.map((prof) => (
+                      <div
+                        key={prof.id}
+                        className="py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+                      >
+                        <div>
+                          <span className="font-semibold text-stone-900">
+                            {prof.email}
+                          </span>
+                          <span className="block text-[11px] text-stone-500">
+                            Setting ID: {prof.setting_id || "None (Unassigned)"}
+                          </span>
+                        </div>
+                        <select
+                          value={prof.role}
+                          onChange={(e) =>
+                            handleSiteOwnerUpdateUserRole(prof.id, e.target.value)
+                          }
+                          className="rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-xs font-medium"
+                        >
+                          <option value="site_owner">site_owner</option>
+                          <option value="setting_manager_dsl">
+                            setting_manager_dsl
+                          </option>
+                          <option value="floor_practitioner">
+                            floor_practitioner
+                          </option>
+                          <option value="guardian">guardian</option>
+                          <option value="candidate">candidate</option>
+                        </select>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -1854,6 +1994,9 @@ export default function App() {
     { id: "send", label: "Observations & SEND (APDR)", icon: Sparkles },
     { id: "family", label: "Parents & Billing", icon: MessageSquare },
     { id: "safeguarding", label: "DSL Vault & SCR", icon: Lock },
+    ...(currentUser.role === "site_owner"
+      ? [{ id: "admin", label: "Site Owner Admin", icon: Shield }]
+      : []),
   ];
 
   return (
@@ -1903,6 +2046,16 @@ export default function App() {
                 {currentUser.role.replace("_", " ")}
               </span>
             </div>
+
+            {currentUser.role === "site_owner" && (
+              <button
+                type="button"
+                onClick={() => handleSiteOwnerEnterSetting(null)}
+                className="inline-flex items-center gap-1 rounded-xl border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-950 hover:bg-amber-100"
+              >
+                Exit Setting
+              </button>
+            )}
 
             <button
               type="button"
@@ -2566,652 +2719,79 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB 3: OBSERVATIONS, DEVELOPMENTAL FRAMEWORK & SEND (APDR + PROVISION) */}
-        {activeTab === "send" && (
-          <div className="space-y-6">
-            <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <h2 className="text-base font-bold text-stone-900">
-                  Developmental Observations, Individual Learning Plans (ILPs) &
-                  Provision Map
-                </h2>
-                <p className="text-xs text-stone-500">
-                  Aligned to SEND Code of Practice Graduated Approach (Assess →
-                  Plan → Do → Review).
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3">
-                <div>
-                  <label className="block text-[11px] font-semibold text-stone-500 mb-0.5">
-                    Active Child Profile
-                  </label>
-                  <select
-                    value={selectedChild?.id || ""}
-                    onChange={(e) => {
-                      setSelectedChildId(e.target.value);
-                      setObsChildId(e.target.value);
-                      setIlpChildId(e.target.value);
-                      setProvChildId(e.target.value);
-                    }}
-                    className="rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold"
-                  >
-                    {childrenRoster.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.firstName} {c.lastName}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-semibold text-stone-500 mb-0.5">
-                    Setting Guidance Framework
-                  </label>
-                  <select
-                    value={frameworkMode}
-                    onChange={(e) => {
-                      setFrameworkMode(e.target.value);
-                      setStatusBanner(
-                        "Updated setting developmental guidance framework."
-                      );
-                    }}
-                    className="rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold"
-                  >
-                    <option value="birth_to_5_matters">
-                      Birth to 5 Matters
-                    </option>
-                    <option value="development_matters">
-                      Development Matters (DfE)
-                    </option>
-                    <option value="custom_setting_doc">
-                      Custom Setting Curriculum
-                    </option>
-                  </select>
-                </div>
-              </div>
-            </div>
-
-            {frameworkMode === "custom_setting_doc" && (
-              <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 flex flex-wrap items-center gap-3">
-                <BookOpen className="h-4 w-4 text-amber-800" />
-                <span className="text-xs font-semibold text-amber-950">
-                  Custom Curriculum Title:
-                </span>
-                <input
-                  type="text"
-                  value={customFrameworkTitle}
-                  onChange={(e) => setCustomFrameworkTitle(e.target.value)}
-                  className="flex-1 min-w-[220px] rounded-xl border border-amber-300 bg-white px-3 py-1.5 text-xs"
-                />
-              </div>
-            )}
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div className="rounded-2xl border border-stone-200 bg-white p-4">
-                <p className="text-xs text-stone-500">Observations Linked</p>
-                <p className="text-2xl font-bold text-stone-900 mt-1">
-                  {selectedChildSend.observationsCount}
-                </p>
-              </div>
-              <div className="rounded-2xl border border-stone-200 bg-white p-4">
-                <p className="text-xs text-stone-500">Active ILP Plans</p>
-                <p className="text-2xl font-bold text-amber-700 mt-1">
-                  {selectedChildSend.ilpPlansCount}
-                </p>
-              </div>
-              <div className="rounded-2xl border border-stone-200 bg-white p-4">
-                <p className="text-xs text-stone-500">
-                  Provision Interventions
-                </p>
-                <p className="text-2xl font-bold text-emerald-700 mt-1">
-                  {selectedChildSend.provisionCount}
-                </p>
-              </div>
-              <div className="rounded-2xl border border-stone-200 bg-white p-4">
-                <p className="text-xs text-stone-500">APDR Reviews Logged</p>
-                <p className="text-2xl font-bold text-indigo-700 mt-1">
-                  {selectedChildSend.reviewsCount}
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
-                <h3 className="text-sm font-bold text-stone-900">
-                  Log Developmental & SEND Observation (
-                  {selectedChild?.firstName || "Child"})
-                </h3>
-                <form onSubmit={handleAddObservation} className="space-y-3">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div>
-                      <label className="block text-xs font-medium text-stone-700 mb-1">
-                        EYFS Area of Learning
-                      </label>
-                      <select
-                        value={obsDevArea}
-                        onChange={(e) => setObsDevArea(e.target.value)}
-                        className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs bg-white"
-                      >
-                        {DEVELOPMENTAL_AREAS.map((area) => (
-                          <option key={area} value={area}>
-                            {area}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-stone-700 mb-1">
-                        SEND Broad Area (Optional)
-                      </label>
-                      <select
-                        value={obsSendArea}
-                        onChange={(e) => setObsSendArea(e.target.value)}
-                        className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs bg-white"
-                      >
-                        <option value="">General EYFS Observation</option>
-                        {SEND_AREAS.map((sa) => (
-                          <option key={sa} value={sa}>
-                            {sa}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-medium text-stone-700 mb-1">
-                      What the child can do (Strengths observed)
-                    </label>
-                    <textarea
-                      rows={2}
-                      required
-                      value={obsCanDo}
-                      onChange={(e) => setObsCanDo(e.target.value)}
-                      placeholder="Describe observed milestone, engagement, or communication..."
-                      className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div>
-                      <label className="block text-xs font-medium text-stone-700 mb-1">
-                        Finding Difficult / Barrier
-                      </label>
-                      <input
-                        type="text"
-                        value={obsDifficult}
-                        onChange={(e) => setObsDifficult(e.target.value)}
-                        placeholder="Optional barrier noted..."
-                        className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-stone-700 mb-1">
-                        Next Steps
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={obsNextSteps}
-                        onChange={(e) => setObsNextSteps(e.target.value)}
-                        placeholder="Next key person scaffold..."
-                        className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-medium text-stone-700 mb-1">
-                      Parent / Carer Voice & Home Contribution
-                    </label>
-                    <input
-                      type="text"
-                      value={obsParentVoice}
-                      onChange={(e) => setObsParentVoice(e.target.value)}
-                      placeholder="What parents shared from home..."
-                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                    />
-                  </div>
-
-                  <button
-                    type="submit"
-                    className="w-full rounded-xl bg-amber-700 hover:bg-amber-800 text-white font-semibold py-2.5 text-xs"
-                  >
-                    Save Observation
-                  </button>
-                </form>
-
-                <div className="space-y-2.5 pt-2">
-                  {selectedChildSend.observations.map((obs) => (
-                    <div
-                      key={obs.id}
-                      className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs space-y-1"
-                    >
-                      <div className="flex flex-wrap justify-between gap-1 font-semibold text-stone-900">
-                        <span>{obs.developmentalArea}</span>
-                        <span className="text-[11px] text-stone-500">
-                          {obs.createdAt}
-                        </span>
-                      </div>
-                      <p className="text-stone-800 pt-1">
-                        <strong>Can do:</strong> {obs.whatChildCanDo}
-                      </p>
-                      <p className="text-emerald-900">
-                        <strong>Next Steps:</strong> {obs.nextSteps}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-6">
-                <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
-                  <h3 className="text-sm font-bold text-stone-900">
-                    Individual Learning Plans (ILP) & APDR Cycle
-                  </h3>
-
-                  {selectedChildSend.ilpPlans.map((plan) => (
-                    <div
-                      key={plan.id}
-                      className="rounded-2xl border border-amber-200 bg-amber-50/50 p-4 text-xs space-y-2"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-bold text-stone-900">
-                          {plan.areaOfNeed}
-                        </span>
-                        <div className="flex items-center gap-2">
-                          <span className="rounded-full bg-amber-700 text-white px-2.5 py-0.5 text-[11px] font-bold">
-                            Stage: {plan.apdrStage}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleAdvanceApdrStage(plan.id)}
-                            className="rounded-lg border border-amber-700 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"
-                          >
-                            Advance APDR →
-                          </button>
-                        </div>
-                      </div>
-                      <p>
-                        <strong>SMART Targets:</strong> {plan.targets}
-                      </p>
-                      <p>
-                        <strong>Strategies:</strong> {plan.strategies}
-                      </p>
-                    </div>
-                  ))}
-
-                  <form
-                    onSubmit={handleAddIlp}
-                    className="space-y-2.5 border-t border-stone-100 pt-3"
-                  >
-                    <p className="text-xs font-semibold text-stone-800">
-                      Create New ILP Target
-                    </p>
-                    <select
-                      value={ilpAreaOfNeed}
-                      onChange={(e) => setIlpAreaOfNeed(e.target.value)}
-                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs bg-white"
-                    >
-                      {SEND_AREAS.map((area) => (
-                        <option key={area} value={area}>
-                          {area}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="text"
-                      required
-                      value={ilpTargets}
-                      onChange={(e) => setIlpTargets(e.target.value)}
-                      placeholder="SMART Target Outcome..."
-                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                    />
-                    <input
-                      type="text"
-                      required
-                      value={ilpStrategies}
-                      onChange={(e) => setIlpStrategies(e.target.value)}
-                      placeholder="Daily Key Person Strategies & Visual Supports..."
-                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                    />
-                    <button
-                      type="submit"
-                      className="w-full rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-semibold py-2 text-xs"
-                    >
-                      Create ILP Plan
-                    </button>
-                  </form>
-                </div>
-
-                <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3">
-                  <h3 className="text-sm font-bold text-stone-900">
-                    Graduated Provision Map (
-                    {selectedChild?.firstName || "Child"})
-                  </h3>
-
-                  {selectedChildSend.provisionRecords.map((rec) => (
-                    <div
-                      key={rec.id}
-                      className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 text-xs"
-                    >
-                      <div className="flex justify-between font-semibold">
-                        <span className="text-emerald-950">
-                          {rec.provisionTier}: {rec.supportDescription}
-                        </span>
-                        <span className="text-emerald-800">
-                          {rec.impactStatus}
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-
-                  <form
-                    onSubmit={handleAddProvision}
-                    className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2"
-                  >
-                    <select
-                      value={provTier}
-                      onChange={(e) => setProvTier(e.target.value)}
-                      className="rounded-xl border border-stone-300 px-2.5 py-2 text-xs bg-white"
-                    >
-                      {PROVISION_TIERS.map((tier) => (
-                        <option key={tier} value={tier}>
-                          {tier}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="text"
-                      required
-                      value={provDesc}
-                      onChange={(e) => setProvDesc(e.target.value)}
-                      placeholder="Intervention (e.g. Speech Link)"
-                      className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                    />
-                    <button
-                      type="submit"
-                      className="rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold py-2 text-xs"
-                    >
-                      + Add Provision
-                    </button>
-                  </form>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* TAB 4: PARENTS & BILLING */}
-        {activeTab === "family" && (
+        {/* TAB 6: SITE OWNER PLATFORM ADMIN CONSOLE */}
+        {activeTab === "admin" && currentUser.role === "site_owner" && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm flex flex-col justify-between">
-              <div>
-                <h2 className="text-base font-bold text-stone-900 mb-1">
-                  Two-Way Guardian ↔ Room Messaging
+            <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-bold text-stone-900">
+                  All Childcare Settings
                 </h2>
-                <p className="text-xs text-stone-500 mb-4">
-                  Secure daily handover notes & family partnership updates.
-                </p>
-
-                <div className="space-y-3 max-h-[340px] overflow-y-auto mb-4">
-                  {messages.map((m) => (
-                    <div
-                      key={m.id}
-                      className="rounded-2xl p-3.5 text-xs bg-stone-100 border border-stone-200"
-                    >
-                      <div className="flex justify-between font-semibold text-stone-900">
-                        <span>{m.senderName}</span>
-                        <span className="text-[11px] text-stone-500">
-                          {m.time}
-                        </span>
-                      </div>
-                      <p className="text-stone-700 mt-1">{m.messageText}</p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <form onSubmit={handleSendMessage} className="flex gap-2">
-                <input
-                  type="text"
-                  value={newMessageText}
-                  onChange={(e) => setNewMessageText(e.target.value)}
-                  placeholder="Write a message to family or key person..."
-                  className="flex-1 rounded-xl border border-stone-300 px-3.5 py-2 text-xs"
-                />
                 <button
-                  type="submit"
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-700 hover:bg-amber-800 text-white font-semibold px-4 py-2 text-xs"
+                  type="button"
+                  onClick={() => handleSiteOwnerEnterSetting(null)}
+                  className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-950 hover:bg-amber-100"
                 >
-                  <Send className="h-3.5 w-3.5" />
-                  Send
+                  Unlink Active Setting
                 </button>
-              </form>
+              </div>
+              <div className="divide-y divide-stone-100">
+                {allPlatformSettings.map((st) => (
+                  <div
+                    key={st.id}
+                    className="py-3 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div>
+                      <p className="font-bold text-stone-900">{st.name}</p>
+                      <p className="text-stone-500">
+                        {st.territory} · URN: {st.regulator_urn || "Pending"}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleSiteOwnerEnterSetting(st.id)}
+                      className="rounded-xl bg-stone-900 text-white px-3 py-1.5 font-semibold"
+                    >
+                      {activeSetting?.id === st.id ? "Active ✓" : "Switch In"}
+                    </button>
+                  </div>
+                ))}
+              </div>
             </div>
 
             <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
-              <div>
-                <h2 className="text-base font-bold text-stone-900">
-                  Family Invoices, Funded Hours & Tax-Free Childcare (TFC)
-                </h2>
-                <p className="text-xs text-stone-500">
-                  Transparent breakdown of 15/30-hour early years entitlement &
-                  TFC credits.
-                </p>
-              </div>
-
-              <div className="space-y-3">
-                {invoices.length === 0 ? (
-                  <p className="text-xs text-stone-500">
-                    No invoices issued for {activeSetting.name} yet.
-                  </p>
-                ) : (
-                  invoices.map((inv) => (
-                    <div
-                      key={inv.id}
-                      className="rounded-2xl border border-stone-200 bg-stone-50 p-4 text-xs space-y-2"
-                    >
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <span className="font-bold text-stone-900">
-                            {inv.familyLabel}
-                          </span>
-                          <span className="ml-2 text-stone-500">
-                            ({inv.invoiceNumber})
-                          </span>
-                        </div>
-                        <span
-                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                            inv.status === "Paid"
-                              ? "bg-emerald-100 text-emerald-800"
-                              : "bg-amber-100 text-amber-900"
-                          }`}
-                        >
-                          {inv.status}
-                        </span>
-                      </div>
-
-                      {inv.status !== "Paid" && (
-                        <button
-                          type="button"
-                          onClick={() => handleMarkInvoicePaid(inv.id)}
-                          className="mt-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold px-3 py-1.5 text-xs"
-                        >
-                          Reconcile Payment as Paid ✓
-                        </button>
-                      )}
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* TAB 5: RESTRICTED DSL SAFEGUARDING VAULT, SCR & IMMUTABLE AUDIT LOGS */}
-        {activeTab === "safeguarding" && (
-          <div className="space-y-6">
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Lock className="h-4 w-4 text-rose-700" />
-                    <h2 className="text-base font-bold text-stone-900">
-                      Restricted DSL / DLP Safeguarding Vault
-                    </h2>
-                  </div>
-                  <span className="rounded-full bg-rose-50 border border-rose-200 px-2.5 py-0.5 text-[11px] font-semibold text-rose-800">
-                    DSL & Site Owner Only
-                  </span>
-                </div>
-
-                {!canAccessSafeguardingVault ? (
-                  <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-900">
-                    <strong>Access Restricted:</strong> Under UK & Ireland
-                    statutory safeguarding rules, confidential chronology records
-                    are restricted strictly to the Designated Safeguarding Lead
-                    (DSL) and Site Owner.
-                  </div>
-                ) : (
-                  <>
-                    <form
-                      onSubmit={handleAddSafeguarding}
-                      className="space-y-2.5"
-                    >
-                      <div className="grid grid-cols-2 gap-2">
-                        <input
-                          type="text"
-                          required
-                          maxLength={6}
-                          value={sgInitials}
-                          onChange={(e) => setSgInitials(e.target.value)}
-                          placeholder="Child Initials (e.g. A.P.)"
-                          className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                        />
-                        <input
-                          type="text"
-                          required
-                          value={sgZone}
-                          onChange={(e) => setSgZone(e.target.value)}
-                          placeholder="Body map / observation zone"
-                          className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                        />
-                      </div>
-                      <textarea
-                        rows={2}
-                        required
-                        value={sgNote}
-                        onChange={(e) => setSgNote(e.target.value)}
-                        placeholder="Factual chronology note, parent explanation & action taken..."
-                        className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
-                      />
-                      <button
-                        type="submit"
-                        className="w-full rounded-xl bg-rose-700 hover:bg-rose-800 text-white font-semibold py-2 text-xs"
-                      >
-                        Seal Entry in Safeguarding Vault
-                      </button>
-                    </form>
-
-                    <div className="space-y-2.5 pt-2">
-                      {safeguardingRecords.map((rec) => (
-                        <div
-                          key={rec.id}
-                          className="rounded-xl border border-rose-200 bg-rose-50/50 p-3 text-xs"
-                        >
-                          <div className="flex justify-between font-bold text-rose-950">
-                            <span>
-                              Initials: {rec.childInitials} · {rec.anatomicalZone}
-                            </span>
-                            <span className="font-normal text-stone-500">
-                              {rec.createdAt}
-                            </span>
-                          </div>
-                          <p className="text-stone-800 mt-1">
-                            {rec.chronologyNote}
-                          </p>
-                        </div>
-                      ))}
-                    </div>
-                  </>
-                )}
-              </div>
-
-              <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
-                <div className="flex items-center gap-2">
-                  <FolderCheck className="h-4 w-4 text-emerald-700" />
-                  <h2 className="text-base font-bold text-stone-900">
-                    Single Central Record (SCR) & Vetting Matrix
-                  </h2>
-                </div>
-                <div className="space-y-3">
-                  {scrEntries.length === 0 ? (
-                    <p className="text-xs text-stone-500">
-                      No staff vetting rows recorded for {activeSetting.name}{" "}
-                      yet.
-                    </p>
-                  ) : (
-                    scrEntries.map((staff) => (
-                      <div
-                        key={staff.id}
-                        className="rounded-xl border border-stone-200 bg-stone-50 p-3.5 text-xs"
-                      >
-                        <div className="flex justify-between font-bold text-stone-900">
-                          <span>{staff.staffName}</span>
-                          <span className="text-emerald-700">Vetted ✓</span>
-                        </div>
-                        <p className="text-stone-600 mt-0.5">
-                          {staff.staffRole}
-                        </p>
-                        <p className="font-mono text-[11px] text-stone-700 mt-1">
-                          {staff.vettingRef}
-                        </p>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            </div>
-
-            <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
-              <div className="flex items-center justify-between mb-3">
-                <div>
-                  <h3 className="text-sm font-bold text-stone-900">
-                    Immutable Inspection & Compliance Audit Trail
-                  </h3>
-                  <p className="text-xs text-stone-500">
-                    Append-only governance log protected against update or
-                    deletion.
-                  </p>
-                </div>
-                <span className="rounded-full bg-stone-100 px-3 py-1 text-xs font-semibold text-stone-700">
-                  {auditLogs.length} Sealed Events
-                </span>
-              </div>
-
-              <div className="divide-y divide-stone-100 max-h-[260px] overflow-y-auto">
-                {auditLogs.map((a) => (
+              <h2 className="text-base font-bold text-stone-900">
+                Platform Users & Role Assignment
+              </h2>
+              <div className="divide-y divide-stone-100">
+                {allPlatformProfiles.map((prof) => (
                   <div
-                    key={a.id}
-                    className="py-2.5 flex flex-wrap justify-between gap-2 text-xs"
+                    key={prof.id}
+                    className="py-3 flex items-center justify-between gap-2 text-xs"
                   >
                     <div>
-                      <span className="font-semibold text-stone-900">
-                        [{a.category}]
-                      </span>{" "}
-                      <span className="text-stone-700">
-                        {a.actionDescription}
-                      </span>
-                      <span className="block text-[11px] text-stone-400">
-                        Actor: {a.actorName} · Basis: {a.legalBasis}
-                      </span>
+                      <p className="font-semibold text-stone-900">{prof.email}</p>
+                      <p className="text-[11px] text-stone-500">
+                        Setting: {prof.setting_id || "None"}
+                      </p>
                     </div>
-                    <div className="text-right font-mono text-[11px] text-stone-500">
-                      <div>{a.integrityHash}</div>
-                      <div>{a.createdAt}</div>
-                    </div>
+                    <select
+                      value={prof.role}
+                      onChange={(e) =>
+                        handleSiteOwnerUpdateUserRole(prof.id, e.target.value)
+                      }
+                      className="rounded-xl border border-stone-300 bg-white px-2.5 py-1.5 text-xs font-medium"
+                    >
+                      <option value="site_owner">site_owner</option>
+                      <option value="setting_manager_dsl">
+                        setting_manager_dsl
+                      </option>
+                      <option value="floor_practitioner">
+                        floor_practitioner
+                      </option>
+                      <option value="guardian">guardian</option>
+                      <option value="candidate">candidate</option>
+                    </select>
                   </div>
                 ))}
               </div>
