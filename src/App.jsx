@@ -862,6 +862,7 @@ function APCareLiveAppContent() {
   const [showChildSnapshot, setShowChildSnapshot] = useState(false);
   const [snapshotCopied, setSnapshotCopied] = useState(false);
   const [showUrgentOnlyQueue, setShowUrgentOnlyQueue] = useState(false);
+  const [showQuickFloorNoteBox, setShowQuickFloorNoteBox] = useState(false);
 
   useEffect(() => {
     wipeAllBrowserStorage();
@@ -2267,7 +2268,7 @@ function APCareLiveAppContent() {
   async function handleAddDailyLog(e) {
     e.preventDefault();
     if (!quickNote.trim() || !activeSetting?.id) return;
-    const targetChildId = quickChildId || activeChildrenRoster[0]?.id;
+    const targetChildId = quickChildId || activeSharedChild?.id || activeChildrenRoster[0]?.id;
     if (!targetChildId) return;
     let createdId = `dl-${Date.now()}`;
 
@@ -4740,6 +4741,20 @@ function APCareLiveAppContent() {
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
+              {!isGuardian && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (activeSharedChild?.id) {
+                      setQuickChildId(activeSharedChild.id);
+                    }
+                    setShowQuickFloorNoteBox((v) => !v);
+                  }}
+                  className="rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1 text-[11px] font-semibold text-emerald-950"
+                >
+                  {showQuickFloorNoteBox ? "Close Floor Note" : "Quick Floor Note"}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setActiveTab("send")}
@@ -4784,6 +4799,46 @@ function APCareLiveAppContent() {
               </button>
             </div>
           </div>
+        )}
+
+        {activeSetting && !isGuardian && !isBankCandidate && showQuickFloorNoteBox && activeSharedChild && (
+          <form
+            onSubmit={async (e) => {
+              await handleAddDailyLog(e);
+              setShowQuickFloorNoteBox(false);
+              setStatusBanner(
+                `Logged quick floor note for ${activeSharedChild.firstName} ${activeSharedChild.lastName}.`
+              );
+            }}
+            className="rounded-2xl border border-emerald-200 bg-white p-4 shadow-sm flex flex-wrap items-center gap-2 text-xs"
+          >
+            <span className="font-bold text-stone-900">
+              {activeSharedChild.firstName} {activeSharedChild.lastName}:
+            </span>
+            <select
+              value={quickLogType}
+              onChange={(e) => setQuickLogType(e.target.value)}
+              className="rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs"
+            >
+              <option value="Nutrition & Hydration">Nutrition &amp; Hydration</option>
+              <option value="Care & Wellbeing">Care &amp; Wellbeing</option>
+              <option value="EYFS Observation">EYFS Observation</option>
+            </select>
+            <input
+              type="text"
+              required
+              value={quickNote}
+              onChange={(e) => setQuickNote(e.target.value)}
+              placeholder={`Fast note for ${activeSharedChild.firstName}...`}
+              className="flex-1 min-w-[200px] rounded-xl border border-stone-300 px-3 py-1.5 text-xs"
+            />
+            <button
+              type="submit"
+              className="rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold px-3.5 py-1.5 text-xs"
+            >
+              Save Note
+            </button>
+          </form>
         )}
 
         {showChildSnapshot && activeSharedChild && (
