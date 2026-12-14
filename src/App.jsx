@@ -37,17 +37,17 @@ import {
 /**
  * ============================================================================
  * AP CARE — ZERO-TRUST UK & IRELAND CHILDCARE PLATFORM
- * Version: 4.6.3-PUSH3-PROVISION-MAPS
- * Push 3 Scope:
- *  - Dedicated Provision Maps tab (Individual Child Map + Setting-Wide Overview)
- *  - Full child-level fields: Area of Need, 4 Tiers, Intervention, Intended
- *    Outcomes, Frequency/Duration, Staff Lead, Start/Review Dates, Cost & Impact
- *  - Setting-Wide Intervention Aggregation Table (children count, staff, cost, %)
- *  - Automated SENCO Gap Analysis (uncovered SEND areas & ILPs missing provision)
+ * Version: 4.6.4-PUSH4-INCIDENT-LOG-PATTERNS
+ * Push 4 Scope:
+ *  - Dedicated Incident & Accident Log with Incident Type, Date/Time, Location,
+ *    Staff Involved, Witnesses, Parent Notification, Follow-up, Review & Photo
+ *  - One-click Print / Export PDF Incident Report per record
+ *  - Setting-Wide Incident Pattern Dashboard flagging recurring locations (2+)
+ *    and recurring child patterns (2+)
  * ============================================================================
  */
 
-const APP_VERSION = "4.6.3-PUSH3-PROVISION-MAPS";
+const APP_VERSION = "4.6.4-PUSH4-INCIDENT-LOG-PATTERNS";
 
 const SUPABASE_URL =
   (typeof process !== "undefined" &&
@@ -126,6 +126,13 @@ const IMPACT_STATUSES = [
   "Making a Difference ✓",
   "Emerging / Monitoring",
   "Needs Adjustment",
+];
+
+const INCIDENT_TYPES = [
+  "Accident / Injury",
+  "Behaviour-Related Incident",
+  "Near Miss / Hazard",
+  "Other Incident",
 ];
 
 const COETL_GROUPS = [
@@ -356,8 +363,20 @@ export default function APCareLiveApp() {
 
   const [accidentReports, setAccidentReports] = useState([]);
   const [newAccidentChildId, setNewAccidentChildId] = useState("");
+  const [newAccidentType, setNewAccidentType] = useState("Accident / Injury");
+  const [newAccidentDateTime, setNewAccidentDateTime] = useState(() =>
+    new Date().toISOString().slice(0, 16)
+  );
+  const [newAccidentLocation, setNewAccidentLocation] = useState("Main Room");
   const [newAccidentInjury, setNewAccidentInjury] = useState("");
   const [newAccidentFirstAid, setNewAccidentFirstAid] = useState("");
+  const [newAccidentStaffInvolved, setNewAccidentStaffInvolved] = useState("");
+  const [newAccidentWitnesses, setNewAccidentWitnesses] = useState("");
+  const [newAccidentParentNotified, setNewAccidentParentNotified] = useState("");
+  const [newAccidentFollowUp, setNewAccidentFollowUp] = useState("");
+  const [newAccidentReviewNotes, setNewAccidentReviewNotes] = useState("");
+  const [newAccidentPhotoLabel, setNewAccidentPhotoLabel] = useState("");
+  const [incidentFilterType, setIncidentFilterType] = useState("ALL");
 
   const [medicationLogs, setMedicationLogs] = useState([]);
   const [newMedChildId, setNewMedChildId] = useState("");
@@ -740,8 +759,18 @@ export default function APCareLiveApp() {
             id: a.id,
             childId: a.child_id || null,
             childLabel: a.child_label,
+            incidentType: a.incident_type || "Accident / Injury",
+            location: a.location || "Main Room",
+            incidentDate:
+              a.incident_date || new Date(a.created_at).toLocaleString(),
             injurySummary: a.injury_summary,
             firstAidGiven: a.first_aid_given,
+            staffInvolved: a.staff_involved || "",
+            witnesses: a.witnesses || "",
+            parentNotifiedDetails: a.parent_notified_details || "",
+            followUpAction: a.follow_up_action || "",
+            reviewNotes: a.review_notes || "",
+            photoEvidenceLabel: a.photo_evidence_label || "",
             guardianSigned: Boolean(a.guardian_signed),
             signedByName: a.signed_by_name || "",
             time: new Date(a.created_at).toLocaleTimeString([], {
@@ -1280,6 +1309,7 @@ export default function APCareLiveApp() {
           logged_by: currentUser.id,
           log_type: quickLogType,
           note: quickLogNote.trim(),
+          statutory_basis: "EYFS Care & Welfare",
         }),
       });
     } catch {
@@ -1299,66 +1329,10 @@ export default function APCareLiveApp() {
       ...prev,
     ]);
     setQuickLogNote("");
-    setStatusBanner("Daily floor log saved.");
+    setStatusBanner(`Logged ${quickLogType} entry.`);
   };
 
-  // Safer Sleep 10-Minute Check & Live Countdown Helper
-  const getSleepCountdownInfo = (createdAtMs) => {
-    const elapsedSec = Math.max(0, Math.floor((clockTick - createdAtMs) / 1000));
-    const remainingSec = 600 - elapsedSec;
-    if (remainingSec <= 0) {
-      return { isOverdue: true, label: "CHECK OVERDUE (>10 mins)" };
-    }
-    const mins = String(Math.floor(remainingSec / 60)).padStart(2, "0");
-    const secs = String(remainingSec % 60).padStart(2, "0");
-    return { isOverdue: false, label: `Next check in ${mins}:${secs}` };
-  };
-
-  const logSleepCheckForLabel = async (childLabel, cotIdentifier) => {
-    if (!childLabel.trim() || !activeSetting?.id) return;
-    const summary = "10-min respiratory check clear · Supine position verified";
-    try {
-      await supabaseFetch("/rest/v1/sleep_logs", {
-        method: "POST",
-        body: JSON.stringify({
-          setting_id: activeSetting.id,
-          child_label: childLabel.trim(),
-          cot_identifier: cotIdentifier.trim() || "Cot 1",
-          sleep_position: "Supine (On Back) ✓",
-          last_check_summary: summary,
-          is_active: true,
-        }),
-      });
-    } catch {
-      // Handled locally
-    }
-    setSleepLogs((prev) => [
-      {
-        id: `sl-${Date.now()}`,
-        childLabel: childLabel.trim(),
-        cotIdentifier: cotIdentifier.trim() || "Cot 1",
-        sleepPosition: "Supine (On Back) ✓",
-        lastCheckSummary: summary,
-        createdAtMs: Date.now(),
-        checkedAt: new Date().toLocaleTimeString([], {
-          hour: "2-digit",
-          minute: "2-digit",
-        }),
-      },
-      ...prev,
-    ]);
-    setStatusBanner(`Safer Sleep 10-min check logged for ${childLabel}.`);
-  };
-
-  const handleAddSleepCheck = async (e) => {
-    e.preventDefault();
-    if (!newSleepChild.trim()) return;
-    await logSleepCheckForLabel(newSleepChild, newSleepCot || "Cot 1");
-    setNewSleepChild("");
-    setNewSleepCot("");
-  };
-
-  // Accident Report & Parent Digital Sign-Off
+  // Accident / Incident Report & Parent Digital Sign-Off (Push 4)
   const handleAddAccident = async (e) => {
     e.preventDefault();
     if (!newAccidentInjury.trim() || !newAccidentFirstAid.trim() || !activeSetting?.id)
@@ -1368,6 +1342,13 @@ export default function APCareLiveApp() {
       activeChildrenRoster[0];
     if (!child) return;
     const childLabel = `${child.firstName} ${child.lastName}`;
+    const staffList =
+      newAccidentStaffInvolved.trim() || currentUser?.name || "Practitioner";
+    const formattedIncidentDate = newAccidentDateTime
+      ? new Date(newAccidentDateTime).toLocaleString()
+      : new Date().toLocaleString();
+    const resolvedLocation = newAccidentLocation.trim() || "Main Room";
+
     try {
       await supabaseFetch("/rest/v1/accident_reports", {
         method: "POST",
@@ -1375,8 +1356,17 @@ export default function APCareLiveApp() {
           setting_id: activeSetting.id,
           child_id: child.id,
           child_label: childLabel,
+          incident_type: newAccidentType,
+          location: resolvedLocation,
+          incident_date: formattedIncidentDate,
           injury_summary: newAccidentInjury.trim(),
           first_aid_given: newAccidentFirstAid.trim(),
+          staff_involved: staffList,
+          witnesses: newAccidentWitnesses.trim() || null,
+          parent_notified_details: newAccidentParentNotified.trim() || null,
+          follow_up_action: newAccidentFollowUp.trim() || null,
+          review_notes: newAccidentReviewNotes.trim() || null,
+          photo_evidence_label: newAccidentPhotoLabel.trim() || null,
           guardian_signed: false,
         }),
       });
@@ -1388,8 +1378,17 @@ export default function APCareLiveApp() {
         id: `ac-${Date.now()}`,
         childId: child.id,
         childLabel,
+        incidentType: newAccidentType,
+        location: resolvedLocation,
+        incidentDate: formattedIncidentDate,
         injurySummary: newAccidentInjury.trim(),
         firstAidGiven: newAccidentFirstAid.trim(),
+        staffInvolved: staffList,
+        witnesses: newAccidentWitnesses.trim(),
+        parentNotifiedDetails: newAccidentParentNotified.trim(),
+        followUpAction: newAccidentFollowUp.trim(),
+        reviewNotes: newAccidentReviewNotes.trim(),
+        photoEvidenceLabel: newAccidentPhotoLabel.trim(),
         guardianSigned: false,
         signedByName: "",
         time: new Date().toLocaleTimeString([], {
@@ -1401,7 +1400,64 @@ export default function APCareLiveApp() {
     ]);
     setNewAccidentInjury("");
     setNewAccidentFirstAid("");
-    setStatusBanner(`Accident report logged for ${childLabel}.`);
+    setNewAccidentStaffInvolved("");
+    setNewAccidentWitnesses("");
+    setNewAccidentParentNotified("");
+    setNewAccidentFollowUp("");
+    setNewAccidentReviewNotes("");
+    setNewAccidentPhotoLabel("");
+    setStatusBanner(`${newAccidentType} logged for ${childLabel}.`);
+    await appendAudit(
+      "Incident & Accident Log",
+      `Logged ${newAccidentType} in ${resolvedLocation} for ${child.firstName} ${child.lastName[0]}.`,
+      "EYFS Safeguarding & Health / UK GDPR"
+    );
+  };
+
+  // Print / Export PDF Single Incident Report (Push 4)
+  const handlePrintIncidentReport = (report) => {
+    if (!report) return;
+    const html = `<!doctype html><html><head><meta charset="utf-8"/><title>Incident Report — ${escapeHtml(
+      report.childLabel
+    )}</title><style>body{font-family:system-ui,-apple-system,sans-serif;padding:26px;max-width:820px;margin:0 auto;color:#1c1917}h1{border-bottom:2px solid #be123c;padding-bottom:8px;font-size:20px;color:#881337}.meta{font-size:12px;color:#57534e;margin-bottom:14px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #d6d3d1;padding:8px 10px;text-align:left;vertical-align:top}th{width:28%;background:#fff1f2;color:#881337}.footer{margin-top:16px;font-size:11px;color:#78716c;border-top:1px solid #e7e5e4;padding-top:10px}@media print{body{padding:12px}}</style></head><body><h1>Confidential Incident &amp; Accident Report</h1><div class="meta"><strong>Setting:</strong> ${escapeHtml(
+      activeSetting?.name
+    )} · <strong>Retention:</strong> Statutory Safeguarding / Age-25 Lock</div><table><tr><th>Child Involved</th><td>${escapeHtml(
+      report.childLabel
+    )}</td></tr><tr><th>Incident Type</th><td>${escapeHtml(
+      report.incidentType
+    )}</td></tr><tr><th>Date &amp; Time</th><td>${escapeHtml(
+      report.incidentDate || report.time
+    )}</td></tr><tr><th>Location</th><td>${escapeHtml(
+      report.location
+    )}</td></tr><tr><th>Description</th><td>${escapeHtml(
+      report.injurySummary
+    )}</td></tr><tr><th>Action Taken / First Aid</th><td>${escapeHtml(
+      report.firstAidGiven
+    )}</td></tr><tr><th>Staff Involved</th><td>${escapeHtml(
+      report.staffInvolved || "Not recorded"
+    )}</td></tr><tr><th>Witnesses</th><td>${escapeHtml(
+      report.witnesses || "None recorded"
+    )}</td></tr><tr><th>Parent Notification</th><td>${escapeHtml(
+      report.parentNotifiedDetails || "Pending notification"
+    )}</td></tr><tr><th>Parent Acknowledgement</th><td>${
+      report.guardianSigned
+        ? `Signed by ${escapeHtml(report.signedByName)}`
+        : "Pending digital sign-off"
+    }</td></tr><tr><th>Follow-Up Required</th><td>${escapeHtml(
+      report.followUpAction || "None noted"
+    )}</td></tr><tr><th>Review / Pattern Notes</th><td>${escapeHtml(
+      report.reviewNotes || "Monitored in setting incident dashboard"
+    )}</td></tr><tr><th>Photo Evidence Reference</th><td>${escapeHtml(
+      report.photoEvidenceLabel || "None attached"
+    )}</td></tr></table><div class="footer">Generated: ${escapeHtml(
+      new Date().toLocaleString()
+    )} · Restricted to Authorised Staff</div><script>window.onload=function(){window.print();}</script></body></html>`;
+    const win = window.open("", "_blank", "noopener,noreferrer");
+    if (win) {
+      win.document.open();
+      win.document.write(html);
+      win.document.close();
+    }
   };
 
   const handleSignAccident = async (accidentId) => {
@@ -2581,7 +2637,6 @@ export default function APCareLiveApp() {
     const activeRecords = provisionRecords.filter((pr) =>
       activeIds.has(pr.childId)
     );
-
     const uniqueChildrenIds = new Set(activeRecords.map((pr) => pr.childId));
     const totalCost = activeRecords.reduce(
       (sum, pr) => sum + Number(pr.costAmount || 0),
@@ -2595,35 +2650,37 @@ export default function APCareLiveApp() {
         ? Math.round((effectiveCount / activeRecords.length) * 100)
         : 0;
 
-    // Group interventions by name + tier for Setting-Wide Table
-    const groupedMap = {};
+    const groupMap = new Map();
     activeRecords.forEach((pr) => {
-      const key = `${pr.supportDescription.trim().toLowerCase()}::${pr.provisionTier}`;
-      if (!groupedMap[key]) {
-        groupedMap[key] = {
+      const intervention = (pr.supportDescription || "Targeted Support").trim();
+      const tier = pr.provisionTier || "Targeted";
+      const key = `${tier}::${intervention}`;
+      if (!groupMap.has(key)) {
+        groupMap.set(key, {
           key,
-          intervention: pr.supportDescription.trim(),
-          tier: pr.provisionTier,
+          intervention,
+          tier,
           childIds: new Set(),
           areas: new Set(),
           staff: new Set(),
           totalCost: 0,
           totalRecords: 0,
           effectiveRecords: 0,
-        };
+        });
       }
-      groupedMap[key].childIds.add(pr.childId);
-      if (pr.areaOfNeed) groupedMap[key].areas.add(pr.areaOfNeed);
-      if (pr.providerName) groupedMap[key].staff.add(pr.providerName);
-      groupedMap[key].totalCost += Number(pr.costAmount || 0);
-      groupedMap[key].totalRecords += 1;
+      const entry = groupMap.get(key);
+      entry.childIds.add(pr.childId);
+      if (pr.areaOfNeed) entry.areas.add(pr.areaOfNeed);
+      if (pr.providerName) entry.staff.add(pr.providerName);
+      entry.totalCost += Number(pr.costAmount || 0);
+      entry.totalRecords += 1;
       if (pr.impactStatus === "Making a Difference ✓") {
-        groupedMap[key].effectiveRecords += 1;
+        entry.effectiveRecords += 1;
       }
     });
 
-    const groupedInterventions = Object.values(groupedMap)
-      .map((g) => ({
+    const groupedInterventions = Array.from(groupMap.values()).map((g) => {
+      return {
         ...g,
         childrenCount: g.childIds.size,
         areasList: Array.from(g.areas),
@@ -2632,26 +2689,26 @@ export default function APCareLiveApp() {
           g.totalRecords > 0
             ? Math.round((g.effectiveRecords / g.totalRecords) * 100)
             : 0,
-      }))
-      .sort((a, b) => b.childrenCount - a.childrenCount);
+      };
+    });
 
-    // Gap Analysis 1: SEND areas with 0 active provisions
-    const coveredAreas = new Set(activeRecords.map((pr) => pr.areaOfNeed));
+    const coveredSendAreas = new Set(
+      activeRecords.map((pr) => pr.areaOfNeed).filter(Boolean)
+    );
     const uncoveredSendAreas = SEND_AREAS.filter(
-      (area) => !coveredAreas.has(area)
+      (area) => !coveredSendAreas.has(area)
     );
 
-    // Gap Analysis 2: Children with active ILPs but 0 provision records
-    const childrenWithActiveIlp = new Set(
-      ilpPlans
-        .filter((p) => !p.isArchived && activeIds.has(p.childId))
-        .map((p) => p.childId)
+    const activeIlps = ilpPlans.filter((p) => !p.isArchived);
+    const childrenWithProvisionIds = new Set(
+      activeRecords.map((pr) => pr.childId)
     );
     const childrenWithIlpMissingProvision = activeChildrenRoster.filter(
-      (c) => childrenWithActiveIlp.has(c.id) && !uniqueChildrenIds.has(c.id)
+      (child) =>
+        activeIlps.some((plan) => plan.childId === child.id) &&
+        !childrenWithProvisionIds.has(child.id)
     );
 
-    // Gap Analysis 3: Interventions flagged "Needs Adjustment"
     const needsAdjustmentRecords = activeRecords.filter(
       (pr) => pr.impactStatus === "Needs Adjustment"
     );
@@ -2667,6 +2724,49 @@ export default function APCareLiveApp() {
       needsAdjustmentRecords,
     };
   }, [activeChildrenRoster, provisionRecords, ilpPlans]);
+
+  // PUSH 4: Setting-Wide Incident Pattern & Hotspot Analytics
+  const incidentPatternSummary = useMemo(() => {
+    const locationCounts = {};
+    const childCounts = {};
+    const typeCounts = {};
+
+    accidentReports.forEach((rep) => {
+      const loc = (rep.location || "Main Room").trim();
+      locationCounts[loc] = (locationCounts[loc] || 0) + 1;
+
+      const ch = (rep.childLabel || "Unknown Child").trim();
+      childCounts[ch] = (childCounts[ch] || 0) + 1;
+
+      const t = (rep.incidentType || "Accident / Injury").trim();
+      typeCounts[t] = (typeCounts[t] || 0) + 1;
+    });
+
+    const recurringLocations = Object.entries(locationCounts)
+      .filter(([, count]) => count >= 2)
+      .map(([location, count]) => ({ location, count }))
+      .sort((a, b) => b.count - a.count);
+
+    const recurringChildren = Object.entries(childCounts)
+      .filter(([, count]) => count >= 2)
+      .map(([childLabel, count]) => ({ childLabel, count }))
+      .sort((a, b) => b.count - a.count);
+
+    const unsignedCount = accidentReports.filter((r) => !r.guardianSigned).length;
+
+    return {
+      totalCount: accidentReports.length,
+      unsignedCount,
+      recurringLocations,
+      recurringChildren,
+      typeCounts,
+    };
+  }, [accidentReports]);
+
+  const filteredAccidentReports = useMemo(() => {
+    if (incidentFilterType === "ALL") return accidentReports;
+    return accidentReports.filter((r) => r.incidentType === incidentFilterType);
+  }, [accidentReports, incidentFilterType]);
 
   const scrAlertCount = useMemo(() => {
     let count = 0;
@@ -2995,437 +3095,367 @@ export default function APCareLiveApp() {
         )}
 
         {/* ================================================================ */}
-        {/* TAB 1: FLOOR, LIVE RATIOS, ATTENDANCE & 15-SECOND QUICK LOGS      */}
+        {/* TAB 2: SAFER SLEEP 10-MIN TIMERS, INCIDENT LOG & TWO-WITNESS MAR */}
         {/* ================================================================ */}
-        {activeTab === "floor" && (
+        {activeTab === "health" && (
           <div className="space-y-6">
-            {/* Live Statutory Room Ratio Cards */}
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-bold text-stone-900">
-                Live Room Ratios ({TERRITORY_RULES[activeSetting.territory]?.label})
-              </h2>
-              <div className="flex items-center gap-2">
-                {canManageCrud && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setShowRoomModal(true)}
-                      className="inline-flex items-center gap-1 rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-100"
-                    >
-                      <Building2 className="h-3.5 w-3.5" /> Manage Rooms
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowEnrolModal(true)}
-                      className="inline-flex items-center gap-1 rounded-xl bg-amber-700 hover:bg-amber-800 text-white px-3 py-1.5 text-xs font-semibold"
-                    >
-                      <Plus className="h-3.5 w-3.5" /> Enrol Child
-                    </button>
-                  </>
-                )}
+            {/* PUSH 4: Setting-Wide Incident Pattern & Hotspot Dashboard */}
+            <div className="rounded-2xl border border-rose-200 bg-gradient-to-r from-rose-50/70 via-white to-amber-50/40 p-5 shadow-sm space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="h-4 w-4 text-rose-700" />
+                  <h2 className="text-sm font-bold text-stone-900">
+                    Setting-Wide Incident &amp; Accident Pattern Dashboard
+                  </h2>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                  <span className="rounded-full bg-white border border-stone-200 px-2.5 py-0.5 font-semibold text-stone-800">
+                    Total Logged: <strong>{incidentPatternSummary.totalCount}</strong>
+                  </span>
+                  <span className="rounded-full bg-amber-100 border border-amber-200 px-2.5 py-0.5 font-bold text-amber-950">
+                    Awaiting Parent Sign-Off: {incidentPatternSummary.unsignedCount}
+                  </span>
+                </div>
               </div>
-            </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {rooms.map((room) => {
-                const signedInCount = activeChildrenRoster.filter(
-                  (c) => c.roomId === room.id && attendanceMap[c.id]
-                ).length;
-                const staffCount = staffOnFloorByRoom[room.id] ?? 2;
-                const requiredStaff = Math.ceil(signedInCount / room.targetRatio);
-                const inRatio = staffCount >= requiredStaff;
-                return (
-                  <div
-                    key={room.id}
-                    className={`rounded-2xl border p-4 bg-white shadow-sm space-y-2 ${
-                      inRatio ? "border-stone-200" : "border-rose-400 bg-rose-50/40"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-sm font-bold text-stone-900">{room.name}</h3>
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                          inRatio
-                            ? "bg-emerald-100 text-emerald-900"
-                            : "bg-rose-600 text-white"
-                        }`}
-                      >
-                        {inRatio ? "In Ratio ✓" : "Over Ratio!"}
-                      </span>
-                    </div>
-                    <p className="text-xs text-stone-600">
-                      Signed In: <strong>{signedInCount}</strong> · Target{" "}
-                      <strong>1:{room.targetRatio}</strong>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                <div className="rounded-xl border border-rose-200 bg-white p-3.5 space-y-1.5">
+                  <p className="font-bold text-rose-950">
+                    Recurring Location Hotspots (2+ Incidents)
+                  </p>
+                  {incidentPatternSummary.recurringLocations.length === 0 ? (
+                    <p className="text-emerald-700 font-medium">
+                      No recurring location patterns detected (2+ threshold).
                     </p>
-                    <div className="flex items-center justify-between pt-1">
-                      <span className="text-xs text-stone-600">
-                        Staff on Floor: <strong>{staffCount}</strong>
-                      </span>
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setStaffOnFloorByRoom((prev) => ({
-                              ...prev,
-                              [room.id]: Math.max(0, (prev[room.id] ?? 2) - 1),
-                            }))
-                          }
-                          className="h-6 w-6 rounded-lg border border-stone-300 text-xs font-bold"
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5">
+                      {incidentPatternSummary.recurringLocations.map((item) => (
+                        <span
+                          key={item.location}
+                          className="rounded-full bg-rose-100 border border-rose-300 px-2.5 py-0.5 text-[11px] font-bold text-rose-950"
                         >
-                          -
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setStaffOnFloorByRoom((prev) => ({
-                              ...prev,
-                              [room.id]: (prev[room.id] ?? 2) + 1,
-                            }))
-                          }
-                          className="h-6 w-6 rounded-lg border border-stone-300 text-xs font-bold"
-                        >
-                          +
-                        </button>
-                      </div>
+                          📍 {item.location}: {item.count} incidents
+                        </span>
+                      ))}
                     </div>
-                  </div>
-                );
-              })}
+                  )}
+                </div>
+
+                <div className="rounded-xl border border-amber-200 bg-white p-3.5 space-y-1.5">
+                  <p className="font-bold text-amber-950">
+                    Recurring Child Patterns for Review (2+ Incidents)
+                  </p>
+                  {incidentPatternSummary.recurringChildren.length === 0 ? (
+                    <p className="text-emerald-700 font-medium">
+                      No recurring child incident clusters detected (2+ threshold).
+                    </p>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5">
+                      {incidentPatternSummary.recurringChildren.map((item) => (
+                        <span
+                          key={item.childLabel}
+                          className="rounded-full bg-amber-100 border border-amber-300 px-2.5 py-0.5 text-[11px] font-bold text-amber-950"
+                        >
+                          👤 {item.childLabel}: {item.count} logged
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              {/* Roster & Attendance */}
-              <div className="lg:col-span-2 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-sm font-bold text-stone-900">
-                    {showLeaverArchive
-                      ? `Statutory Leaver Archive (${archivedChildrenRoster.length})`
-                      : `Active Children Roster (${activeChildrenRoster.length})`}
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={() => setShowLeaverArchive((p) => !p)}
-                    className="inline-flex items-center gap-1 rounded-xl border border-stone-300 px-2.5 py-1 text-xs font-semibold text-stone-700 hover:bg-stone-50"
-                  >
-                    <Archive className="h-3.5 w-3.5" />
-                    {showLeaverArchive
-                      ? "Back to Active Roster"
-                      : `Leaver Archive (${archivedChildrenRoster.length})`}
-                  </button>
+              {/* Safer Sleep */}
+              <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
+                <div className="flex items-center gap-2">
+                  <Moon className="h-4 w-4 text-indigo-700" />
+                  <h2 className="text-sm font-bold text-stone-900">
+                    Safer Sleep 10-Minute Checks & Timers
+                  </h2>
                 </div>
-
-                {(showLeaverArchive ? archivedChildrenRoster : activeChildrenRoster)
-                  .length === 0 ? (
-                  <p className="text-xs text-stone-500 py-6 text-center">
-                    {showLeaverArchive
-                      ? "No archived leavers yet."
-                      : "No children enrolled in this setting yet. Click Enrol Child to get started."}
-                  </p>
-                ) : (
-                  <div className="space-y-2.5">
-                    {(showLeaverArchive
-                      ? archivedChildrenRoster
-                      : activeChildrenRoster
-                    ).map((child) => {
-                      const roomName =
-                        rooms.find((r) => r.id === child.roomId)?.name || "Room";
-                      const signedIn = Boolean(attendanceMap[child.id]);
-                      return (
-                        <div
-                          key={child.id}
-                          className="rounded-xl border border-stone-200 bg-stone-50/70 p-3 flex flex-wrap items-center justify-between gap-3"
-                        >
-                          <div>
-                            <p className="text-sm font-bold text-stone-900">
-                              {child.firstName} {child.lastName}{" "}
-                              <span className="text-[11px] font-normal text-stone-500">
-                                · {roomName}
-                              </span>
-                            </p>
-                            <p className="text-[11px] text-stone-600">
-                              Allergies: <strong>{child.allergies}</strong> · PIN:{" "}
-                              <strong>{child.pickupPin}</strong>
-                              {child.isArchived && (
-                                <span className="ml-2 text-amber-800 font-semibold">
-                                  Locked until {child.retentionUntilDate} (Age 25)
-                                </span>
-                              )}
-                            </p>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {!child.isArchived && (
-                              <button
-                                type="button"
-                                onClick={() => handleToggleAttendance(child)}
-                                className={`rounded-xl px-3 py-1.5 text-xs font-semibold ${
-                                  signedIn
-                                    ? "bg-emerald-700 text-white"
-                                    : "bg-white border border-stone-300 text-stone-800 hover:bg-stone-100"
-                                }`}
-                              >
-                                {signedIn ? "Signed In ✓ (Check Out)" : "Sign In"}
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => handleExportChildSarPack(child)}
-                              className="inline-flex items-center gap-1 rounded-xl border border-stone-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-stone-700 hover:bg-stone-100"
-                            >
-                              <FileDown className="h-3 w-3" /> SAR Pack
-                            </button>
-                            {canManageCrud && !child.isArchived && (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => setEditingChild({ ...child })}
-                                  className="inline-flex items-center gap-1 rounded-xl border border-stone-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-stone-700 hover:bg-stone-100"
-                                >
-                                  <Edit3 className="h-3 w-3" /> Edit
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleArchiveLeaver(child)}
-                                  className="inline-flex items-center gap-1 rounded-xl border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-950 hover:bg-amber-100"
-                                >
-                                  <Archive className="h-3 w-3" /> Archive Leaver
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              {/* 15-Second Quick Daily Floor Logs */}
-              <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3">
-                <h3 className="text-sm font-bold text-stone-900">
-                  15-Second Quick Care Log
-                </h3>
-                <form onSubmit={handleAddDailyLog} className="space-y-2.5">
-                  <select
-                    value={quickLogChildId}
-                    onChange={(e) => setQuickLogChildId(e.target.value)}
-                    className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs bg-white"
-                  >
-                    {activeChildrenRoster.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.firstName} {c.lastName}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={quickLogType}
-                    onChange={(e) => setQuickLogType(e.target.value)}
-                    className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs bg-white"
-                  >
-                    <option value="Nutrition & Hydration">Nutrition & Hydration</option>
-                    <option value="Nappy / Toileting">Nappy / Toileting</option>
-                    <option value="Outdoor Play">Outdoor Play</option>
-                    <option value="Wellbeing Check">Wellbeing Check</option>
-                  </select>
+                <form onSubmit={handleAddSleepCheck} className="space-y-2.5">
                   <input
                     type="text"
                     required
-                    value={quickLogNote}
-                    onChange={(e) => setQuickLogNote(e.target.value)}
-                    placeholder="e.g. Ate all lunch & drank water well"
+                    value={newSleepChild}
+                    onChange={(e) => setNewSleepChild(e.target.value)}
+                    placeholder="Child Name"
+                    className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                  />
+                  <input
+                    type="text"
+                    required
+                    value={newSleepCot}
+                    onChange={(e) => setNewSleepCot(e.target.value)}
+                    placeholder="Cot / Sleep Mat ID"
                     className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
                   />
                   <button
                     type="submit"
-                    className="w-full rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-semibold py-2 text-xs"
+                    className="w-full rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white font-semibold py-2 text-xs"
                   >
-                    Save Quick Log
+                    Record 10-Min Supine Check ✓
                   </button>
                 </form>
-
-                <div className="space-y-2 pt-2 max-h-[280px] overflow-y-auto">
-                  {dailyLogs.slice(0, 10).map((dl) => {
-                    const ch = childrenRoster.find((c) => c.id === dl.childId);
+                <div className="space-y-2.5 pt-2">
+                  {sleepLogs.map((s) => {
+                    const timer = getSleepCountdownInfo(s.createdAtMs);
                     return (
                       <div
-                        key={dl.id}
-                        className="rounded-xl border border-stone-200 bg-stone-50 p-2.5 text-xs"
+                        key={s.id}
+                        className={`rounded-xl border p-3 text-xs space-y-1.5 ${
+                          timer.isOverdue
+                            ? "bg-rose-50 border-rose-300"
+                            : "bg-indigo-50/70 border-indigo-100"
+                        }`}
                       >
-                        <div className="flex justify-between font-semibold text-stone-900">
-                          <span>
-                            {ch ? ch.firstName : "Child"} · {dl.logType}
-                          </span>
-                          <span className="text-[10px] text-stone-500">
-                            {dl.createdAt}
-                          </span>
+                        <div className="flex justify-between font-semibold text-indigo-950">
+                          <span>{s.childLabel}</span>
+                          <span>{s.checkedAt}</span>
                         </div>
-                        <p className="text-stone-600 mt-0.5">{dl.note}</p>
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              timer.isOverdue
+                                ? "bg-rose-700 text-white animate-pulse"
+                                : "bg-indigo-700 text-white"
+                            }`}
+                          >
+                            {timer.label}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              logSleepCheckForLabel(s.childLabel, s.cotIdentifier)
+                            }
+                            className="rounded-lg bg-white border border-indigo-300 px-2 py-0.5 text-[10px] font-semibold text-indigo-900 hover:bg-indigo-100"
+                          >
+                            Log Check Now ✓
+                          </button>
+                        </div>
+                        <p className="text-indigo-800 font-medium">{s.sleepPosition}</p>
                       </div>
                     );
                   })}
                 </div>
               </div>
-            </div>
-          </div>
-        )}
 
-        {/* ================================================================ */}
-        {/* TAB 2: SAFER SLEEP 10-MIN TIMERS, ACCIDENTS & TWO-WITNESS MAR     */}
-        {/* ================================================================ */}
-        {activeTab === "health" && (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Safer Sleep */}
-            <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
-              <div className="flex items-center gap-2">
-                <Moon className="h-4 w-4 text-indigo-700" />
-                <h2 className="text-sm font-bold text-stone-900">
-                  Safer Sleep 10-Minute Checks & Timers
-                </h2>
-              </div>
-              <form onSubmit={handleAddSleepCheck} className="space-y-2.5">
-                <input
-                  type="text"
-                  required
-                  value={newSleepChild}
-                  onChange={(e) => setNewSleepChild(e.target.value)}
-                  placeholder="Child Name"
-                  className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                />
-                <input
-                  type="text"
-                  required
-                  value={newSleepCot}
-                  onChange={(e) => setNewSleepCot(e.target.value)}
-                  placeholder="Cot / Sleep Mat ID"
-                  className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                />
-                <button
-                  type="submit"
-                  className="w-full rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white font-semibold py-2 text-xs"
-                >
-                  Record 10-Min Supine Check ✓
-                </button>
-              </form>
-              <div className="space-y-2.5 pt-2">
-                {sleepLogs.map((s) => {
-                  const timer = getSleepCountdownInfo(s.createdAtMs);
-                  return (
-                    <div
-                      key={s.id}
-                      className={`rounded-xl border p-3 text-xs space-y-1.5 ${
-                        timer.isOverdue
-                          ? "bg-rose-50 border-rose-300"
-                          : "bg-indigo-50/70 border-indigo-100"
-                      }`}
-                    >
-                      <div className="flex justify-between font-semibold text-indigo-950">
-                        <span>{s.childLabel}</span>
-                        <span>{s.checkedAt}</span>
-                      </div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span
-                          className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                            timer.isOverdue
-                              ? "bg-rose-700 text-white animate-pulse"
-                              : "bg-indigo-700 text-white"
-                          }`}
-                        >
-                          {timer.label}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            logSleepCheckForLabel(s.childLabel, s.cotIdentifier)
-                          }
-                          className="rounded-lg bg-white border border-indigo-300 px-2 py-0.5 text-[10px] font-semibold text-indigo-900 hover:bg-indigo-100"
-                        >
-                          Log Check Now ✓
-                        </button>
-                      </div>
-                      <p className="text-indigo-800 font-medium">{s.sleepPosition}</p>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Accidents */}
-            <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
-              <div className="flex items-center gap-2">
-                <HeartPulse className="h-4 w-4 text-rose-700" />
-                <h2 className="text-sm font-bold text-stone-900">
-                  Accident & First Aid Reports
-                </h2>
-              </div>
-              <form onSubmit={handleAddAccident} className="space-y-2.5">
-                <select
-                  value={newAccidentChildId}
-                  onChange={(e) => setNewAccidentChildId(e.target.value)}
-                  className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs bg-white"
-                >
-                  {activeChildrenRoster.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.firstName} {c.lastName}
-                    </option>
-                  ))}
-                </select>
-                <textarea
-                  rows={2}
-                  required
-                  value={newAccidentInjury}
-                  onChange={(e) => setNewAccidentInjury(e.target.value)}
-                  placeholder="Injury / accident description..."
-                  className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
-                />
-                <input
-                  type="text"
-                  required
-                  value={newAccidentFirstAid}
-                  onChange={(e) => setNewAccidentFirstAid(e.target.value)}
-                  placeholder="Paediatric first aid given..."
-                  className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                />
-                <button
-                  type="submit"
-                  className="w-full rounded-xl bg-rose-700 hover:bg-rose-800 text-white font-semibold py-2 text-xs"
-                >
-                  Log Accident & Notify Guardian
-                </button>
-              </form>
-              <div className="space-y-2.5 pt-2">
-                {accidentReports.map((a) => (
-                  <div
-                    key={a.id}
-                    className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs space-y-1"
-                  >
-                    <div className="flex justify-between font-semibold text-stone-900">
-                      <span>{a.childLabel}</span>
-                      <span>{a.time}</span>
-                    </div>
-                    <p className="text-stone-700">{a.injurySummary}</p>
-                    <p className="text-stone-500">First Aid: {a.firstAidGiven}</p>
-                    <div className="pt-1">
-                      {a.guardianSigned ? (
-                        <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
-                          <CheckCircle2 className="h-3.5 w-3.5" /> Signed by{" "}
-                          {a.signedByName}
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => handleSignAccident(a.id)}
-                          className="rounded-lg bg-amber-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-800"
-                        >
-                          Parent Digital Sign-Off
-                        </button>
-                      )}
-                    </div>
+              {/* PUSH 4: Dedicated Incident & Accident Log */}
+                {/* Two-Witness MAR */}
+                <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
+                  <div className="flex items-center gap-2">
+                    <Stethoscope className="h-4 w-4 text-emerald-700" />
+                    <h2 className="text-sm font-bold text-stone-900">
+                      Two-Witness Medication (MAR)
+                    </h2>
                   </div>
-                ))}
-              </div>
-            </div>
+                  <select
+                    value={incidentFilterType}
+                    onChange={(e) => setIncidentFilterType(e.target.value)}
+                    className="rounded-lg border border-stone-300 bg-white px-2 py-1 text-[10px] font-semibold text-stone-700"
+                  >
+                    <option value="ALL">All Types</option>
+                    {INCIDENT_TYPES.map((it) => (
+                      <option key={it} value={it}>
+                        {it}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-            {/* Two-Witness MAR */}
+                <form onSubmit={handleAddAccident} className="space-y-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <select
+                      value={newAccidentChildId}
+                      onChange={(e) => setNewAccidentChildId(e.target.value)}
+                      className="rounded-xl border border-stone-300 px-2.5 py-2 text-xs bg-white"
+                    >
+                      {activeChildrenRoster.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.firstName} {c.lastName}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={newAccidentType}
+                      onChange={(e) => setNewAccidentType(e.target.value)}
+                      className="rounded-xl border border-stone-300 px-2.5 py-2 text-xs bg-white"
+                    >
+                      {INCIDENT_TYPES.map((it) => (
+                        <option key={it} value={it}>
+                          {it}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="datetime-local"
+                      value={newAccidentDateTime}
+                      onChange={(e) => setNewAccidentDateTime(e.target.value)}
+                      className="rounded-xl border border-stone-300 px-2.5 py-1.5 text-xs"
+                    />
+                    <input
+                      type="text"
+                      required
+                      value={newAccidentLocation}
+                      onChange={(e) => setNewAccidentLocation(e.target.value)}
+                      placeholder="Location (e.g. Garden Slide)"
+                      className="rounded-xl border border-stone-300 px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+
+                  <textarea
+                    rows={2}
+                    required
+                    value={newAccidentInjury}
+                    onChange={(e) => setNewAccidentInjury(e.target.value)}
+                    placeholder="What happened / incident description..."
+                    className="w-full rounded-xl border border-stone-300 p-2 text-xs"
+                  />
+                  <input
+                    type="text"
+                    required
+                    value={newAccidentFirstAid}
+                    onChange={(e) => setNewAccidentFirstAid(e.target.value)}
+                    placeholder="Action taken / paediatric first aid..."
+                    className="w-full rounded-xl border border-stone-300 px-2.5 py-1.5 text-xs"
+                  />
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={newAccidentStaffInvolved}
+                      onChange={(e) =>
+                        setNewAccidentStaffInvolved(e.target.value)
+                      }
+                      placeholder="Staff involved / adults present"
+                      className="rounded-xl border border-stone-300 px-2.5 py-1.5 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={newAccidentWitnesses}
+                      onChange={(e) => setNewAccidentWitnesses(e.target.value)}
+                      placeholder="Witnesses (optional)"
+                      className="rounded-xl border border-stone-300 px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+
+                  <input
+                    type="text"
+                    value={newAccidentParentNotified}
+                    onChange={(e) =>
+                      setNewAccidentParentNotified(e.target.value)
+                    }
+                    placeholder="Parent notification (when & how informed)"
+                    className="w-full rounded-xl border border-stone-300 px-2.5 py-1.5 text-xs"
+                  />
+                  <input
+                    type="text"
+                    value={newAccidentFollowUp}
+                    onChange={(e) => setNewAccidentFollowUp(e.target.value)}
+                    placeholder="Follow-up action required"
+                    className="w-full rounded-xl border border-stone-300 px-2.5 py-1.5 text-xs"
+                  />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={newAccidentReviewNotes}
+                      onChange={(e) => setNewAccidentReviewNotes(e.target.value)}
+                      placeholder="Review / pattern notes"
+                      className="rounded-xl border border-stone-300 px-2.5 py-1.5 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={newAccidentPhotoLabel}
+                      onChange={(e) => setNewAccidentPhotoLabel(e.target.value)}
+                      placeholder="Photo ref (e.g. graze_01.jpg)"
+                      className="rounded-xl border border-stone-300 px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    className="w-full rounded-xl bg-rose-700 hover:bg-rose-800 text-white font-semibold py-2 text-xs"
+                  >
+                    Save Confidential Incident Record
+                  </button>
+                </form>
+
+                <div className="space-y-2.5 pt-2 max-h-[460px] overflow-y-auto">
+                  {filteredAccidentReports.map((a) => (
+                    <div
+                      key={a.id}
+                      className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs space-y-1.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-1">
+                        <span className="font-bold text-stone-900">
+                          {a.childLabel}
+                        </span>
+                        <span className="rounded-full bg-rose-100 text-rose-900 px-2 py-0.5 text-[10px] font-bold">
+                          {a.incidentType}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-stone-500">
+                        📍 <strong>{a.location}</strong> · {a.incidentDate || a.time}
+                      </p>
+                      <p className="text-stone-800">{a.injurySummary}</p>
+                      <p className="text-stone-600">
+                        <strong>First Aid / Action:</strong> {a.firstAidGiven}
+                      </p>
+                      {a.staffInvolved && (
+                        <p className="text-[11px] text-stone-600">
+                          <strong>Staff:</strong> {a.staffInvolved}
+                          {a.witnesses ? ` · Witnesses: ${a.witnesses}` : ""}
+                        </p>
+                      )}
+                      {a.parentNotifiedDetails && (
+                        <p className="text-[11px] text-stone-600">
+                          <strong>Parent Notified:</strong>{" "}
+                          {a.parentNotifiedDetails}
+                        </p>
+                      )}
+                      {a.followUpAction && (
+                        <p className="text-[11px] text-indigo-900">
+                          <strong>Follow-Up:</strong> {a.followUpAction}
+                        </p>
+                      )}
+                      {a.photoEvidenceLabel && (
+                        <p className="text-[11px] text-stone-600">
+                          📷 {a.photoEvidenceLabel}
+                        </p>
+                      )}
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-stone-200">
+                        {a.guardianSigned ? (
+                          <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold text-[11px]">
+                            <CheckCircle2 className="h-3.5 w-3.5" /> Signed by{" "}
+                            {a.signedByName}
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleSignAccident(a.id)}
+                            className="rounded-lg bg-amber-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-800"
+                          >
+                            Parent Digital Sign-Off
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handlePrintIncidentReport(a)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-stone-700 hover:bg-stone-100"
+                        >
+                          <Printer className="h-3 w-3" /> Report PDF
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Two-Witness MAR */}
             <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
               <div className="flex items-center gap-2">
                 <Stethoscope className="h-4 w-4 text-emerald-700" />
