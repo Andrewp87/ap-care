@@ -1261,18 +1261,74 @@ export default function APCareLiveApp() {
     }
   };
 
-  // Attendance Check-In / Verified PIN Check-Out
-  const handleToggleAttendance = (child) => {
-    const isSignedIn = Boolean(attendanceMap[child.id]);
-    if (!isSignedIn) {
-      setAttendanceMap((prev) => ({ ...prev, [child.id]: true }));
-      setStatusBanner(`${child.firstName} signed IN.`);
-    } else {
-      setCheckoutChildTarget(child);
-      setCheckoutPinInput("");
-      setCheckoutCollectorName("");
-      setCheckoutPinError("");
+  // Safer Sleep 10-Minute Countdown & Check Helpers
+  const getSleepCountdownInfo = useCallback(
+    (createdAtMs) => {
+      const tenMinMs = 10 * 60 * 1000;
+      const elapsed = Math.max(0, clockTick - (Number(createdAtMs) || clockTick));
+      const remainingMs = tenMinMs - elapsed;
+      if (remainingMs <= 0) {
+        const overdueMins = Math.max(1, Math.floor(Math.abs(remainingMs) / 60000));
+        return {
+          isOverdue: true,
+          label: `Check Overdue (${overdueMins}m)`,
+        };
+      }
+      const totalSec = Math.ceil(remainingMs / 1000);
+      const mins = String(Math.floor(totalSec / 60)).padStart(2, "0");
+      const secs = String(totalSec % 60).padStart(2, "0");
+      return {
+        isOverdue: false,
+        label: `Next check in ${mins}:${secs}`,
+      };
+    },
+    [clockTick]
+  );
+
+  const logSleepCheckForLabel = async (childLabel, cotIdentifier) => {
+    if (!childLabel?.trim() || !activeSetting?.id) return;
+    const cot = (cotIdentifier || "Cot 1").trim();
+    const summary = `10-min respiratory check clear · ${cot}`;
+    try {
+      await supabaseFetch("/rest/v1/sleep_logs", {
+        method: "POST",
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_label: childLabel.trim(),
+          cot_identifier: cot,
+          sleep_position: "Supine (On Back) ✓",
+          last_check_summary: summary,
+          is_active: true,
+        }),
+      });
+    } catch {
+      // Handled locally
     }
+    const nowMs = Date.now();
+    setSleepLogs((prev) => [
+      {
+        id: `sl-${nowMs}`,
+        childLabel: childLabel.trim(),
+        cotIdentifier: cot,
+        sleepPosition: "Supine (On Back) ✓",
+        lastCheckSummary: summary,
+        createdAtMs: nowMs,
+        checkedAt: new Date(nowMs).toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+      },
+      ...prev,
+    ]);
+    setStatusBanner(`Recorded 10-min Safer Sleep check for ${childLabel.trim()}.`);
+  };
+
+  const handleAddSleepCheck = async (e) => {
+    e.preventDefault();
+    if (!newSleepChild.trim() || !newSleepCot.trim()) return;
+    await logSleepCheckForLabel(newSleepChild.trim(), newSleepCot.trim());
+    setNewSleepChild("");
+    setNewSleepCot("");
   };
 
   const handleConfirmPinCheckout = async (e) => {
@@ -3095,6 +3151,338 @@ export default function APCareLiveApp() {
         )}
 
         {/* ================================================================ */}
+        {/* TAB 1: FLOOR & RATIOS, ATTENDANCE, ENROLMENT & QUICK LOGS       */}
+        {/* ================================================================ */}
+        {activeTab === "floor" && (
+          <div className="space-y-6">
+            {/* Top Action Bar */}
+            <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <h2 className="text-base font-bold text-stone-900">
+                  Live Floor Ratios, Attendance &amp; Quick Care Logs
+                </h2>
+                <p className="text-xs text-stone-500 mt-0.5">
+                  Present Children:{" "}
+                  <strong>
+                    {activeChildrenRoster.filter((c) => attendanceMap[c.id]).length}
+                  </strong>{" "}
+                  / {activeChildrenRoster.length} enrolled · Adjust staff on floor to
+                  monitor live ratios.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {canManageCrud && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setShowRoomModal(true)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-100"
+                    >
+                      <Building2 className="h-3.5 w-3.5" /> Add Room
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowEnrolModal(true)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-amber-700 hover:bg-amber-800 text-white px-3.5 py-2 text-xs font-semibold"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Enrol Child
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowLeaverArchive((v) => !v)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-stone-50 px-3 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-100"
+                >
+                  <Archive className="h-3.5 w-3.5" />
+                  {showLeaverArchive
+                    ? "Hide Leaver Archive"
+                    : `Leaver Archive (${archivedChildrenRoster.length})`}
+                </button>
+              </div>
+            </div>
+
+            {/* Room Ratio Cards */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {rooms.map((room) => {
+                const roomChildren = activeChildrenRoster.filter(
+                  (c) => c.roomId === room.id
+                );
+                const presentCount = roomChildren.filter(
+                  (c) => attendanceMap[c.id]
+                ).length;
+                const staffCount = Number(staffOnFloorByRoom[room.id] ?? 2);
+                const ratioLimit = Number(room.targetRatio || 4);
+                const maxCapacity = Math.max(1, staffCount * ratioLimit);
+                const isOverRatio = presentCount > maxCapacity;
+
+                return (
+                  <div
+                    key={room.id}
+                    className={`rounded-2xl border p-4 shadow-sm space-y-3 ${
+                      isOverRatio
+                        ? "border-rose-300 bg-rose-50/70"
+                        : "border-stone-200 bg-white"
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-bold text-stone-900">
+                          {room.name}
+                        </h3>
+                        <p className="text-[11px] text-stone-500">
+                          Statutory Ratio: 1:{ratioLimit} · Max Safe Capacity:{" "}
+                          {maxCapacity}
+                        </p>
+                      </div>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                          isOverRatio
+                            ? "bg-rose-700 text-white"
+                            : "bg-emerald-100 text-emerald-900"
+                        }`}
+                      >
+                        {isOverRatio ? "Over Ratio!" : "In Ratio ✓"}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between text-xs">
+                      <span>
+                        Present: <strong>{presentCount}</strong> /{" "}
+                        {roomChildren.length} in room
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[11px] text-stone-600">Staff:</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setStaffOnFloorByRoom((prev) => ({
+                              ...prev,
+                              [room.id]: Math.max(0, (prev[room.id] ?? 2) - 1),
+                            }))
+                          }
+                          className="h-6 w-6 rounded-lg border border-stone-300 bg-white font-bold text-stone-800"
+                        >
+                          -
+                        </button>
+                        <span className="w-5 text-center font-bold">
+                          {staffCount}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setStaffOnFloorByRoom((prev) => ({
+                              ...prev,
+                              [room.id]: (prev[room.id] ?? 2) + 1,
+                            }))
+                          }
+                          className="h-6 w-6 rounded-lg border border-stone-300 bg-white font-bold text-stone-800"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Roster & 15-Second Quick Daily Care Log */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+              {/* Left 2 Columns: Active Children Attendance Roster */}
+              <div className="lg:col-span-2 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3">
+                <h3 className="text-sm font-bold text-stone-900">
+                  Enrolled Children &amp; PIN-Protected Check-Out (
+                  {activeChildrenRoster.length})
+                </h3>
+                {activeChildrenRoster.length === 0 ? (
+                  <p className="text-xs text-stone-500 py-6 text-center">
+                    No active children enrolled in {activeSetting.name} yet. Click{" "}
+                    <strong>Enrol Child</strong> above to add one.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-stone-100">
+                    {activeChildrenRoster.map((child) => {
+                      const isSignedIn = Boolean(attendanceMap[child.id]);
+                      const roomObj = rooms.find((r) => r.id === child.roomId);
+                      return (
+                        <div
+                          key={child.id}
+                          className="py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
+                        >
+                          <div className="space-y-0.5">
+                            <div className="flex items-center gap-2">
+                              <span className="font-bold text-stone-900">
+                                {child.firstName} {child.lastName}
+                              </span>
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                  isSignedIn
+                                    ? "bg-emerald-100 text-emerald-900"
+                                    : "bg-stone-100 text-stone-600"
+                                }`}
+                              >
+                                {isSignedIn ? "Signed In" : "Not In"}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-stone-500">
+                              Room: <strong>{roomObj?.name || "Unassigned"}</strong> ·
+                              Allergies: <strong>{child.allergies}</strong>
+                              {child.fundingCode ? ` · ${child.fundingCode}` : ""}
+                            </p>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleToggleAttendance(child)}
+                              className={`rounded-xl px-3 py-1.5 text-xs font-semibold ${
+                                isSignedIn
+                                  ? "bg-rose-50 border border-rose-200 text-rose-800 hover:bg-rose-100"
+                                  : "bg-emerald-700 text-white hover:bg-emerald-800"
+                              }`}
+                            >
+                              {isSignedIn ? "PIN Check Out" : "Sign In"}
+                            </button>
+                            {canManageCrud && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingChild({ ...child })}
+                                  className="rounded-xl border border-stone-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-100"
+                                  title="Edit child"
+                                >
+                                  <Edit3 className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleExportChildSarPack(child)}
+                                  className="rounded-xl border border-stone-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-100"
+                                  title="Export Subject Access Request pack"
+                                >
+                                  <FileDown className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleArchiveLeaver(child)}
+                                  className="rounded-xl border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-950 hover:bg-amber-100"
+                                >
+                                  Archive Leaver
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Right Column: 15-Second Quick Daily Care Log */}
+              <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3">
+                <div className="flex items-center gap-2">
+                  <FileText className="h-4 w-4 text-amber-700" />
+                  <h3 className="text-sm font-bold text-stone-900">
+                    15-Second Quick Care Log
+                  </h3>
+                </div>
+                <form onSubmit={handleAddDailyLog} className="space-y-2.5">
+                  <select
+                    value={quickLogChildId || activeChildrenRoster[0]?.id || ""}
+                    onChange={(e) => setQuickLogChildId(e.target.value)}
+                    className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                  >
+                    {activeChildrenRoster.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.firstName} {c.lastName}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={quickLogType}
+                    onChange={(e) => setQuickLogType(e.target.value)}
+                    className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                  >
+                    <option value="Nutrition & Hydration">
+                      Nutrition &amp; Hydration
+                    </option>
+                    <option value="Nappy / Toileting">Nappy / Toileting</option>
+                    <option value="Wellbeing & Play">Wellbeing &amp; Play</option>
+                  </select>
+                  <textarea
+                    rows={2}
+                    required
+                    value={quickLogNote}
+                    onChange={(e) => setQuickLogNote(e.target.value)}
+                    placeholder="Quick note (e.g. Ate full bowl of porridge & drank water)..."
+                    className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
+                  />
+                  <button
+                    type="submit"
+                    className="w-full rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-semibold py-2 text-xs"
+                  >
+                    Save Quick Log
+                  </button>
+                </form>
+
+                <div className="space-y-2 pt-2 max-h-[260px] overflow-y-auto">
+                  {dailyLogs.map((dl) => {
+                    const ch = childrenRoster.find((c) => c.id === dl.childId);
+                    return (
+                      <div
+                        key={dl.id}
+                        className="rounded-xl border border-stone-200 bg-stone-50 p-2.5 text-xs"
+                      >
+                        <div className="flex justify-between font-bold text-stone-900">
+                          <span>
+                            {ch ? `${ch.firstName} ${ch.lastName[0]}.` : "Child"} ·{" "}
+                            {dl.logType}
+                          </span>
+                          <span className="text-[10px] text-stone-500">
+                            {dl.createdAt}
+                          </span>
+                        </div>
+                        <p className="text-stone-700 mt-0.5">{dl.note}</p>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* Statutory Leaver Archive (Age-25 Lock) */}
+            {showLeaverArchive && (
+              <div className="rounded-2xl border border-amber-200 bg-amber-50/50 p-5 shadow-sm space-y-3">
+                <h3 className="text-sm font-bold text-stone-900">
+                  Statutory Leaver Archive (Locked Until Age 25)
+                </h3>
+                {archivedChildrenRoster.length === 0 ? (
+                  <p className="text-xs text-stone-500">No archived leavers.</p>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                    {archivedChildrenRoster.map((c) => (
+                      <div
+                        key={c.id}
+                        className="rounded-xl border border-amber-200 bg-white p-3 space-y-1"
+                      >
+                        <p className="font-bold text-stone-900">
+                          {c.firstName} {c.lastName}
+                        </p>
+                        <p className="text-stone-600">
+                          Left: {c.leaverDate || "Recorded"} · Locked until:{" "}
+                          <strong>{c.retentionUntilDate || "Age 25"}</strong>
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ================================================================ */}
         {/* TAB 2: SAFER SLEEP 10-MIN TIMERS, INCIDENT LOG & TWO-WITNESS MAR */}
         {/* ================================================================ */}
         {activeTab === "health" && (
@@ -3242,12 +3630,12 @@ export default function APCareLiveApp() {
               </div>
 
               {/* PUSH 4: Dedicated Incident & Accident Log */}
-                {/* Two-Witness MAR */}
-                <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
+              <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3">
+                <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <Stethoscope className="h-4 w-4 text-emerald-700" />
+                    <AlertTriangle className="h-4 w-4 text-rose-700" />
                     <h2 className="text-sm font-bold text-stone-900">
-                      Two-Witness Medication (MAR)
+                      Incident &amp; Accident Log
                     </h2>
                   </div>
                   <select
@@ -3456,1615 +3844,6 @@ export default function APCareLiveApp() {
               </div>
 
               {/* Two-Witness MAR */}
-            <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
-              <div className="flex items-center gap-2">
-                <Stethoscope className="h-4 w-4 text-emerald-700" />
-                <h2 className="text-sm font-bold text-stone-900">
-                  Two-Witness Medication (MAR)
-                </h2>
-              </div>
-              <form onSubmit={handleAddMedication} className="space-y-2.5">
-                <select
-                  value={newMedChildId}
-                  onChange={(e) => setNewMedChildId(e.target.value)}
-                  className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs bg-white"
-                >
-                  {activeChildrenRoster.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.firstName} {c.lastName}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="text"
-                  required
-                  value={newMedName}
-                  onChange={(e) => setNewMedName(e.target.value)}
-                  placeholder="Medication name (e.g. Calpol / Inhaler)"
-                  className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                />
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    required
-                    value={newMedDosage}
-                    onChange={(e) => setNewMedDosage(e.target.value)}
-                    placeholder="Dosage (e.g. 5ml)"
-                    className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                  />
-                  <input
-                    type="text"
-                    required
-                    value={newMedWitness}
-                    onChange={(e) => setNewMedWitness(e.target.value)}
-                    placeholder="2nd Staff Witness"
-                    className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  className="w-full rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold py-2 text-xs"
-                >
-                  Record Witnessed Dose
-                </button>
-              </form>
-              <div className="space-y-2.5 pt-2">
-                {medicationLogs.map((m) => (
-                  <div
-                    key={m.id}
-                    className="rounded-xl border border-emerald-100 bg-emerald-50/60 p-3 text-xs"
-                  >
-                    <div className="flex justify-between font-semibold text-stone-900">
-                      <span>{m.childLabel}</span>
-                      <span>{m.time}</span>
-                    </div>
-                    <p className="font-medium text-emerald-950 mt-1">
-                      {m.medicationName} · {m.dosage}
-                    </p>
-                    <p className="text-stone-600 mt-0.5">
-                      Given by: {m.administeredBy} · Witnessed: {m.witnessedBy}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* ================================================================ */}
-        {/* TAB 3: OBSERVATIONS (COETL + HOME OBS), AI SENCO & SEND (APDR)    */}
-        {/* ================================================================ */}
-        {activeTab === "send" && (
-          <div className="space-y-6">
-            {/* Child Focus & Framework Bar */}
-            <div className="rounded-2xl border border-indigo-200 bg-gradient-to-r from-indigo-50/70 via-white to-amber-50/50 p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <div className="flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 text-indigo-700" />
-                  <h2 className="text-base font-bold text-stone-900">
-                    Observations, CoETL &amp; SEND Graduated Approach (APDR)
-                  </h2>
-                </div>
-                <p className="text-xs text-stone-600 mt-0.5">
-                  Record EYFS observations with Characteristics of Effective Teaching
-                  &amp; Learning, approve parent home observations, and run the
-                  human-in-the-loop AI SENCO Co-Pilot.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <select
-                  value={selectedChild?.id || ""}
-                  onChange={(e) => {
-                    setSelectedChildId(e.target.value);
-                    setObsChildId(e.target.value);
-                    setIlpChildId(e.target.value);
-                    setProvChildId(e.target.value);
-                  }}
-                  className="rounded-xl border border-indigo-300 bg-white px-3 py-2 text-xs font-semibold text-indigo-950"
-                >
-                  {activeChildrenRoster.length === 0 ? (
-                    <option value="">No child enrolled</option>
-                  ) : (
-                    activeChildrenRoster.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        Focus Child: {c.firstName} {c.lastName}
-                      </option>
-                    ))
-                  )}
-                </select>
-                <select
-                  value={frameworkMode}
-                  onChange={(e) => setFrameworkMode(e.target.value)}
-                  className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs font-semibold text-stone-700"
-                >
-                  <option value="birth_to_5_matters">Birth to 5 Matters</option>
-                  <option value="development_matters">
-                    Development Matters (DfE)
-                  </option>
-                  <option value="custom_setting_doc">Custom Curriculum</option>
-                </select>
-                {frameworkMode === "custom_setting_doc" && (
-                  <input
-                    type="text"
-                    value={customFrameworkTitle}
-                    onChange={(e) => setCustomFrameworkTitle(e.target.value)}
-                    placeholder="Custom Framework Name"
-                    className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
-                  />
-                )}
-              </div>
-            </div>
-
-            {/* PUSH 1: Pending Parent Home Observations Approval Queue */}
-            {pendingHomeObservations.length > 0 && (
-              <div className="rounded-2xl border border-emerald-300 bg-emerald-50/70 p-5 shadow-sm space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Home className="h-4 w-4 text-emerald-800" />
-                    <h3 className="text-sm font-bold text-emerald-950">
-                      Parent Home Observations Awaiting Key Person Review (
-                      {pendingHomeObservations.length})
-                    </h3>
-                  </div>
-                  <select
-                    value={homeObsApprovalFramework}
-                    onChange={(e) => setHomeObsApprovalFramework(e.target.value)}
-                    className="rounded-xl border border-emerald-300 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-950"
-                  >
-                    <option value="Birth to 5 Matters">
-                      Link to: Birth to 5 Matters
-                    </option>
-                    <option value="Development Matters (DfE)">
-                      Link to: Development Matters (DfE)
-                    </option>
-                    <option value={customFrameworkTitle}>
-                      Link to: {customFrameworkTitle}
-                    </option>
-                  </select>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {pendingHomeObservations.map((ho) => {
-                    const ch = childrenRoster.find((c) => c.id === ho.childId);
-                    return (
-                      <div
-                        key={ho.id}
-                        className="rounded-xl border border-emerald-200 bg-white p-3.5 text-xs space-y-2"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-bold text-stone-900">
-                            {ch ? `${ch.firstName} ${ch.lastName}` : "Child"} ·{" "}
-                            {ho.developmentalArea}
-                          </span>
-                          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900">
-                            Pending Review
-                          </span>
-                        </div>
-                        <p className="text-stone-700">{ho.whatChildCanDo}</p>
-                        {ho.evidenceAttachmentLabel && (
-                          <p className="text-[11px] text-indigo-700 font-semibold">
-                            📷 {ho.evidenceAttachmentLabel}
-                          </p>
-                        )}
-                        <div className="flex items-center justify-between pt-1">
-                          <span className="text-[10px] text-stone-500">
-                            {ho.parentCarerContribution}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleApproveHomeObservation(
-                                ho.id,
-                                homeObsApprovalFramework
-                              )
-                            }
-                            className="rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white px-3 py-1.5 text-[11px] font-semibold"
-                          >
-                            Approve &amp; Link ✓
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* Human-in-the-Loop AI SENCO Co-Pilot */}
-            {selectedChild && (
-              <div className="rounded-2xl border border-indigo-200 bg-white p-5 shadow-sm space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Sparkles className="h-4 w-4 text-indigo-700" />
-                    <h3 className="text-sm font-bold text-stone-900">
-                      Human-in-the-Loop AI SENCO &amp; APDR Co-Pilot (UK GDPR Minimised)
-                    </h3>
-                  </div>
-                  <span className="rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-[10px] font-bold text-indigo-900">
-                    Anonymised Subject: {selectedChild.firstName}{" "}
-                    {selectedChild.lastName?.[0] || ""}.
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-                  <select
-                    value={aiSencoArea}
-                    onChange={(e) => setAiSencoArea(e.target.value)}
-                    className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
-                  >
-                    {SEND_AREAS.map((area) => (
-                      <option key={area} value={area}>
-                        {area}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="text"
-                    value={aiPractitionerContext}
-                    onChange={(e) => setAiPractitionerContext(e.target.value)}
-                    placeholder="Optional practitioner notes (no surnames or DOBs)..."
-                    className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                  />
-                  <button
-                    type="button"
-                    disabled={isGeneratingAi}
-                    onClick={handleGenerateAiSencoDraft}
-                    className="rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white font-semibold px-4 py-2 text-xs disabled:opacity-60"
-                  >
-                    {isGeneratingAi
-                      ? "Synthesising EYFS/SEND Draft..."
-                      : "Generate AI SENCO Draft ✨"}
-                  </button>
-                </div>
-
-                {aiDraftProposal && (
-                  <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-4 text-xs space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-bold text-indigo-950">
-                        Draft Proposal ({aiDraftProposal.areaOfNeed})
-                      </span>
-                      <span className="text-[10px] font-semibold text-indigo-700">
-                        {aiDraftProposal.engineLabel}
-                      </span>
-                    </div>
-                    <p className="text-stone-800">
-                      <strong>SMART Target:</strong> {aiDraftProposal.smartTarget}
-                    </p>
-                    <p className="text-stone-800">
-                      <strong>Adult Strategies:</strong>{" "}
-                      {aiDraftProposal.strategies}
-                    </p>
-                    <p className="text-stone-800">
-                      <strong>Provision Suggestion:</strong>{" "}
-                      {aiDraftProposal.provisionSuggestion}
-                    </p>
-                    <div className="pt-1 flex justify-end">
-                      <button
-                        type="button"
-                        onClick={handleAcceptAiDraftIntoForms}
-                        className="rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold px-3.5 py-1.5 text-xs"
-                      >
-                        Accept &amp; Populate ILP + Provision Forms ✓
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Main 2-Column Workspace: Observations + CoETL (Left) | ILPs & Provision (Right) */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {/* Left Column: Practitioner Observation + CoETL Form & Feed */}
-              <div className="space-y-4">
-                <form
-                  onSubmit={handleAddObservation}
-                  className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3"
-                >
-                  <h3 className="text-sm font-bold text-stone-900">
-                    Record Practitioner Observation &amp; CoETL
-                  </h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <select
-                      value={obsDevArea}
-                      onChange={(e) => setObsDevArea(e.target.value)}
-                      className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
-                    >
-                      {DEVELOPMENTAL_AREAS.map((a) => (
-                        <option key={a} value={a}>
-                          {a}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      value={obsSendArea}
-                      onChange={(e) => setObsSendArea(e.target.value)}
-                      className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
-                    >
-                      <option value="">No SEND Area Link</option>
-                      {SEND_AREAS.map((a) => (
-                        <option key={a} value={a}>
-                          SEND: {a}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  {/* PUSH 1: Multi-Select Characteristics of Effective Teaching & Learning */}
-                  <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-3 space-y-2">
-                    <p className="text-[11px] font-bold text-amber-950">
-                      Characteristics of Effective Teaching &amp; Learning (Select
-                      one or more)
-                    </p>
-                    {COETL_GROUPS.map((group) => (
-                      <div key={group.category} className="space-y-1">
-                        <p className="text-[10px] font-bold uppercase tracking-wide text-stone-600">
-                          {group.category}
-                        </p>
-                        <div className="flex flex-wrap gap-1.5">
-                          {group.items.map((tag) => {
-                            const active = obsCoetlSelected.includes(tag);
-                            return (
-                              <button
-                                key={tag}
-                                type="button"
-                                onClick={() => handleToggleCoetlTag(tag)}
-                                className={`rounded-lg border px-2 py-1 text-[10px] font-semibold transition ${
-                                  active
-                                    ? "border-amber-700 bg-amber-700 text-white"
-                                    : "border-stone-300 bg-white text-stone-700 hover:bg-amber-50"
-                                }`}
-                              >
-                                {active ? "★ " : "+ "}
-                                {tag.split(" – ")[1] || tag}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  <textarea
-                    rows={2}
-                    required
-                    value={obsCanDo}
-                    onChange={(e) => setObsCanDo(e.target.value)}
-                    placeholder="What the child can do / observed learning..."
-                    className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
-                  />
-                  <input
-                    type="text"
-                    value={obsDifficult}
-                    onChange={(e) => setObsDifficult(e.target.value)}
-                    placeholder="Any emerging barriers / finding difficult (optional)"
-                    className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                  />
-                  <input
-                    type="text"
-                    required
-                    value={obsNextSteps}
-                    onChange={(e) => setObsNextSteps(e.target.value)}
-                    placeholder="Next steps / adult scaffolding..."
-                    className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                  />
-                  <input
-                    type="text"
-                    value={obsParentVoice}
-                    onChange={(e) => setObsParentVoice(e.target.value)}
-                    placeholder="Parent / carer voice (optional)"
-                    className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                  />
-                  <button
-                    type="submit"
-                    className="w-full rounded-xl bg-amber-700 hover:bg-amber-800 text-white font-semibold py-2 text-xs"
-                  >
-                    Save Observation to Learning Journey
-                  </button>
-                </form>
-
-                {/* Learning Journey Feed */}
-                <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3">
-                  <h3 className="text-sm font-bold text-stone-900">
-                    Learning Journey Observations (
-                    {selectedChildSend.observations.length})
-                  </h3>
-                  {selectedChildSend.observations.length === 0 ? (
-                    <p className="text-xs text-stone-500">
-                      No observations recorded for this child yet.
-                    </p>
-                  ) : (
-                    <div className="space-y-2.5">
-                      {selectedChildSend.observations.map((obs) => (
-                        <div
-                          key={obs.id}
-                          className={`rounded-xl border p-3 text-xs space-y-1.5 ${
-                            obs.sourceType === "parent_home"
-                              ? "border-emerald-200 bg-emerald-50/40"
-                              : "border-stone-200 bg-stone-50"
-                          }`}
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="font-bold text-stone-900">
-                              {obs.developmentalArea}
-                            </span>
-                            <span
-                              className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                                obs.sourceType === "parent_home"
-                                  ? "bg-emerald-100 text-emerald-900"
-                                  : "bg-indigo-100 text-indigo-900"
-                              }`}
-                            >
-                              {obs.sourceType === "parent_home"
-                                ? "🏡 Home Observation (Parent Contribution)"
-                                : "Practitioner Assessment"}
-                            </span>
-                          </div>
-                          <p className="text-stone-800">{obs.whatChildCanDo}</p>
-                          {obs.findingDifficult && (
-                            <p className="text-rose-800">
-                              <strong>Barrier:</strong> {obs.findingDifficult}
-                            </p>
-                          )}
-                          <p className="text-stone-600">
-                            <strong>Next Steps:</strong> {obs.nextSteps}
-                          </p>
-                          {obs.coetlTags && obs.coetlTags.length > 0 && (
-                            <div className="flex flex-wrap gap-1 pt-1">
-                              {obs.coetlTags.map((tag) => (
-                                <span
-                                  key={tag}
-                                  className="rounded-full bg-amber-100 border border-amber-200 px-2 py-0.5 text-[10px] font-semibold text-amber-950"
-                                >
-                                  ★ {tag}
-                                </span>
-                              ))}
-                            </div>
-                          )}
-                          <p className="text-[10px] text-stone-500">
-                            {obs.observationDate} · {obs.frameworkUsed}
-                          </p>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Right Column: ILPs (APDR) & Graduated Provision Records */}
-              <div className="space-y-4">
-                <form
-                  onSubmit={handleAddIlp}
-                  className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-2.5"
-                >
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-bold text-stone-900">
-                      Individual Learning Plan (ILP / APDR)
-                    </h3>
-                    <button
-                      type="button"
-                      onClick={() => setShowArchivedIlps((p) => !p)}
-                      className="text-[11px] font-semibold text-indigo-700 hover:underline"
-                    >
-                      {showArchivedIlps ? "Hide Archived" : "Show Archived"}
-                    </button>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <select
-                      value={ilpAreaOfNeed}
-                      onChange={(e) => setIlpAreaOfNeed(e.target.value)}
-                      className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
-                    >
-                      {SEND_AREAS.map((a) => (
-                        <option key={a} value={a}>
-                          {a}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="date"
-                      value={ilpReviewDate}
-                      onChange={(e) => setIlpReviewDate(e.target.value)}
-                      className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                    />
-                  </div>
-                  <textarea
-                    rows={2}
-                    required
-                    value={ilpTargets}
-                    onChange={(e) => setIlpTargets(e.target.value)}
-                    placeholder="SMART Outcome Target..."
-                    className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
-                  />
-                  <textarea
-                    rows={2}
-                    value={ilpStrategies}
-                    onChange={(e) => setIlpStrategies(e.target.value)}
-                    placeholder="Evidence-based adult strategies..."
-                    className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
-                  />
-                  <button
-                    type="submit"
-                    className="w-full rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white font-semibold py-2 text-xs"
-                  >
-                    Save Individual Learning Plan
-                  </button>
-
-                  <div className="space-y-2 pt-2">
-                    {selectedChildSend.ilps.map((plan) => (
-                      <div
-                        key={plan.id}
-                        className="rounded-xl border border-indigo-100 bg-indigo-50/40 p-3 text-xs space-y-1.5"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-bold text-indigo-950">
-                            {plan.areaOfNeed}
-                          </span>
-                          <span className="rounded-full bg-indigo-700 text-white px-2 py-0.5 text-[10px] font-bold">
-                            Stage: {plan.apdrStage}
-                          </span>
-                        </div>
-                        <p className="text-stone-800">
-                          <strong>Target:</strong> {plan.targets}
-                        </p>
-                        <p className="text-stone-600">
-                          <strong>Strategies:</strong> {plan.strategies}
-                        </p>
-                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                          <span className="text-[10px] text-stone-500">
-                            Review: {plan.reviewDate || "Scheduled"}
-                          </span>
-                          <div className="flex gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => handleAdvanceApdrStage(plan)}
-                              className="rounded-lg bg-white border border-indigo-300 px-2 py-0.5 text-[10px] font-semibold text-indigo-900"
-                            >
-                              Advance APDR →
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleToggleArchiveIlp(plan)}
-                              className="rounded-lg bg-white border border-stone-300 px-2 py-0.5 text-[10px] font-semibold text-stone-700"
-                            >
-                              {plan.isArchived ? "Restore" : "Archive"}
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </form>
-
-                {/* Graduated Provision Records */}
-                <form
-                  onSubmit={handleAddProvision}
-                  className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-2.5"
-                >
-                  <div className="flex items-center gap-2">
-                    <Layers className="h-4 w-4 text-emerald-700" />
-                    <h3 className="text-sm font-bold text-stone-900">
-                      Graduated Provision Map Support
-                    </h3>
-                  </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    <select
-                      value={provTier}
-                      onChange={(e) => setProvTier(e.target.value)}
-                      className="rounded-xl border border-stone-300 bg-white px-2.5 py-2 text-xs"
-                    >
-                      {PROVISION_TIERS.map((t) => (
-                        <option key={t} value={t}>
-                          {t}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="text"
-                      value={provFrequency}
-                      onChange={(e) => setProvFrequency(e.target.value)}
-                      placeholder="Frequency"
-                      className="rounded-xl border border-stone-300 px-2.5 py-2 text-xs"
-                    />
-                    <input
-                      type="text"
-                      value={provDuration}
-                      onChange={(e) => setProvDuration(e.target.value)}
-                      placeholder="Duration"
-                      className="rounded-xl border border-stone-300 px-2.5 py-2 text-xs"
-                    />
-                  </div>
-                  <input
-                    type="text"
-                    required
-                    value={provDesc}
-                    onChange={(e) => setProvDesc(e.target.value)}
-                    placeholder="Intervention / support description..."
-                    className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                  />
-                  <button
-                    type="submit"
-                    className="w-full rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold py-2 text-xs"
-                  >
-                    Add Provision Record
-                  </button>
-
-                  <div className="space-y-2 pt-2">
-                    {selectedChildSend.provisionRecords.map((pr) => (
-                      <div
-                        key={pr.id}
-                        className="rounded-xl border border-emerald-100 bg-emerald-50/50 p-3 text-xs space-y-0.5"
-                      >
-                        <div className="flex justify-between font-bold text-emerald-950">
-                          <span>{pr.provisionTier} Provision</span>
-                          <span>
-                            {pr.frequency} · {pr.duration}
-                          </span>
-                        </div>
-                        <p className="text-stone-800">{pr.supportDescription}</p>
-                        <p className="text-[10px] text-emerald-800 font-semibold">
-                          Impact: {pr.impactStatus}
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-                </form>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* ================================================================ */}
-        {/* TAB 3A: PUSH 3 — INDIVIDUAL & SETTING-WIDE PROVISION MAPS         */}
-        {/* ================================================================ */}
-        {activeTab === "provision_maps" && (
-          <div className="space-y-6">
-            {/* Header & Mode Toggle */}
-            <div className="rounded-2xl border border-emerald-200 bg-gradient-to-r from-emerald-50/80 via-white to-indigo-50/50 p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <div className="flex items-center gap-2">
-                  <Layers className="h-4 w-4 text-emerald-700" />
-                  <h2 className="text-base font-bold text-stone-900">
-                    Individual &amp; Setting-Wide Provision Maps
-                  </h2>
-                </div>
-                <p className="text-xs text-stone-600 mt-0.5">
-                  Track Universal, Targeted, Targeted Plus, and Specialist
-                  interventions, monitor outcomes and costs, and surface
-                  setting-wide SENCO provision gaps.
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="inline-flex rounded-xl border border-stone-300 bg-white p-1">
-                  <button
-                    type="button"
-                    onClick={() => setProvisionMapView("individual")}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                      provisionMapView === "individual"
-                        ? "bg-emerald-700 text-white"
-                        : "text-stone-700 hover:bg-stone-100"
-                    }`}
-                  >
-                    Individual Child Map
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setProvisionMapView("setting_wide")}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                      provisionMapView === "setting_wide"
-                        ? "bg-indigo-700 text-white"
-                        : "text-stone-700 hover:bg-stone-100"
-                    }`}
-                  >
-                    Setting-Wide Overview &amp; Gaps
-                  </button>
-                </div>
-
-                {provisionMapView === "individual" && (
-                  <select
-                    value={selectedProvisionChild?.id || ""}
-                    onChange={(e) => setProvChildId(e.target.value)}
-                    className="rounded-xl border border-emerald-300 bg-white px-3 py-2 text-xs font-semibold text-emerald-950"
-                  >
-                    {activeChildrenRoster.length === 0 ? (
-                      <option value="">No child enrolled</option>
-                    ) : (
-                      activeChildrenRoster.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          Child: {c.firstName} {c.lastName}
-                        </option>
-                      ))
-                    )}
-                  </select>
-                )}
-              </div>
-            </div>
-
-            {/* VIEW A: INDIVIDUAL CHILD PROVISION MAP */}
-            {provisionMapView === "individual" && (
-              <>
-                {!selectedProvisionChild ? (
-                  <div className="rounded-2xl border border-dashed border-stone-300 bg-white p-8 text-center text-xs text-stone-500">
-                    Enrol a child on the Floor tab to build their Individual
-                    Provision Map.
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                    {/* Left 2 Columns: Child's Provision Map Records */}
-                    <div className="lg:col-span-2 space-y-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <h3 className="text-sm font-bold text-stone-900">
-                          {selectedProvisionChild.firstName}{" "}
-                          {selectedProvisionChild.lastName}&apos;s Provision Map (
-                          {selectedChildProvisions.length} Active Support
-                          Records)
-                        </h3>
-                        <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-900">
-                          Allocated Cost: {currency}
-                          {selectedChildProvisions
-                            .reduce(
-                              (sum, pr) => sum + Number(pr.costAmount || 0),
-                              0
-                            )
-                            .toFixed(2)}
-                        </span>
-                      </div>
-
-                      {selectedChildProvisions.length === 0 ? (
-                        <div className="rounded-2xl border border-dashed border-emerald-300 bg-white p-8 text-center space-y-1.5">
-                          <p className="text-sm font-bold text-stone-900">
-                            No provision records added for{" "}
-                            {selectedProvisionChild.firstName} yet
-                          </p>
-                          <p className="text-xs text-stone-500">
-                            Use the form on the right to map Universal,
-                            Targeted, Targeted Plus, or Specialist support.
-                          </p>
-                        </div>
-                      ) : (
-                        <div className="space-y-3">
-                          {selectedChildProvisions.map((pr) => (
-                            <div
-                              key={pr.id}
-                              className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm space-y-2.5 text-xs"
-                            >
-                              <div className="flex flex-wrap items-start justify-between gap-2">
-                                <div>
-                                  <div className="flex flex-wrap items-center gap-1.5">
-                                    <span className="rounded-full bg-emerald-700 text-white px-2.5 py-0.5 text-[10px] font-bold">
-                                      {pr.provisionTier}
-                                    </span>
-                                    <span className="rounded-full bg-indigo-50 border border-indigo-200 text-indigo-900 px-2.5 py-0.5 text-[10px] font-semibold">
-                                      {pr.areaOfNeed}
-                                    </span>
-                                    {Number(pr.costAmount || 0) > 0 && (
-                                      <span className="rounded-full bg-amber-50 border border-amber-200 text-amber-950 px-2 py-0.5 text-[10px] font-bold">
-                                        {currency}
-                                        {Number(pr.costAmount).toFixed(2)}
-                                      </span>
-                                    )}
-                                  </div>
-                                  <h4 className="text-sm font-bold text-stone-900 mt-1.5">
-                                    {pr.supportDescription}
-                                  </h4>
-                                </div>
-
-                                <select
-                                  value={pr.impactStatus}
-                                  onChange={(e) =>
-                                    handleUpdateProvisionImpact(
-                                      pr.id,
-                                      e.target.value
-                                    )
-                                  }
-                                  className={`rounded-xl border px-2.5 py-1 text-[11px] font-bold ${
-                                    pr.impactStatus === "Making a Difference ✓"
-                                      ? "border-emerald-300 bg-emerald-50 text-emerald-900"
-                                      : pr.impactStatus === "Needs Adjustment"
-                                      ? "border-rose-300 bg-rose-50 text-rose-900"
-                                      : "border-amber-300 bg-amber-50 text-amber-950"
-                                  }`}
-                                >
-                                  {IMPACT_STATUSES.map((st) => (
-                                    <option key={st} value={st}>
-                                      {st}
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-
-                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-xl bg-stone-50 border border-stone-200 p-3">
-                                <p className="text-stone-700">
-                                  <strong>Intended Outcomes:</strong>{" "}
-                                  {pr.intendedOutcomes ||
-                                    pr.rationale ||
-                                    "Linked to child's EYFS/ILP goals."}
-                                </p>
-                                <p className="text-stone-700">
-                                  <strong>Evidence of Impact:</strong>{" "}
-                                  {pr.evidenceOfImpact ||
-                                    "Ongoing practitioner observation & review."}
-                                </p>
-                              </div>
-
-                              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-600 pt-0.5">
-                                <span>
-                                  <strong>Frequency:</strong> {pr.frequency} ·{" "}
-                                  <strong>Duration:</strong> {pr.duration} ·{" "}
-                                  <strong>Staff Lead:</strong> {pr.providerName}
-                                </span>
-                                <span>
-                                  <strong>Start:</strong>{" "}
-                                  {pr.startDate || "Active"} ·{" "}
-                                  <strong>Review:</strong>{" "}
-                                  {pr.reviewDate || "Scheduled"}
-                                </span>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Right Column: Full Individual Provision Form */}
-                    <form
-                      onSubmit={handleAddProvision}
-                      className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-2.5"
-                    >
-                      <h3 className="text-sm font-bold text-stone-900">
-                        Add Individual Provision Record
-                      </h3>
-                      <div className="grid grid-cols-2 gap-2">
-                        <select
-                          value={provAreaOfNeed}
-                          onChange={(e) => setProvAreaOfNeed(e.target.value)}
-                          className="rounded-xl border border-stone-300 bg-white px-2.5 py-2 text-xs"
-                        >
-                          {SEND_AREAS.map((area) => (
-                            <option key={area} value={area}>
-                              {area}
-                            </option>
-                          ))}
-                        </select>
-                        <select
-                          value={provTier}
-                          onChange={(e) => setProvTier(e.target.value)}
-                          className="rounded-xl border border-stone-300 bg-white px-2.5 py-2 text-xs"
-                        >
-                          {PROVISION_TIERS.map((t) => (
-                            <option key={t} value={t}>
-                              {t}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <input
-                        type="text"
-                        required
-                        value={provDesc}
-                        onChange={(e) => setProvDesc(e.target.value)}
-                        placeholder="Intervention / activity (e.g. Bucket Time Stage 1–2)"
-                        className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                      />
-                      <textarea
-                        rows={2}
-                        value={provIntendedOutcomes}
-                        onChange={(e) => setProvIntendedOutcomes(e.target.value)}
-                        placeholder="Intended outcomes for the child..."
-                        className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
-                      />
-
-                      <div className="grid grid-cols-2 gap-2">
-                        <input
-                          type="text"
-                          value={provFrequency}
-                          onChange={(e) => setProvFrequency(e.target.value)}
-                          placeholder="Frequency (e.g. Daily)"
-                          className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                        />
-                        <input
-                          type="text"
-                          value={provDuration}
-                          onChange={(e) => setProvDuration(e.target.value)}
-                          placeholder="Duration (e.g. 15 mins)"
-                          className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                        />
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-2">
-                        <input
-                          type="text"
-                          value={provStaffResponsible}
-                          onChange={(e) =>
-                            setProvStaffResponsible(e.target.value)
-                          }
-                          placeholder={`Staff lead (${currentUser.name})`}
-                          className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                        />
-                        <input
-                          type="number"
-                          step="0.01"
-                          min="0"
-                          value={provCost}
-                          onChange={(e) => setProvCost(e.target.value)}
-                          placeholder={`Cost (${currency})`}
-                          className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                        />
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-2 text-[11px] text-stone-600">
-                        <div>
-                          <label>Start Date</label>
-                          <input
-                            type="date"
-                            value={provStartDate}
-                            onChange={(e) => setProvStartDate(e.target.value)}
-                            className="w-full rounded-xl border border-stone-300 px-2.5 py-1.5 text-xs text-stone-900"
-                          />
-                        </div>
-                        <div>
-                          <label>Review Date</label>
-                          <input
-                            type="date"
-                            value={provReviewDate}
-                            onChange={(e) => setProvReviewDate(e.target.value)}
-                            className="w-full rounded-xl border border-stone-300 px-2.5 py-1.5 text-xs text-stone-900"
-                          />
-                        </div>
-                      </div>
-
-                      <select
-                        value={provImpactStatus}
-                        onChange={(e) => setProvImpactStatus(e.target.value)}
-                        className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
-                      >
-                        {IMPACT_STATUSES.map((st) => (
-                          <option key={st} value={st}>
-                            Impact: {st}
-                          </option>
-                        ))}
-                      </select>
-
-                      <textarea
-                        rows={2}
-                        value={provEvidenceOfImpact}
-                        onChange={(e) =>
-                          setProvEvidenceOfImpact(e.target.value)
-                        }
-                        placeholder="Evidence of impact / progress notes..."
-                        className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
-                      />
-
-                      <button
-                        type="submit"
-                        className="w-full rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold py-2.5 text-xs"
-                      >
-                        Save to Individual &amp; Setting Provision Map
-                      </button>
-                    </form>
-                  </div>
-                )}
-              </>
-            )}
-
-            {/* VIEW B: SETTING-WIDE PROVISION MAP OVERVIEW & SENCO GAP ANALYSIS */}
-            {provisionMapView === "setting_wide" && (
-              <div className="space-y-6">
-                {/* KPI Cards */}
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                  <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
-                    <p className="text-[11px] font-semibold text-stone-500">
-                      Active Interventions
-                    </p>
-                    <p className="text-2xl font-bold text-stone-900 mt-1">
-                      {settingWideProvisionSummary.totalRecords}
-                    </p>
-                  </div>
-                  <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
-                    <p className="text-[11px] font-semibold text-stone-500">
-                      Children Accessing Support
-                    </p>
-                    <p className="text-2xl font-bold text-indigo-900 mt-1">
-                      {settingWideProvisionSummary.childrenSupportedCount} /{" "}
-                      {activeChildrenRoster.length}
-                    </p>
-                  </div>
-                  <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
-                    <p className="text-[11px] font-semibold text-stone-500">
-                      Total Provision Cost
-                    </p>
-                    <p className="text-2xl font-bold text-amber-900 mt-1">
-                      {currency}
-                      {settingWideProvisionSummary.totalCost.toFixed(2)}
-                    </p>
-                  </div>
-                  <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
-                    <p className="text-[11px] font-semibold text-stone-500">
-                      Making a Difference Rate
-                    </p>
-                    <p className="text-2xl font-bold text-emerald-800 mt-1">
-                      {settingWideProvisionSummary.effectivenessPct}%
-                    </p>
-                  </div>
-                </div>
-
-                {/* Automated SENCO Gap Analysis */}
-                <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-5 shadow-sm space-y-3">
-                  <div className="flex items-center gap-2">
-                    <AlertTriangle className="h-4 w-4 text-amber-800" />
-                    <h3 className="text-sm font-bold text-amber-950">
-                      SENCO Provision Gap Analysis
-                    </h3>
-                  </div>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-                    <div className="rounded-xl border border-amber-200 bg-white p-3 space-y-1">
-                      <p className="font-bold text-stone-900">
-                        Uncovered SEND Areas (
-                        {settingWideProvisionSummary.uncoveredSendAreas.length})
-                      </p>
-                      {settingWideProvisionSummary.uncoveredSendAreas.length ===
-                      0 ? (
-                        <p className="text-emerald-700 font-semibold">
-                          All 4 SEND areas have active provision ✓
-                        </p>
-                      ) : (
-                        <ul className="list-disc pl-4 text-stone-700 space-y-0.5">
-                          {settingWideProvisionSummary.uncoveredSendAreas.map(
-                            (area) => (
-                              <li key={area}>{area}</li>
-                            )
-                          )}
-                        </ul>
-                      )}
-                    </div>
-
-                    <div className="rounded-xl border border-amber-200 bg-white p-3 space-y-1">
-                      <p className="font-bold text-stone-900">
-                        Active ILPs Missing Provision (
-                        {
-                          settingWideProvisionSummary
-                            .childrenWithIlpMissingProvision.length
-                        }
-                        )
-                      </p>
-                      {settingWideProvisionSummary
-                        .childrenWithIlpMissingProvision.length === 0 ? (
-                        <p className="text-emerald-700 font-semibold">
-                          Every child with an active ILP has mapped provision ✓
-                        </p>
-                      ) : (
-                        <ul className="list-disc pl-4 text-rose-800 space-y-0.5">
-                          {settingWideProvisionSummary.childrenWithIlpMissingProvision.map(
-                            (c) => (
-                              <li key={c.id}>
-                                {c.firstName} {c.lastName}
-                              </li>
-                            )
-                          )}
-                        </ul>
-                      )}
-                    </div>
-
-                    <div className="rounded-xl border border-amber-200 bg-white p-3 space-y-1">
-                      <p className="font-bold text-stone-900">
-                        Interventions Needing Adjustment (
-                        {
-                          settingWideProvisionSummary.needsAdjustmentRecords
-                            .length
-                        }
-                        )
-                      </p>
-                      {settingWideProvisionSummary.needsAdjustmentRecords
-                        .length === 0 ? (
-                        <p className="text-emerald-700 font-semibold">
-                          No interventions currently flagged for adjustment ✓
-                        </p>
-                      ) : (
-                        <ul className="list-disc pl-4 text-rose-800 space-y-0.5">
-                          {settingWideProvisionSummary.needsAdjustmentRecords.map(
-                            (r) => (
-                              <li key={r.id}>{r.supportDescription}</li>
-                            )
-                          )}
-                        </ul>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Setting-Wide Intervention Allocation & Effectiveness Table */}
-                <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3">
-                  <h3 className="text-sm font-bold text-stone-900">
-                    Setting-Wide Interventions, Staff Allocation &amp;
-                    Effectiveness
-                  </h3>
-                  {settingWideProvisionSummary.groupedInterventions.length ===
-                  0 ? (
-                    <p className="text-xs text-stone-500 py-4 text-center">
-                      No setting-wide interventions recorded yet. Add
-                      interventions in the Individual Child Map view.
-                    </p>
-                  ) : (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left border-collapse text-xs">
-                        <thead>
-                          <tr className="border-b border-stone-200 text-[11px] uppercase text-stone-500">
-                            <th className="py-2 pr-3">Intervention &amp; Tier</th>
-                            <th className="py-2 px-3">Children</th>
-                            <th className="py-2 px-3">Areas of Need</th>
-                            <th className="py-2 px-3">Staff Allocated</th>
-                            <th className="py-2 px-3">Cost</th>
-                            <th className="py-2 pl-3">Effectiveness</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-stone-100">
-                          {settingWideProvisionSummary.groupedInterventions.map(
-                            (row) => (
-                              <tr key={row.key}>
-                                <td className="py-2.5 pr-3 font-semibold text-stone-900">
-                                  {row.intervention}
-                                  <span className="ml-1.5 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-900">
-                                    {row.tier}
-                                  </span>
-                                </td>
-                                <td className="py-2.5 px-3 font-bold text-indigo-900">
-                                  {row.childrenCount}
-                                </td>
-                                <td className="py-2.5 px-3 text-stone-700">
-                                  {row.areasList.join(", ")}
-                                </td>
-                                <td className="py-2.5 px-3 text-stone-700">
-                                  {row.staffList.join(", ")}
-                                </td>
-                                <td className="py-2.5 px-3 font-semibold text-stone-900">
-                                  {currency}
-                                  {row.totalCost.toFixed(2)}
-                                </td>
-                                <td className="py-2.5 pl-3">
-                                  <span
-                                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                                      row.effectivenessPct >= 75
-                                        ? "bg-emerald-100 text-emerald-900"
-                                        : row.effectivenessPct >= 40
-                                        ? "bg-amber-100 text-amber-950"
-                                        : "bg-stone-200 text-stone-800"
-                                    }`}
-                                  >
-                                    {row.effectivenessPct}% Making a Difference
-                                  </span>
-                                </td>
-                              </tr>
-                            )
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* ================================================================ */}
-        {/* TAB 3B: PUSH 2 — STRENGTHS-BASED ONE PAGE PROFILES (VERSIONED)    */}
-        {/* ================================================================ */}
-        {activeTab === "one_page_profiles" && (
-          <div className="space-y-6">
-            <div className="rounded-2xl border border-amber-200 bg-gradient-to-r from-amber-50/80 via-white to-emerald-50/50 p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <div className="flex items-center gap-2">
-                  <Heart className="h-4 w-4 text-amber-700" />
-                  <h2 className="text-base font-bold text-stone-900">
-                    My One Page Profile — Strengths-Based &ldquo;All About Me&rdquo;
-                  </h2>
-                </div>
-                <p className="text-xs text-stone-600 mt-0.5">
-                  Gives practitioners, supply staff, new key workers, and professionals
-                  a quick, child-centred understanding of who the child is and how best
-                  to support them. Complements ILPs &amp; Provision Maps with full
-                  version history.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <select
-                  value={selectedOppChild?.id || ""}
-                  onChange={(e) => {
-                    setOppChildId(e.target.value);
-                    setViewingOppVersionId(null);
-                  }}
-                  className="rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs font-semibold text-amber-950"
-                >
-                  {(currentUser.role === "guardian"
-                    ? guardianChildren
-                    : activeChildrenRoster
-                  ).length === 0 ? (
-                    <option value="">No child available</option>
-                  ) : (
-                    (currentUser.role === "guardian"
-                      ? guardianChildren
-                      : activeChildrenRoster
-                    ).map((c) => (
-                      <option key={c.id} value={c.id}>
-                        Child: {c.firstName} {c.lastName}
-                      </option>
-                    ))
-                  )}
-                </select>
-                {selectedOppChild && currentUser.role !== "guardian" && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedChildId(selectedOppChild.id);
-                      setActiveTab("send");
-                    }}
-                    className="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-[11px] font-semibold text-indigo-950 hover:bg-indigo-100"
-                  >
-                    Linked SEND:{" "}
-                    {
-                      ilpPlans.filter(
-                        (p) => p.childId === selectedOppChild.id && !p.isArchived
-                      ).length
-                    }{" "}
-                    ILP(s) ·{" "}
-                    {
-                      provisionRecords.filter(
-                        (pr) => pr.childId === selectedOppChild.id
-                      ).length
-                    }{" "}
-                    Provision(s) →
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {!selectedOppChild ? (
-              <div className="rounded-2xl border border-dashed border-stone-300 bg-white p-8 text-center text-xs text-stone-500">
-                Enrol a child first to create their strengths-based One Page Profile.
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                {/* Left 2 Columns: Displayed One Page Profile + Version History */}
-                <div className="lg:col-span-2 space-y-4">
-                  {!displayedOpp ? (
-                    <div className="rounded-2xl border border-dashed border-amber-300 bg-white p-8 text-center space-y-2">
-                      <p className="text-sm font-bold text-stone-900">
-                        No One Page Profile created yet for {selectedOppChild.firstName}
-                      </p>
-                      <p className="text-xs text-stone-500">
-                        Complete the built-in strengths-based template on the right to
-                        create Version 1 (v1).
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="rounded-2xl border border-amber-200 bg-white p-6 shadow-sm space-y-5">
-                      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-stone-200 pb-4">
-                        <div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <h3 className="text-lg font-bold text-stone-900">
-                              {selectedOppChild.firstName}{" "}
-                              {selectedOppChild.lastName}
-                              {displayedOpp.preferredName && (
-                                <span className="ml-1.5 text-sm font-semibold text-amber-800">
-                                  (&ldquo;{displayedOpp.preferredName}&rdquo;)
-                                </span>
-                              )}
-                            </h3>
-                            <span
-                              className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
-                                displayedOpp.id === selectedChildOppVersions[0]?.id
-                                  ? "bg-emerald-100 text-emerald-900"
-                                  : "bg-stone-200 text-stone-700"
-                              }`}
-                            >
-                              v{displayedOpp.versionNumber} ·{" "}
-                              {displayedOpp.id === selectedChildOppVersions[0]?.id
-                                ? "Current Version"
-                                : "Previous Version"}
-                            </span>
-                          </div>
-                          <p className="text-xs text-stone-500 mt-1">
-                            Updated {displayedOpp.createdAt} by{" "}
-                            <strong>{displayedOpp.updatedBy}</strong> · Allergies:{" "}
-                            <strong>{selectedOppChild.allergies}</strong>
-                            {displayedOpp.photoLabel && (
-                              <span className="ml-2 text-indigo-700 font-semibold">
-                                📷 {displayedOpp.photoLabel}
-                              </span>
-                            )}
-                          </p>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => handleLoadOppIntoEditor(displayedOpp)}
-                            className="inline-flex items-center gap-1 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-950 hover:bg-amber-100"
-                          >
-                            <Edit3 className="h-3.5 w-3.5" /> Update (Create v
-                            {(selectedChildOppVersions[0]?.versionNumber || 1) + 1})
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handlePrintOnePageProfile(
-                                displayedOpp,
-                                selectedOppChild
-                              )
-                            }
-                            className="inline-flex items-center gap-1 rounded-xl bg-stone-900 hover:bg-stone-800 text-white px-3 py-1.5 text-xs font-semibold"
-                          >
-                            <Printer className="h-3.5 w-3.5" /> Print / Export PDF
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* 7 Strengths-Based One Page Profile Sections */}
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 text-xs">
-                        <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-3.5 space-y-1">
-                          <h4 className="font-bold text-amber-950 uppercase tracking-wide text-[11px]">
-                            What people like &amp; admire about me
-                          </h4>
-                          <p className="text-stone-800 whitespace-pre-line">
-                            {displayedOpp.admiredQualities}
-                          </p>
-                        </div>
-                        <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-3.5 space-y-1">
-                          <h4 className="font-bold text-amber-950 uppercase tracking-wide text-[11px]">
-                            What is important to me
-                          </h4>
-                          <p className="text-stone-800 whitespace-pre-line">
-                            {displayedOpp.importantToMe}
-                          </p>
-                        </div>
-                        <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-3.5 space-y-1">
-                          <h4 className="font-bold text-indigo-950 uppercase tracking-wide text-[11px]">
-                            How I communicate
-                          </h4>
-                          <p className="text-stone-800 whitespace-pre-line">
-                            {displayedOpp.howICommunicate}
-                          </p>
-                        </div>
-                        <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-3.5 space-y-1">
-                          <h4 className="font-bold text-emerald-950 uppercase tracking-wide text-[11px]">
-                            How best to support me
-                          </h4>
-                          <p className="text-stone-800 whitespace-pre-line">
-                            {displayedOpp.howBestToSupport}
-                          </p>
-                        </div>
-                        <div className="rounded-xl border border-stone-200 bg-stone-50 p-3.5 space-y-1">
-                          <h4 className="font-bold text-stone-800 uppercase tracking-wide text-[11px]">
-                            Things I may find difficult
-                          </h4>
-                          <p className="text-stone-700 whitespace-pre-line">
-                            {displayedOpp.thingsIFindDifficult ||
-                              "No specific triggers recorded yet."}
-                          </p>
-                        </div>
-                        <div className="rounded-xl border border-stone-200 bg-stone-50 p-3.5 space-y-1">
-                          <h4 className="font-bold text-stone-800 uppercase tracking-wide text-[11px]">
-                            What helps when I am upset or overwhelmed
-                          </h4>
-                          <p className="text-stone-700 whitespace-pre-line">
-                            {displayedOpp.calmingStrategies ||
-                              "Reassurance from familiar adults and calm quiet space."}
-                          </p>
-                        </div>
-                        <div className="md:col-span-2 rounded-xl border border-emerald-300 bg-emerald-50/60 p-3.5 space-y-1">
-                          <h4 className="font-bold text-emerald-950 uppercase tracking-wide text-[11px]">
-                            My views &amp; my family&apos;s views
-                          </h4>
-                          <p className="text-stone-800 whitespace-pre-line">
-                            {displayedOpp.childAndFamilyViews ||
-                              "Space for child's voice and parent/carer contributions."}
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Version History Strip */}
-                  {selectedChildOppVersions.length > 0 && (
-                    <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm space-y-2.5">
-                      <div className="flex items-center gap-2">
-                        <History className="h-4 w-4 text-stone-600" />
-                        <h4 className="text-xs font-bold text-stone-900">
-                          Retained Profile Version History (
-                          {selectedChildOppVersions.length})
-                        </h4>
-                      </div>
-                      <div className="flex flex-wrap gap-2">
-                        {selectedChildOppVersions.map((ver, idx) => {
-                          const isSelected = displayedOpp?.id === ver.id;
-                          return (
-                            <button
-                              key={ver.id}
-                              type="button"
-                              onClick={() => setViewingOppVersionId(ver.id)}
-                              className={`rounded-xl border px-3 py-1.5 text-left text-xs transition ${
-                                isSelected
-                                  ? "border-amber-700 bg-amber-700 text-white"
-                                  : "border-stone-200 bg-stone-50 text-stone-800 hover:bg-amber-50"
-                              }`}
-                            >
-                              <span className="font-bold">
-                                v{ver.versionNumber}
-                                {idx === 0 ? " (Latest)" : ""}
-                              </span>{" "}
-                              <span className="opacity-80">
-                                · {ver.createdAt}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* Right Column: Built-In Strengths-Based One Page Profile Editor */}
-                <form
-                  onSubmit={handleSaveOnePageProfile}
-                  className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-2.5"
-                >
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-bold text-stone-900">
-                      {selectedChildOppVersions.length > 0
-                        ? `Create New Version (v${
-                            (selectedChildOppVersions[0]?.versionNumber || 1) + 1
-                          })`
-                        : "Create One Page Profile (v1)"}
-                    </h3>
-                    <span className="text-[10px] font-semibold text-stone-500">
-                      {selectedOppChild.firstName}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <input
-                      type="text"
-                      value={oppPreferredName}
-                      onChange={(e) => setOppPreferredName(e.target.value)}
-                      placeholder="Preferred name / nickname"
-                      className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                    />
-                    <input
-                      type="text"
-                      value={oppPhotoLabel}
-                      onChange={(e) => setOppPhotoLabel(e.target.value)}
-                      placeholder="Photo ref (e.g. arthur.jpg)"
-                      className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                    />
-                  </div>
-                  <textarea
-                    rows={2}
-                    required
-                    value={oppAdmired}
-                    onChange={(e) => setOppAdmired(e.target.value)}
-                    placeholder="What people like & admire about me (personality, strengths, interests)..."
-                    className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
-                  />
-                  <textarea
-                    rows={2}
-                    required
-                    value={oppImportant}
-                    onChange={(e) => setOppImportant(e.target.value)}
-                    placeholder="What is important to me (favourite activities, friends, routines)..."
-                    className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
-                  />
-                  <textarea
-                    rows={2}
-                    required
-                    value={oppCommunicate}
-                    onChange={(e) => setOppCommunicate(e.target.value)}
-                    placeholder="How I communicate (words, gestures, Makaton, communication aids)..."
-                    className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
-                  />
-                  <textarea
-                    rows={2}
-                    required
-                    value={oppSupport}
-                    onChange={(e) => setOppSupport(e.target.value)}
-                    placeholder="How best to support me (what helps me learn & feel safe)..."
-                    className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
-                  />
-                  <textarea
-                    rows={2}
-                    value={oppDifficult}
-                    onChange={(e) => setOppDifficult(e.target.value)}
-                    placeholder="Things I may find difficult (transitions, noisy rooms, changes)..."
-                    className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
-                  />
-                  <textarea
-                    rows={2}
-                    value={oppCalming}
-                    onChange={(e) => setOppCalming(e.target.value)}
-                    placeholder="What helps when I am upset or overwhelmed (quiet space, calming aids)..."
-                    className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
-                  />
-                  <textarea
-                    rows={2}
-                    value={oppFamilyViews}
-                    onChange={(e) => setOppFamilyViews(e.target.value)}
-                    placeholder="My views & my family's views (child's voice & parent contribution)..."
-                    className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
-                  />
-                  <button
-                    type="submit"
-                    className="w-full rounded-xl bg-amber-700 hover:bg-amber-800 text-white font-semibold py-2.5 text-xs"
-                  >
-                    Save One Page Profile (Keep Previous Versions)
-                  </button>
-                </form>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* ================================================================ */}
-        {/* TAB 4: PARENTS, BILLING, MESSAGING & AI FRIDAY FAMILY DIGEST      */}
-        {/* ================================================================ */}
-        {activeTab === "family" && (
-          <div className="space-y-6">
-            {/* AI Friday Family Digest */}
-            <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-5 shadow-sm space-y-3">
-              <div className="flex items-center gap-2">
-                <Globe className="h-4 w-4 text-amber-800" />
-                <h2 className="text-sm font-bold text-stone-900">
-                  AI Friday Family Digest & Multilingual Translation
-                </h2>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <select
-                  value={digestChildId}
-                  onChange={(e) => setDigestChildId(e.target.value)}
-                  className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
-                >
-                  {activeChildrenRoster.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.firstName} {c.lastName}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={digestLang}
-                  onChange={(e) => setDigestLang(e.target.value)}
-                  className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
-                >
-                  {DIGEST_LANGUAGES.map((l) => (
-                    <option key={l.code} value={l.code}>
-                      {l.label}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  onClick={handleGenerateFamilyDigest}
-                  className="rounded-xl bg-amber-700 hover:bg-amber-800 text-white font-semibold px-4 py-2 text-xs"
-                >
-                  Draft Multilingual Digest ✨
-                </button>
-              </div>
-              {digestDraft && (
-                <div className="space-y-2">
-                  <textarea
-                    rows={3}
-                    value={digestDraft}
-                    onChange={(e) => setDigestDraft(e.target.value)}
-                    className="w-full rounded-xl border border-amber-300 bg-white p-3 text-xs"
-                  />
-                  <button
-                    type="button"
-                    onClick={handlePublishDigestToFeed}
-                    className="rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold px-4 py-2 text-xs"
-                  >
-                    Publish Digest to Parent Feed ✓
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {/* Transparent Funded Invoicing */}
               <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
                 <h3 className="text-sm font-bold text-stone-900">
                   Transparent Funded & TFC Invoicing
