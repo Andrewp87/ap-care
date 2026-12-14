@@ -931,11 +931,78 @@ export default function APCareLiveApp() {
       }
 
       const resolvedRooms =
+        Array.isArray(dbRooms) && dbRooms.length > 0
+          ? dbRooms.map((r) => ({
+              id: r.id,
+              name: r.name,
+              ageBand: r.age_band,
+              targetRatio: Number(r.target_ratio || 4),
+            }))
+          : DEFAULT_ROOMS;
+      setRooms(resolvedRooms);
+
+      const initialStaffMap = {};
+      resolvedRooms.forEach((rm, idx) => {
+        initialStaffMap[rm.id] = idx === 1 ? 2 : 1;
+      });
+      setStaffOnFloor(initialStaffMap);
+
+      const mappedChildren = Array.isArray(dbChildren)
+        ? dbChildren.map((ch) => {
+            const matchedRoom =
+              resolvedRooms.find((r) => r.id === ch.room_id) || resolvedRooms[0];
+            return {
+              id: ch.id,
+              roomId: matchedRoom?.id || "r-two",
+              guardianId: ch.guardian_id || null,
+              firstName: ch.first_name,
+              lastName: ch.last_name,
+              dob: ch.date_of_birth,
+              ageBand: deriveAgeBandFromDob(ch.date_of_birth),
+              allergies: ch.allergies || "None",
+              fundingCode: ch.funding_code || "—",
+              pickupPin: ch.pickup_pin || "4829",
+              keyPerson: "Key Person",
+              present: true,
+              isArchived: Boolean(ch.is_archived),
+              leaverDate: ch.leaver_date || null,
+              retentionUntilDate: ch.retention_until_date || null,
+            };
+          })
+        : [];
+
+      const activeMapped = mappedChildren.filter((c) => !c.isArchived);
+      setChildrenRoster(mappedChildren);
+
+      const firstChildId = activeMapped[0]?.id || "";
+      setQuickChildId(firstChildId);
+      setIncidentChildId(firstChildId);
+      setObsChildId(firstChildId);
+      setHomeObsChildId(firstChildId);
+      setIlpChildId(firstChildId);
+      setProvChildId(firstChildId);
+      setEyppChildId(firstChildId);
+      setOppChildId(firstChildId);
+      setReqChildId(firstChildId);
+      setDigestChildId(firstChildId);
       setLinkChildId(firstChildId);
       setSessionChildId(firstChildId);
       setParentFeedbackChildId(firstChildId);
       setNewChildRoomId(resolvedRooms[0]?.id || "r-baby");
       setLeaverTargetChildId(firstChildId);
+
+      setDailyLogs(
+        (dbLogs || []).map((dl) => ({
+          id: dl.id,
+          childId: dl.child_id,
+          logType: dl.log_type,
+          note: dl.note,
+          createdAt: new Date(dl.created_at).toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
+        }))
+      );
 
       const [dbCustomActivities, dbCompletions] = await Promise.all([
         supabaseFetch(
@@ -2208,6 +2275,476 @@ export default function APCareLiveApp() {
       prev.map((p) =>
         p.id === plan.id ? { ...p, isArchived: nextArchived } : p
       )
+    );
+  }
+
+  async function handleAddProvisionRecord(e) {
+    e.preventDefault();
+    if (!provDesc.trim() || !activeSetting?.id) return;
+    const targetChildId = provChildId || activeChildrenRoster[0]?.id;
+    if (!targetChildId) return;
+    const numericCost = Number(provCost || 0);
+    let createdId = `pr-${Date.now()}`;
+
+    try {
+      const rows = await supabaseFetch("/rest/v1/provision_records", {
+        method: "POST",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_id: targetChildId,
+          area_of_need: provAreaOfNeed,
+          provision_tier: provTier,
+          support_description: provDesc.trim(),
+          rationale: `Graduated approach support (${provAreaOfNeed})`,
+          provider_name: sessionUser?.fullName || "Key Person",
+          frequency: provFreq.trim() || "Weekly",
+          duration: provDuration.trim() || "15 mins",
+          cost_amount: numericCost,
+          evidence_of_impact: provImpactEvidence.trim() || null,
+          impact_status: provImpact,
+        }),
+      });
+      const r = Array.isArray(rows) ? rows[0] : rows;
+      if (r?.id) createdId = r.id;
+    } catch {
+      // Keep optimistic provision record
+    }
+
+    setProvisionRecords((prev) => [
+      {
+        id: createdId,
+        childId: targetChildId,
+        areaOfNeed: provAreaOfNeed,
+        provisionTier: provTier,
+        supportDescription: provDesc.trim(),
+        providerName: sessionUser?.fullName || "Key Person",
+        frequency: provFreq.trim() || "Weekly",
+        duration: provDuration.trim() || "15 mins",
+        costAmount: numericCost,
+        evidenceOfImpact: provImpactEvidence.trim(),
+        impactStatus: provImpact,
+      },
+      ...prev,
+    ]);
+    setProvDesc("");
+    setProvImpactEvidence("");
+  }
+
+  async function handleUpdateProvisionImpact(recordId, nextImpactStatus) {
+    try {
+      await supabaseFetch(`/rest/v1/provision_records?id=eq.${recordId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ impact_status: nextImpactStatus }),
+      });
+    } catch {
+      // Keep optimistic status
+    }
+    setProvisionRecords((prev) =>
+      prev.map((rec) =>
+        rec.id === recordId ? { ...rec, impactStatus: nextImpactStatus } : rec
+      )
+    );
+  }
+
+  async function handleAddEyppRecord(e) {
+    e.preventDefault();
+    if (!activeSetting?.id) return;
+    const targetChildId = eyppChildId || activeChildrenRoster[0]?.id;
+    if (!targetChildId) return;
+    const receivedVal = Number(eyppReceived || 0);
+    const spentVal = Number(eyppSpent || 0);
+    let createdId = `eypp-${Date.now()}`;
+
+    try {
+      const rows = await supabaseFetch("/rest/v1/eypp_records", {
+        method: "POST",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_id: targetChildId,
+          funding_stream: eyppStream,
+          funding_period: eyppPeriod.trim() || "Academic Year 2026/27",
+          eligibility_status: eyppEligibility,
+          funding_received: receivedVal,
+          funding_spent: spentVal,
+          planned_spending: eyppPlannedSpending.trim() || null,
+          purchased_items: eyppPurchasedItems.trim() || null,
+          intended_outcomes: eyppIntendedOutcomes.trim() || null,
+          impact_evidence: eyppImpactEvidence.trim() || null,
+          review_date: eyppReviewDate || null,
+        }),
+      });
+      const r = Array.isArray(rows) ? rows[0] : rows;
+      if (r?.id) createdId = r.id;
+    } catch {
+      // Keep optimistic funding record
+    }
+
+    setEyppRecords((prev) => [
+      {
+        id: createdId,
+        childId: targetChildId,
+        fundingStream: eyppStream,
+        fundingPeriod: eyppPeriod.trim() || "Academic Year 2026/27",
+        eligibilityStatus: eyppEligibility,
+        fundingReceived: receivedVal,
+        fundingSpent: spentVal,
+        plannedSpending: eyppPlannedSpending.trim(),
+        purchasedItems: eyppPurchasedItems.trim(),
+        intendedOutcomes: eyppIntendedOutcomes.trim(),
+        impactEvidence: eyppImpactEvidence.trim(),
+        reviewDate: eyppReviewDate || "",
+      },
+      ...prev,
+    ]);
+    setEyppPlannedSpending("");
+    setEyppPurchasedItems("");
+    setEyppIntendedOutcomes("");
+    setEyppImpactEvidence("");
+  }
+
+  async function handleSaveOnePageProfile(e, forceNewVersion = false) {
+    e.preventDefault();
+    if (!activeSetting?.id) return;
+    const targetChildId = oppChildId || activeChildrenRoster[0]?.id;
+    if (!targetChildId) return;
+
+    const existingForChild = onePageProfiles.filter(
+      (p) => p.childId === targetChildId
+    );
+    const maxVersion = existingForChild.reduce(
+      (max, p) => Math.max(max, Number(p.versionNumber || 1)),
+      0
+    );
+    const nextVersion =
+      existingForChild.length === 0 ? 1 : forceNewVersion ? maxVersion + 1 : maxVersion;
+
+    let createdId = `opp-${Date.now()}`;
+    try {
+      const rows = await supabaseFetch("/rest/v1/one_page_profiles", {
+        method: "POST",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_id: targetChildId,
+          version_number: nextVersion,
+          is_current: true,
+          preferred_name: oppPreferredName.trim() || null,
+          photo_label: oppPhotoLabel.trim() || null,
+          admired_qualities:
+            oppAdmired.trim() || "Warm, curious, and engaging with peers",
+          important_to_me:
+            oppImportant.trim() || "Familiar routines and trusted adults",
+          how_i_communicate:
+            oppCommunicate.trim() || "Gestures, vocalisations, and visual cues",
+          how_best_to_support:
+            oppSupport.trim() || "Clear visual prompts and calm transitions",
+          things_i_find_difficult: oppDifficult.trim() || null,
+          calming_strategies: oppCalming.trim() || null,
+          child_and_family_views: oppFamilyViews.trim() || null,
+          updated_by: sessionUser?.fullName || "Key Person",
+        }),
+      });
+      const r = Array.isArray(rows) ? rows[0] : rows;
+      if (r?.id) createdId = r.id;
+    } catch {
+      // Keep optimistic profile version
+    }
+
+    const newProfileObj = {
+      id: createdId,
+      childId: targetChildId,
+      versionNumber: nextVersion,
+      isCurrent: true,
+      preferredName: oppPreferredName.trim(),
+      photoLabel: oppPhotoLabel.trim(),
+      admiredQualities:
+        oppAdmired.trim() || "Warm, curious, and engaging with peers",
+      importantToMe:
+        oppImportant.trim() || "Familiar routines and trusted adults",
+      howICommunicate:
+        oppCommunicate.trim() || "Gestures, vocalisations, and visual cues",
+      howBestToSupport:
+        oppSupport.trim() || "Clear visual prompts and calm transitions",
+      thingsIFindDifficult: oppDifficult.trim(),
+      calmingStrategies: oppCalming.trim(),
+      childAndFamilyViews: oppFamilyViews.trim(),
+      updatedBy: sessionUser?.fullName || "Key Person",
+      createdAt: new Date().toLocaleDateString(),
+    };
+
+    setOnePageProfiles((prev) => [newProfileObj, ...prev]);
+    setViewingOppVersionId(createdId);
+    setStatusBanner(
+      `Saved One Page Profile v${nextVersion} for selected child.`
+    );
+  }
+
+  function handlePrintOnePageProfile(profileObj, childObj) {
+    if (!profileObj) return;
+    const fullName = childObj
+      ? `${childObj.firstName} ${childObj.lastName}`
+      : profileObj.preferredName || "Child";
+    const html = `
+      <html><head><title>One Page Profile - ${fullName}</title>
+      <style>body{font-family:sans-serif;padding:24px;color:#1c1917}h1{font-size:18px;margin-bottom:6px}p{margin:6px 0;font-size:13px}</style></head>
+      <body>
+        <h1>One Page Profile (All About Me) — ${fullName}</h1>
+        <p><strong>Version:</strong> v${profileObj.versionNumber} · <strong>Updated by:</strong> ${profileObj.updatedBy} (${profileObj.createdAt})</p>
+        <p><strong>What people like &amp; admire about me:</strong> ${profileObj.admiredQualities}</p>
+        <p><strong>What is important to me:</strong> ${profileObj.importantToMe}</p>
+        <p><strong>How I communicate:</strong> ${profileObj.howICommunicate}</p>
+        <p><strong>How best to support me:</strong> ${profileObj.howBestToSupport}</p>
+        <p><strong>Things I may find difficult:</strong> ${profileObj.thingsIFindDifficult || "—"}</p>
+        <p><strong>What helps when upset / overwhelmed:</strong> ${profileObj.calmingStrategies || "—"}</p>
+        <p><strong>My views &amp; my family's views:</strong> ${profileObj.childAndFamilyViews || "—"}</p>
+      </body></html>`;
+    const win = window.open("", "_blank", "width=760,height=640");
+    if (win) {
+      win.document.open();
+      win.document.write(html);
+      win.document.close();
+      win.print();
+    }
+  }
+
+  async function handleMarkInvoicePaid(invoiceId) {
+    try {
+      await supabaseFetch(`/rest/v1/invoices?id=eq.${invoiceId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: "Paid" }),
+      });
+    } catch {
+      // Keep optimistic status
+    }
+    setInvoices((prev) =>
+      prev.map((inv) =>
+        inv.id === invoiceId ? { ...inv, status: "Paid" } : inv
+      )
+    );
+  }
+
+  async function handleRequestExtraSession(e) {
+    e.preventDefault();
+    if (!reqSessionText.trim() || !activeSetting?.id) return;
+    const targetChildId = reqChildId || activeChildrenRoster[0]?.id;
+    if (!targetChildId) return;
+    const numericFee = Number(reqFee || 0);
+    let createdId = `ex-${Date.now()}`;
+
+    try {
+      const rows = await supabaseFetch("/rest/v1/extra_session_requests", {
+        method: "POST",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_id: targetChildId,
+          requested_session: reqSessionText.trim(),
+          fee: numericFee,
+          status: "Pending",
+        }),
+      });
+      const r = Array.isArray(rows) ? rows[0] : rows;
+      if (r?.id) createdId = r.id;
+    } catch {
+      // Keep optimistic request
+    }
+
+    setExtraRequests((prev) => [
+      {
+        id: createdId,
+        childId: targetChildId,
+        requestedSession: reqSessionText.trim(),
+        fee: numericFee,
+        status: "Pending",
+      },
+      ...prev,
+    ]);
+  }
+
+  async function handleUpdateExtraSessionStatus(requestId, nextStatus) {
+    try {
+      await supabaseFetch(`/rest/v1/extra_session_requests?id=eq.${requestId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: nextStatus }),
+      });
+    } catch {
+      // Keep optimistic status
+    }
+    setExtraRequests((prev) =>
+      prev.map((ex) =>
+        ex.id === requestId ? { ...ex, status: nextStatus } : ex
+      )
+    );
+  }
+
+  async function handleSendMessage(e) {
+    e.preventDefault();
+    if (!newMessageText.trim() || !activeSetting?.id) return;
+    const targetChildId =
+      visibleChildrenRoster[0]?.id || activeChildrenRoster[0]?.id || null;
+    const msgText = newMessageText.trim();
+    let createdId = `msg-${Date.now()}`;
+
+    try {
+      const rows = await supabaseFetch("/rest/v1/messages", {
+        method: "POST",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_id: targetChildId,
+          sender_id: sessionUser.id,
+          sender_name: sessionUser.fullName,
+          sender_role: sessionUser.role,
+          message_text: msgText,
+        }),
+      });
+      const r = Array.isArray(rows) ? rows[0] : rows;
+      if (r?.id) createdId = r.id;
+    } catch {
+      // Keep optimistic message
+    }
+
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: createdId,
+        childId: targetChildId,
+        senderId: sessionUser.id,
+        senderName: sessionUser.fullName,
+        senderRole: sessionUser.role,
+        text: msgText,
+        createdAt: new Date().toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+      },
+    ]);
+    setNewMessageText("");
+  }
+
+  function handleGenerateFridayDigest() {
+    const ch =
+      childrenRoster.find((c) => c.id === digestChildId) ||
+      activeChildrenRoster[0];
+    const childName = ch ? `${ch.firstName} ${ch.lastName}` : "Your child";
+    const childObsCount = observations.filter(
+      (o) => o.childId === ch?.id
+    ).length;
+    const childLogsCount = dailyLogs.filter(
+      (l) => l.childId === ch?.id
+    ).length;
+    setGeneratedDigest(
+      `Friday Family Digest (${digestLanguage}) for ${childName}: This week we logged ${childLogsCount} care/routine notes and ${childObsCount} learning observations, supporting play, communication, and wellbeing at ${
+        activeSetting?.name || "the setting"
+      }.`
+    );
+  }
+
+  async function handleAddScrEntry(e) {
+    e.preventDefault();
+    if (!scrStaffName.trim() || !scrVettingRef.trim() || !activeSetting?.id) return;
+    let createdId = `scr-${Date.now()}`;
+
+    try {
+      const rows = await supabaseFetch("/rest/v1/scr_entries", {
+        method: "POST",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          staff_name: scrStaffName.trim(),
+          staff_role: scrStaffRole.trim() || "Early Years Practitioner",
+          vetting_ref: scrVettingRef.trim(),
+          pfa_expiry: scrPfaExpiry.trim() || "Active",
+          sg_expiry: scrSgExpiry.trim() || "Active",
+          verified_by: scrVerifiedBy,
+        }),
+      });
+      const r = Array.isArray(rows) ? rows[0] : rows;
+      if (r?.id) createdId = r.id;
+    } catch {
+      // Keep optimistic SCR entry
+    }
+
+    setScrEntries((prev) => [
+      {
+        id: createdId,
+        staffName: scrStaffName.trim(),
+        staffRole: scrStaffRole.trim() || "Early Years Practitioner",
+        vettingRef: scrVettingRef.trim(),
+        pfaExpiry: scrPfaExpiry.trim() || "Active",
+        sgExpiry: scrSgExpiry.trim() || "Active",
+        verifiedBy: scrVerifiedBy,
+      },
+      ...prev,
+    ]);
+    setScrStaffName("");
+    setScrVettingRef("");
+  }
+
+  function handleExportInspectionJson() {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      setting: activeSetting,
+      territory: territoryInfo.label,
+      childrenCount: activeChildrenRoster.length,
+      provisionRecordsCount: provisionRecords.length,
+      eyppRecordsCount: eyppRecords.length,
+      auditLogs,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: "application/json",
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `ap-care-inspection-${
+      activeSetting?.name || "setting"
+    }.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function handleAddSafeguardingRecord(e) {
+    e.preventDefault();
+    if (!sgInitials.trim() || !sgNote.trim() || !activeSetting?.id) return;
+    let createdId = `sg-${Date.now()}`;
+
+    try {
+      const rows = await supabaseFetch("/rest/v1/safeguarding_records", {
+        method: "POST",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_initials: sgInitials.trim(),
+          anatomical_zone: sgZone.trim() || "General Observation",
+          chronology_note: sgNote.trim(),
+          recorded_by: sessionUser.id,
+        }),
+      });
+      const r = Array.isArray(rows) ? rows[0] : rows;
+      if (r?.id) createdId = r.id;
+    } catch {
+      // Keep optimistic DSL record
+    }
+
+    setSafeguardingRecords((prev) => [
+      {
+        id: createdId,
+        childInitials: sgInitials.trim(),
+        anatomicalZone: sgZone.trim() || "General Observation",
+        chronologyNote: sgNote.trim(),
+        createdAt: new Date().toLocaleString(),
+      },
+      ...prev,
+    ]);
+    setSgInitials("");
+    setSgNote("");
+    await appendAudit(
+      "DSL Safeguarding Vault",
+      `Recorded restricted chronology entry for ${sgInitials.trim()}`,
+      "Working Together to Safeguard Children / UK GDPR Art. 9"
     );
   }
 
