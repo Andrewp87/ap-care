@@ -37,17 +37,17 @@ import {
 /**
  * ============================================================================
  * AP CARE — ZERO-TRUST UK & IRELAND CHILDCARE PLATFORM
- * Version: 4.6.2-PUSH2-ONE-PAGE-PROFILES
- * Push 2 Scope:
- *  - Strengths-Based One Page Profiles ("All About Me") built-in template
- *  - Automatic Version History (v1, v2, v3...) preserving previous snapshots
- *  - Child & Family Voice contributions (staff + linked guardians via RLS)
- *  - One-click Print / Export PDF for key workers & supply staff
- *  - Linked summary to each child's active ILPs & Provision Map records
+ * Version: 4.6.3-PUSH3-PROVISION-MAPS
+ * Push 3 Scope:
+ *  - Dedicated Provision Maps tab (Individual Child Map + Setting-Wide Overview)
+ *  - Full child-level fields: Area of Need, 4 Tiers, Intervention, Intended
+ *    Outcomes, Frequency/Duration, Staff Lead, Start/Review Dates, Cost & Impact
+ *  - Setting-Wide Intervention Aggregation Table (children count, staff, cost, %)
+ *  - Automated SENCO Gap Analysis (uncovered SEND areas & ILPs missing provision)
  * ============================================================================
  */
 
-const APP_VERSION = "4.6.2-PUSH2-ONE-PAGE-PROFILES";
+const APP_VERSION = "4.6.3-PUSH3-PROVISION-MAPS";
 
 const SUPABASE_URL =
   (typeof process !== "undefined" &&
@@ -120,6 +120,12 @@ const PROVISION_TIERS = [
   "Targeted",
   "Targeted Plus",
   "Specialist",
+];
+
+const IMPACT_STATUSES = [
+  "Making a Difference ✓",
+  "Emerging / Monitoring",
+  "Needs Adjustment",
 ];
 
 const COETL_GROUPS = [
@@ -408,9 +414,24 @@ export default function APCareLiveApp() {
 
   const [provChildId, setProvChildId] = useState("");
   const [provTier, setProvTier] = useState("Targeted");
+  const [provAreaOfNeed, setProvAreaOfNeed] = useState(
+    "Communication and Interaction"
+  );
   const [provDesc, setProvDesc] = useState("");
+  const [provIntendedOutcomes, setProvIntendedOutcomes] = useState("");
+  const [provStaffResponsible, setProvStaffResponsible] = useState("");
   const [provFrequency, setProvFrequency] = useState("Daily");
   const [provDuration, setProvDuration] = useState("15 mins");
+  const [provStartDate, setProvStartDate] = useState(() =>
+    new Date().toISOString().slice(0, 10)
+  );
+  const [provReviewDate, setProvReviewDate] = useState("2027-03-01");
+  const [provCost, setProvCost] = useState("0");
+  const [provImpactStatus, setProvImpactStatus] = useState(
+    "Emerging / Monitoring"
+  );
+  const [provEvidenceOfImpact, setProvEvidenceOfImpact] = useState("");
+  const [provisionMapView, setProvisionMapView] = useState("individual");
 
   // PUSH 2: Strengths-Based One Page Profiles (Versioned)
   const [onePageProfiles, setOnePageProfiles] = useState([]);
@@ -789,12 +810,18 @@ export default function APCareLiveApp() {
             id: pr.id,
             childId: pr.child_id,
             provisionTier: pr.provision_tier,
+            areaOfNeed: pr.area_of_need || "Communication and Interaction",
             supportDescription: pr.support_description,
+            intendedOutcomes: pr.intended_outcomes || "",
             rationale: pr.rationale || "",
             providerName: pr.provider_name,
             frequency: pr.frequency,
             duration: pr.duration,
+            startDate: pr.start_date || "",
+            reviewDate: pr.review_date || "",
+            costAmount: Number(pr.cost_amount || 0),
             impactStatus: pr.impact_status,
+            evidenceOfImpact: pr.evidence_of_impact || "",
           }))
         );
 
@@ -1727,96 +1754,96 @@ export default function APCareLiveApp() {
       // Handled locally
     }
     setIlpPlans((prev) => [
-      {
-        id: `ilp-${Date.now()}`,
-        childId: targetId,
-        areaOfNeed: ilpAreaOfNeed,
-        strengths: "Strengths-based observations linked",
-        targets: ilpTargets.trim(),
-        strategies: ilpStrategies.trim() || "Visual supports & key-person modelling",
-        provisionSummary: "Graduated Provision Map linked",
-        responsibleLead: currentUser?.name || "SENCO",
-        reviewDate: ilpReviewDate,
-        apdrStage: "Plan",
-        isArchived: false,
-      },
-      ...prev,
-    ]);
-    setIlpTargets("");
-    setIlpStrategies("");
-    setStatusBanner("Individual Learning Plan (ILP) saved.");
-  };
-
-  const handleAdvanceApdrStage = async (plan) => {
-    const stages = ["Assess", "Plan", "Do", "Review"];
-    const nextStage = stages[(stages.indexOf(plan.apdrStage) + 1) % stages.length];
-    setIlpPlans((prev) =>
-      prev.map((p) => (p.id === plan.id ? { ...p, apdrStage: nextStage } : p))
-    );
-    try {
-      await supabaseFetch(
-        `/rest/v1/ilp_plans?id=eq.${encodeURIComponent(plan.id)}`,
-        { method: "PATCH", body: JSON.stringify({ apdr_stage: nextStage }) }
-      );
-    } catch {
-      // Handled locally
-    }
-  };
-
-  const handleToggleArchiveIlp = async (plan) => {
-    const nextVal = !plan.isArchived;
-    setIlpPlans((prev) =>
-      prev.map((p) => (p.id === plan.id ? { ...p, isArchived: nextVal } : p))
-    );
-    try {
-      await supabaseFetch(
-        `/rest/v1/ilp_plans?id=eq.${encodeURIComponent(plan.id)}`,
-        { method: "PATCH", body: JSON.stringify({ is_archived: nextVal }) }
-      );
-    } catch {
-      // Handled locally
-    }
-  };
-
-  // Add Provision Record
+  // Add Provision Record (Individual & Setting-Wide Provision Map)
   const handleAddProvision = async (e) => {
     e.preventDefault();
     const targetId = provChildId || selectedChild?.id;
     if (!provDesc.trim() || !targetId || !activeSetting?.id) return;
+    const staffLead = provStaffResponsible.trim() || currentUser?.name || "SENCO";
+    const costNumeric = Number(provCost) || 0;
+    let insertedId = `prov-${Date.now()}`;
+
     try {
-      await supabaseFetch("/rest/v1/provision_records", {
+      const created = await supabaseFetch("/rest/v1/provision_records", {
         method: "POST",
+        headers: { Prefer: "return=representation" },
         body: JSON.stringify({
           setting_id: activeSetting.id,
           child_id: targetId,
           provision_tier: provTier,
+          area_of_need: provAreaOfNeed,
           support_description: provDesc.trim(),
-          rationale: "Targeted early intervention support",
-          provider_name: currentUser?.name || "SENCO",
+          intended_outcomes: provIntendedOutcomes.trim() || null,
+          rationale:
+            provIntendedOutcomes.trim() || "Targeted early intervention support",
+          provider_name: staffLead,
           frequency: provFrequency.trim() || "Daily",
           duration: provDuration.trim() || "15 mins",
-          impact_status: "Making a Difference ✓",
+          start_date: provStartDate || null,
+          review_date: provReviewDate || null,
+          cost_amount: costNumeric,
+          impact_status: provImpactStatus,
+          evidence_of_impact: provEvidenceOfImpact.trim() || null,
         }),
       });
+      const row = Array.isArray(created) ? created[0] : created;
+      if (row?.id) insertedId = row.id;
     } catch {
       // Handled locally
     }
+
     setProvisionRecords((prev) => [
       {
-        id: `prov-${Date.now()}`,
+        id: insertedId,
         childId: targetId,
         provisionTier: provTier,
+        areaOfNeed: provAreaOfNeed,
         supportDescription: provDesc.trim(),
-        rationale: "Targeted early intervention support",
-        providerName: currentUser?.name || "SENCO",
+        intendedOutcomes: provIntendedOutcomes.trim(),
+        rationale:
+          provIntendedOutcomes.trim() || "Targeted early intervention support",
+        providerName: staffLead,
         frequency: provFrequency.trim() || "Daily",
         duration: provDuration.trim() || "15 mins",
-        impactStatus: "Making a Difference ✓",
+        startDate: provStartDate,
+        reviewDate: provReviewDate,
+        costAmount: costNumeric,
+        impactStatus: provImpactStatus,
+        evidenceOfImpact: provEvidenceOfImpact.trim(),
       },
       ...prev,
     ]);
     setProvDesc("");
-    setStatusBanner("Provision record added.");
+    setProvIntendedOutcomes("");
+    setProvEvidenceOfImpact("");
+    setProvCost("0");
+    setStatusBanner("Provision map intervention saved.");
+    await appendAudit(
+      "Provision Map",
+      `Added ${provTier} provision (${provAreaOfNeed}) for child ${targetId}`,
+      "SEND Code of Practice 2015 / Graduated Approach"
+    );
+  };
+
+  // Update Provision Impact Status Live
+  const handleUpdateProvisionImpact = async (recordId, nextStatus) => {
+    setProvisionRecords((prev) =>
+      prev.map((pr) =>
+        pr.id === recordId ? { ...pr, impactStatus: nextStatus } : pr
+      )
+    );
+    try {
+      await supabaseFetch(
+        `/rest/v1/provision_records?id=eq.${encodeURIComponent(recordId)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ impact_status: nextStatus }),
+        }
+      );
+    } catch {
+      // Updated locally
+    }
+    setStatusBanner(`Provision impact status updated to "${nextStatus}".`);
   };
 
   // Invoices & Messaging
@@ -2467,6 +2494,114 @@ export default function APCareLiveApp() {
     return selectedChildOppVersions[0];
   }, [selectedChildOppVersions, viewingOppVersionId]);
 
+  // PUSH 3: Individual & Setting-Wide Provision Map Analytics & Gap Analysis
+  const selectedProvisionChild = useMemo(
+    () =>
+      activeChildrenRoster.find((c) => c.id === provChildId) ||
+      activeChildrenRoster[0] ||
+      null,
+    [activeChildrenRoster, provChildId]
+  );
+
+  const selectedChildProvisions = useMemo(() => {
+    if (!selectedProvisionChild) return [];
+    return provisionRecords.filter(
+      (pr) => pr.childId === selectedProvisionChild.id
+    );
+  }, [provisionRecords, selectedProvisionChild]);
+
+  const settingWideProvisionSummary = useMemo(() => {
+    const activeIds = new Set(activeChildrenRoster.map((c) => c.id));
+    const activeRecords = provisionRecords.filter((pr) =>
+      activeIds.has(pr.childId)
+    );
+
+    const uniqueChildrenIds = new Set(activeRecords.map((pr) => pr.childId));
+    const totalCost = activeRecords.reduce(
+      (sum, pr) => sum + Number(pr.costAmount || 0),
+      0
+    );
+    const effectiveCount = activeRecords.filter(
+      (pr) => pr.impactStatus === "Making a Difference ✓"
+    ).length;
+    const effectivenessPct =
+      activeRecords.length > 0
+        ? Math.round((effectiveCount / activeRecords.length) * 100)
+        : 0;
+
+    // Group interventions by name + tier for Setting-Wide Table
+    const groupedMap = {};
+    activeRecords.forEach((pr) => {
+      const key = `${pr.supportDescription.trim().toLowerCase()}::${pr.provisionTier}`;
+      if (!groupedMap[key]) {
+        groupedMap[key] = {
+          key,
+          intervention: pr.supportDescription.trim(),
+          tier: pr.provisionTier,
+          childIds: new Set(),
+          areas: new Set(),
+          staff: new Set(),
+          totalCost: 0,
+          totalRecords: 0,
+          effectiveRecords: 0,
+        };
+      }
+      groupedMap[key].childIds.add(pr.childId);
+      if (pr.areaOfNeed) groupedMap[key].areas.add(pr.areaOfNeed);
+      if (pr.providerName) groupedMap[key].staff.add(pr.providerName);
+      groupedMap[key].totalCost += Number(pr.costAmount || 0);
+      groupedMap[key].totalRecords += 1;
+      if (pr.impactStatus === "Making a Difference ✓") {
+        groupedMap[key].effectiveRecords += 1;
+      }
+    });
+
+    const groupedInterventions = Object.values(groupedMap)
+      .map((g) => ({
+        ...g,
+        childrenCount: g.childIds.size,
+        areasList: Array.from(g.areas),
+        staffList: Array.from(g.staff),
+        effectivenessPct:
+          g.totalRecords > 0
+            ? Math.round((g.effectiveRecords / g.totalRecords) * 100)
+            : 0,
+      }))
+      .sort((a, b) => b.childrenCount - a.childrenCount);
+
+    // Gap Analysis 1: SEND areas with 0 active provisions
+    const coveredAreas = new Set(activeRecords.map((pr) => pr.areaOfNeed));
+    const uncoveredSendAreas = SEND_AREAS.filter(
+      (area) => !coveredAreas.has(area)
+    );
+
+    // Gap Analysis 2: Children with active ILPs but 0 provision records
+    const childrenWithActiveIlp = new Set(
+      ilpPlans
+        .filter((p) => !p.isArchived && activeIds.has(p.childId))
+        .map((p) => p.childId)
+    );
+    const childrenWithIlpMissingProvision = activeChildrenRoster.filter(
+      (c) => childrenWithActiveIlp.has(c.id) && !uniqueChildrenIds.has(c.id)
+    );
+
+    // Gap Analysis 3: Interventions flagged "Needs Adjustment"
+    const needsAdjustmentRecords = activeRecords.filter(
+      (pr) => pr.impactStatus === "Needs Adjustment"
+    );
+
+    return {
+      totalRecords: activeRecords.length,
+      childrenSupportedCount: uniqueChildrenIds.size,
+      totalCost,
+      effectivenessPct,
+      groupedInterventions,
+      uncoveredSendAreas,
+      childrenWithIlpMissingProvision,
+      needsAdjustmentRecords,
+    };
+  }, [activeChildrenRoster, provisionRecords, ilpPlans]);
+
   const scrAlertCount = useMemo(() => {
     let count = 0;
     scrEntries.forEach((s) => {
@@ -2491,6 +2626,7 @@ export default function APCareLiveApp() {
           { id: "floor", label: "Floor & Ratios", icon: Baby },
           { id: "health", label: "Sleep, Accidents & MAR", icon: HeartPulse },
           { id: "send", label: "Observations & SEND", icon: Sparkles },
+          { id: "provision_maps", label: "Provision Maps", icon: Layers },
           { id: "one_page_profiles", label: "One Page Profiles", icon: UserCheck },
           { id: "family", label: "Parents & Billing", icon: MessageSquare },
           { id: "bank_cover", label: "Bank Cover", icon: Briefcase },
@@ -3876,6 +4012,540 @@ export default function APCareLiveApp() {
                 </form>
               </div>
             </div>
+          </div>
+        )}
+
+        {/* ================================================================ */}
+        {/* TAB 3A: PUSH 3 — INDIVIDUAL & SETTING-WIDE PROVISION MAPS         */}
+        {/* ================================================================ */}
+        {activeTab === "provision_maps" && (
+          <div className="space-y-6">
+            {/* Header & Mode Toggle */}
+            <div className="rounded-2xl border border-emerald-200 bg-gradient-to-r from-emerald-50/80 via-white to-indigo-50/50 p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2">
+                  <Layers className="h-4 w-4 text-emerald-700" />
+                  <h2 className="text-base font-bold text-stone-900">
+                    Individual &amp; Setting-Wide Provision Maps
+                  </h2>
+                </div>
+                <p className="text-xs text-stone-600 mt-0.5">
+                  Track Universal, Targeted, Targeted Plus, and Specialist
+                  interventions, monitor outcomes and costs, and surface
+                  setting-wide SENCO provision gaps.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-xl border border-stone-300 bg-white p-1">
+                  <button
+                    type="button"
+                    onClick={() => setProvisionMapView("individual")}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                      provisionMapView === "individual"
+                        ? "bg-emerald-700 text-white"
+                        : "text-stone-700 hover:bg-stone-100"
+                    }`}
+                  >
+                    Individual Child Map
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setProvisionMapView("setting_wide")}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                      provisionMapView === "setting_wide"
+                        ? "bg-indigo-700 text-white"
+                        : "text-stone-700 hover:bg-stone-100"
+                    }`}
+                  >
+                    Setting-Wide Overview &amp; Gaps
+                  </button>
+                </div>
+
+                {provisionMapView === "individual" && (
+                  <select
+                    value={selectedProvisionChild?.id || ""}
+                    onChange={(e) => setProvChildId(e.target.value)}
+                    className="rounded-xl border border-emerald-300 bg-white px-3 py-2 text-xs font-semibold text-emerald-950"
+                  >
+                    {activeChildrenRoster.length === 0 ? (
+                      <option value="">No child enrolled</option>
+                    ) : (
+                      activeChildrenRoster.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          Child: {c.firstName} {c.lastName}
+                        </option>
+                      ))
+                    )}
+                  </select>
+                )}
+              </div>
+            </div>
+
+            {/* VIEW A: INDIVIDUAL CHILD PROVISION MAP */}
+            {provisionMapView === "individual" && (
+              <>
+                {!selectedProvisionChild ? (
+                  <div className="rounded-2xl border border-dashed border-stone-300 bg-white p-8 text-center text-xs text-stone-500">
+                    Enrol a child on the Floor tab to build their Individual
+                    Provision Map.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    {/* Left 2 Columns: Child's Provision Map Records */}
+                    <div className="lg:col-span-2 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="text-sm font-bold text-stone-900">
+                          {selectedProvisionChild.firstName}{" "}
+                          {selectedProvisionChild.lastName}&apos;s Provision Map (
+                          {selectedChildProvisions.length} Active Support
+                          Records)
+                        </h3>
+                        <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-900">
+                          Allocated Cost: {currency}
+                          {selectedChildProvisions
+                            .reduce(
+                              (sum, pr) => sum + Number(pr.costAmount || 0),
+                              0
+                            )
+                            .toFixed(2)}
+                        </span>
+                      </div>
+
+                      {selectedChildProvisions.length === 0 ? (
+                        <div className="rounded-2xl border border-dashed border-emerald-300 bg-white p-8 text-center space-y-1.5">
+                          <p className="text-sm font-bold text-stone-900">
+                            No provision records added for{" "}
+                            {selectedProvisionChild.firstName} yet
+                          </p>
+                          <p className="text-xs text-stone-500">
+                            Use the form on the right to map Universal,
+                            Targeted, Targeted Plus, or Specialist support.
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="space-y-3">
+                          {selectedChildProvisions.map((pr) => (
+                            <div
+                              key={pr.id}
+                              className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm space-y-2.5 text-xs"
+                            >
+                              <div className="flex flex-wrap items-start justify-between gap-2">
+                                <div>
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="rounded-full bg-emerald-700 text-white px-2.5 py-0.5 text-[10px] font-bold">
+                                      {pr.provisionTier}
+                                    </span>
+                                    <span className="rounded-full bg-indigo-50 border border-indigo-200 text-indigo-900 px-2.5 py-0.5 text-[10px] font-semibold">
+                                      {pr.areaOfNeed}
+                                    </span>
+                                    {Number(pr.costAmount || 0) > 0 && (
+                                      <span className="rounded-full bg-amber-50 border border-amber-200 text-amber-950 px-2 py-0.5 text-[10px] font-bold">
+                                        {currency}
+                                        {Number(pr.costAmount).toFixed(2)}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <h4 className="text-sm font-bold text-stone-900 mt-1.5">
+                                    {pr.supportDescription}
+                                  </h4>
+                                </div>
+
+                                <select
+                                  value={pr.impactStatus}
+                                  onChange={(e) =>
+                                    handleUpdateProvisionImpact(
+                                      pr.id,
+                                      e.target.value
+                                    )
+                                  }
+                                  className={`rounded-xl border px-2.5 py-1 text-[11px] font-bold ${
+                                    pr.impactStatus === "Making a Difference ✓"
+                                      ? "border-emerald-300 bg-emerald-50 text-emerald-900"
+                                      : pr.impactStatus === "Needs Adjustment"
+                                      ? "border-rose-300 bg-rose-50 text-rose-900"
+                                      : "border-amber-300 bg-amber-50 text-amber-950"
+                                  }`}
+                                >
+                                  {IMPACT_STATUSES.map((st) => (
+                                    <option key={st} value={st}>
+                                      {st}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-xl bg-stone-50 border border-stone-200 p-3">
+                                <p className="text-stone-700">
+                                  <strong>Intended Outcomes:</strong>{" "}
+                                  {pr.intendedOutcomes ||
+                                    pr.rationale ||
+                                    "Linked to child's EYFS/ILP goals."}
+                                </p>
+                                <p className="text-stone-700">
+                                  <strong>Evidence of Impact:</strong>{" "}
+                                  {pr.evidenceOfImpact ||
+                                    "Ongoing practitioner observation & review."}
+                                </p>
+                              </div>
+
+                              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-600 pt-0.5">
+                                <span>
+                                  <strong>Frequency:</strong> {pr.frequency} ·{" "}
+                                  <strong>Duration:</strong> {pr.duration} ·{" "}
+                                  <strong>Staff Lead:</strong> {pr.providerName}
+                                </span>
+                                <span>
+                                  <strong>Start:</strong>{" "}
+                                  {pr.startDate || "Active"} ·{" "}
+                                  <strong>Review:</strong>{" "}
+                                  {pr.reviewDate || "Scheduled"}
+                                </span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Right Column: Full Individual Provision Form */}
+                    <form
+                      onSubmit={handleAddProvision}
+                      className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-2.5"
+                    >
+                      <h3 className="text-sm font-bold text-stone-900">
+                        Add Individual Provision Record
+                      </h3>
+                      <div className="grid grid-cols-2 gap-2">
+                        <select
+                          value={provAreaOfNeed}
+                          onChange={(e) => setProvAreaOfNeed(e.target.value)}
+                          className="rounded-xl border border-stone-300 bg-white px-2.5 py-2 text-xs"
+                        >
+                          {SEND_AREAS.map((area) => (
+                            <option key={area} value={area}>
+                              {area}
+                            </option>
+                          ))}
+                        </select>
+                        <select
+                          value={provTier}
+                          onChange={(e) => setProvTier(e.target.value)}
+                          className="rounded-xl border border-stone-300 bg-white px-2.5 py-2 text-xs"
+                        >
+                          {PROVISION_TIERS.map((t) => (
+                            <option key={t} value={t}>
+                              {t}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <input
+                        type="text"
+                        required
+                        value={provDesc}
+                        onChange={(e) => setProvDesc(e.target.value)}
+                        placeholder="Intervention / activity (e.g. Bucket Time Stage 1–2)"
+                        className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                      />
+                      <textarea
+                        rows={2}
+                        value={provIntendedOutcomes}
+                        onChange={(e) => setProvIntendedOutcomes(e.target.value)}
+                        placeholder="Intended outcomes for the child..."
+                        className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
+                      />
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          value={provFrequency}
+                          onChange={(e) => setProvFrequency(e.target.value)}
+                          placeholder="Frequency (e.g. Daily)"
+                          className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                        />
+                        <input
+                          type="text"
+                          value={provDuration}
+                          onChange={(e) => setProvDuration(e.target.value)}
+                          placeholder="Duration (e.g. 15 mins)"
+                          className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          value={provStaffResponsible}
+                          onChange={(e) =>
+                            setProvStaffResponsible(e.target.value)
+                          }
+                          placeholder={`Staff lead (${currentUser.name})`}
+                          className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                        />
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          value={provCost}
+                          onChange={(e) => setProvCost(e.target.value)}
+                          placeholder={`Cost (${currency})`}
+                          className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 text-[11px] text-stone-600">
+                        <div>
+                          <label>Start Date</label>
+                          <input
+                            type="date"
+                            value={provStartDate}
+                            onChange={(e) => setProvStartDate(e.target.value)}
+                            className="w-full rounded-xl border border-stone-300 px-2.5 py-1.5 text-xs text-stone-900"
+                          />
+                        </div>
+                        <div>
+                          <label>Review Date</label>
+                          <input
+                            type="date"
+                            value={provReviewDate}
+                            onChange={(e) => setProvReviewDate(e.target.value)}
+                            className="w-full rounded-xl border border-stone-300 px-2.5 py-1.5 text-xs text-stone-900"
+                          />
+                        </div>
+                      </div>
+
+                      <select
+                        value={provImpactStatus}
+                        onChange={(e) => setProvImpactStatus(e.target.value)}
+                        className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                      >
+                        {IMPACT_STATUSES.map((st) => (
+                          <option key={st} value={st}>
+                            Impact: {st}
+                          </option>
+                        ))}
+                      </select>
+
+                      <textarea
+                        rows={2}
+                        value={provEvidenceOfImpact}
+                        onChange={(e) =>
+                          setProvEvidenceOfImpact(e.target.value)
+                        }
+                        placeholder="Evidence of impact / progress notes..."
+                        className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
+                      />
+
+                      <button
+                        type="submit"
+                        className="w-full rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold py-2.5 text-xs"
+                      >
+                        Save to Individual &amp; Setting Provision Map
+                      </button>
+                    </form>
+                  </div>
+                )}
+              </>
+            )}
+
+            {/* VIEW B: SETTING-WIDE PROVISION MAP OVERVIEW & SENCO GAP ANALYSIS */}
+            {provisionMapView === "setting_wide" && (
+              <div className="space-y-6">
+                {/* KPI Cards */}
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
+                    <p className="text-[11px] font-semibold text-stone-500">
+                      Active Interventions
+                    </p>
+                    <p className="text-2xl font-bold text-stone-900 mt-1">
+                      {settingWideProvisionSummary.totalRecords}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
+                    <p className="text-[11px] font-semibold text-stone-500">
+                      Children Accessing Support
+                    </p>
+                    <p className="text-2xl font-bold text-indigo-900 mt-1">
+                      {settingWideProvisionSummary.childrenSupportedCount} /{" "}
+                      {activeChildrenRoster.length}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
+                    <p className="text-[11px] font-semibold text-stone-500">
+                      Total Provision Cost
+                    </p>
+                    <p className="text-2xl font-bold text-amber-900 mt-1">
+                      {currency}
+                      {settingWideProvisionSummary.totalCost.toFixed(2)}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
+                    <p className="text-[11px] font-semibold text-stone-500">
+                      Making a Difference Rate
+                    </p>
+                    <p className="text-2xl font-bold text-emerald-800 mt-1">
+                      {settingWideProvisionSummary.effectivenessPct}%
+                    </p>
+                  </div>
+                </div>
+
+                {/* Automated SENCO Gap Analysis */}
+                <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-5 shadow-sm space-y-3">
+                  <div className="flex items-center gap-2">
+                    <AlertTriangle className="h-4 w-4 text-amber-800" />
+                    <h3 className="text-sm font-bold text-amber-950">
+                      SENCO Provision Gap Analysis
+                    </h3>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                    <div className="rounded-xl border border-amber-200 bg-white p-3 space-y-1">
+                      <p className="font-bold text-stone-900">
+                        Uncovered SEND Areas (
+                        {settingWideProvisionSummary.uncoveredSendAreas.length})
+                      </p>
+                      {settingWideProvisionSummary.uncoveredSendAreas.length ===
+                      0 ? (
+                        <p className="text-emerald-700 font-semibold">
+                          All 4 SEND areas have active provision ✓
+                        </p>
+                      ) : (
+                        <ul className="list-disc pl-4 text-stone-700 space-y-0.5">
+                          {settingWideProvisionSummary.uncoveredSendAreas.map(
+                            (area) => (
+                              <li key={area}>{area}</li>
+                            )
+                          )}
+                        </ul>
+                      )}
+                    </div>
+
+                    <div className="rounded-xl border border-amber-200 bg-white p-3 space-y-1">
+                      <p className="font-bold text-stone-900">
+                        Active ILPs Missing Provision (
+                        {
+                          settingWideProvisionSummary
+                            .childrenWithIlpMissingProvision.length
+                        }
+                        )
+                      </p>
+                      {settingWideProvisionSummary
+                        .childrenWithIlpMissingProvision.length === 0 ? (
+                        <p className="text-emerald-700 font-semibold">
+                          Every child with an active ILP has mapped provision ✓
+                        </p>
+                      ) : (
+                        <ul className="list-disc pl-4 text-rose-800 space-y-0.5">
+                          {settingWideProvisionSummary.childrenWithIlpMissingProvision.map(
+                            (c) => (
+                              <li key={c.id}>
+                                {c.firstName} {c.lastName}
+                              </li>
+                            )
+                          )}
+                        </ul>
+                      )}
+                    </div>
+
+                    <div className="rounded-xl border border-amber-200 bg-white p-3 space-y-1">
+                      <p className="font-bold text-stone-900">
+                        Interventions Needing Adjustment (
+                        {
+                          settingWideProvisionSummary.needsAdjustmentRecords
+                            .length
+                        }
+                        )
+                      </p>
+                      {settingWideProvisionSummary.needsAdjustmentRecords
+                        .length === 0 ? (
+                        <p className="text-emerald-700 font-semibold">
+                          No interventions currently flagged for adjustment ✓
+                        </p>
+                      ) : (
+                        <ul className="list-disc pl-4 text-rose-800 space-y-0.5">
+                          {settingWideProvisionSummary.needsAdjustmentRecords.map(
+                            (r) => (
+                              <li key={r.id}>{r.supportDescription}</li>
+                            )
+                          )}
+                        </ul>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Setting-Wide Intervention Allocation & Effectiveness Table */}
+                <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3">
+                  <h3 className="text-sm font-bold text-stone-900">
+                    Setting-Wide Interventions, Staff Allocation &amp;
+                    Effectiveness
+                  </h3>
+                  {settingWideProvisionSummary.groupedInterventions.length ===
+                  0 ? (
+                    <p className="text-xs text-stone-500 py-4 text-center">
+                      No setting-wide interventions recorded yet. Add
+                      interventions in the Individual Child Map view.
+                    </p>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead>
+                          <tr className="border-b border-stone-200 text-[11px] uppercase text-stone-500">
+                            <th className="py-2 pr-3">Intervention &amp; Tier</th>
+                            <th className="py-2 px-3">Children</th>
+                            <th className="py-2 px-3">Areas of Need</th>
+                            <th className="py-2 px-3">Staff Allocated</th>
+                            <th className="py-2 px-3">Cost</th>
+                            <th className="py-2 pl-3">Effectiveness</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-stone-100">
+                          {settingWideProvisionSummary.groupedInterventions.map(
+                            (row) => (
+                              <tr key={row.key}>
+                                <td className="py-2.5 pr-3 font-semibold text-stone-900">
+                                  {row.intervention}
+                                  <span className="ml-1.5 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-900">
+                                    {row.tier}
+                                  </span>
+                                </td>
+                                <td className="py-2.5 px-3 font-bold text-indigo-900">
+                                  {row.childrenCount}
+                                </td>
+                                <td className="py-2.5 px-3 text-stone-700">
+                                  {row.areasList.join(", ")}
+                                </td>
+                                <td className="py-2.5 px-3 text-stone-700">
+                                  {row.staffList.join(", ")}
+                                </td>
+                                <td className="py-2.5 px-3 font-semibold text-stone-900">
+                                  {currency}
+                                  {row.totalCost.toFixed(2)}
+                                </td>
+                                <td className="py-2.5 pl-3">
+                                  <span
+                                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                      row.effectivenessPct >= 75
+                                        ? "bg-emerald-100 text-emerald-900"
+                                        : row.effectivenessPct >= 40
+                                        ? "bg-amber-100 text-amber-950"
+                                        : "bg-stone-200 text-stone-800"
+                                    }`}
+                                  >
+                                    {row.effectivenessPct}% Making a Difference
+                                  </span>
+                                </td>
+                              </tr>
+                            )
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
