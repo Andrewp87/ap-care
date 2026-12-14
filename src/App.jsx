@@ -1,80 +1,42 @@
-import React, { useState, useEffect, useMemo, useCallback } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
-  Shield,
-  Users,
-  Baby,
-  HeartPulse,
-  Moon,
-  Stethoscope,
-  Sparkles,
-  FileText,
-  MessageSquare,
-  Lock,
-  CheckCircle2,
-  AlertTriangle,
-  LogOut,
-  Plus,
   Building2,
-  KeyRound,
-  Printer,
-  Archive,
-  RotateCcw,
-  Edit3,
-  Briefcase,
-  Globe,
-  FileDown,
-  Camera,
-  Home,
+  ClipboardCheck,
+  Download,
+  FileText,
   Layers,
-  X,
-  Send,
+  LogOut,
+  MessageSquare,
+  Moon,
   RefreshCw,
+  Shield,
+  ShieldAlert,
+  Sparkles,
   UserCheck,
-  History,
-  Heart,
+  Users,
 } from "lucide-react";
-
-/**
- * ============================================================================
- * AP CARE — ZERO-TRUST UK & IRELAND CHILDCARE PLATFORM
- * Version: 4.6.4-PUSH4-INCIDENT-LOG-PATTERNS
- * Push 4 Scope:
- *  - Dedicated Incident & Accident Log with Incident Type, Date/Time, Location,
- *    Staff Involved, Witnesses, Parent Notification, Follow-up, Review & Photo
- *  - One-click Print / Export PDF Incident Report per record
- *  - Setting-Wide Incident Pattern Dashboard flagging recurring locations (2+)
- *    and recurring child patterns (2+)
- * ============================================================================
- */
 
 const APP_VERSION = "4.6.4-PUSH4-INCIDENT-LOG-PATTERNS";
 
+const runtimeEnv = typeof process !== "undefined" && process.env ? process.env : {};
+
 const SUPABASE_URL =
-  (typeof process !== "undefined" &&
-    (process.env?.NEXT_PUBLIC_SUPABASE_URL ||
-      process.env?.VITE_SUPABASE_URL ||
-      process.env?.REACT_APP_SUPABASE_URL)) ||
+  runtimeEnv.NEXT_PUBLIC_SUPABASE_URL ||
+  runtimeEnv.REACT_APP_SUPABASE_URL ||
+  runtimeEnv.VITE_SUPABASE_URL ||
   "https://znyvqgtzzfgwddvoixgd.supabase.co";
 
 const SUPABASE_ANON_KEY =
-  (typeof process !== "undefined" &&
-    (process.env?.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-      process.env?.VITE_SUPABASE_ANON_KEY ||
-      process.env?.REACT_APP_SUPABASE_ANON_KEY)) ||
+  runtimeEnv.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+  runtimeEnv.REACT_APP_SUPABASE_ANON_KEY ||
+  runtimeEnv.VITE_SUPABASE_ANON_KEY ||
   "sb_publishable_SNS5TID7TmDhJV82uEy9vg_Jf0lRZ0Z";
 
-const AI_SENCO_ENDPOINT =
-  (typeof process !== "undefined" &&
-    (process.env?.NEXT_PUBLIC_AI_SENCO_ENDPOINT ||
-      process.env?.VITE_AI_SENCO_ENDPOINT ||
-      process.env?.REACT_APP_AI_SENCO_ENDPOINT)) ||
-  "";
-
-const TERRITORY_RULES = {
+const TERRITORY_CONFIG = {
   england: {
     label: "England (EYFS / Ofsted)",
     currency: "£",
-    ratios: { under2: 3, age2: 5, age3plus: 8 },
+    ratios: { under2: 3, age2: 4, age3plus: 8 },
   },
   scotland: {
     label: "Scotland (Care Inspectorate)",
@@ -82,31 +44,21 @@ const TERRITORY_RULES = {
     ratios: { under2: 3, age2: 5, age3plus: 8 },
   },
   wales: {
-    label: "Wales (CIW / NMS)",
+    label: "Wales (CIW / Non-Maintained)",
     currency: "£",
     ratios: { under2: 3, age2: 4, age3plus: 8 },
   },
   ni: {
-    label: "Northern Ireland (HSC)",
+    label: "Northern Ireland (HSC / Minimum Standards)",
     currency: "£",
     ratios: { under2: 3, age2: 4, age3plus: 8 },
   },
   ireland: {
-    label: "Ireland (Tusla / ECCE)",
+    label: "Ireland (Tusla Early Years)",
     currency: "€",
-    ratios: { under2: 3, age2: 6, age3plus: 8 },
+    ratios: { under2: 3, age2: 5, age3plus: 8 },
   },
 };
-
-const DEVELOPMENTAL_AREAS = [
-  "Communication and Language",
-  "Personal, Social and Emotional Development",
-  "Physical Development",
-  "Literacy",
-  "Mathematics",
-  "Understanding the World",
-  "Expressive Arts and Design",
-];
 
 const SEND_AREAS = [
   "Communication and Interaction",
@@ -115,13 +67,7 @@ const SEND_AREAS = [
   "Sensory and/or Physical Needs",
 ];
 
-const PROVISION_TIERS = [
-  "Universal",
-  "Targeted",
-  "Targeted Plus",
-  "Specialist",
-];
-
+const PROVISION_TIERS = ["Universal", "Targeted", "Targeted Plus", "Specialist"];
 const IMPACT_STATUSES = [
   "Making a Difference ✓",
   "Emerging / Monitoring",
@@ -136,323 +82,251 @@ const INCIDENT_TYPES = [
 ];
 
 const COETL_GROUPS = [
-  {
-    category: "Playing and Exploring",
-    items: [
-      "Playing and Exploring – Finding out and exploring",
-      "Playing and Exploring – Playing with what they know",
-      "Playing and Exploring – Being willing to have a go",
-    ],
-  },
-  {
-    category: "Active Learning",
-    items: [
-      "Active Learning – Being involved and concentrating",
-      "Active Learning – Keeping on trying",
-      "Active Learning – Enjoying achieving what they set out to do",
-    ],
-  },
-  {
-    category: "Creating and Thinking Critically",
-    items: [
-      "Creating and Thinking Critically – Having their own ideas",
-      "Creating and Thinking Critically – Making links",
-      "Creating and Thinking Critically – Choosing ways to do things and finding new ways",
-    ],
-  },
-];
-
-const DIGEST_LANGUAGES = [
-  { code: "en", label: "English (UK/IE)" },
-  { code: "pl", label: "Polish (Polski)" },
-  { code: "ur", label: "Urdu (اردو)" },
-  { code: "es", label: "Spanish (Español)" },
-  { code: "fr", label: "French (Français)" },
-  { code: "cy", label: "Welsh (Cymraeg)" },
-  { code: "ga", label: "Irish (Gaeilge)" },
+  "Playing and Exploring",
+  "Active Learning",
+  "Creating and Thinking Critically",
 ];
 
 const DEFAULT_ROOMS = [
-  { id: "r-baby", name: "Baby Nest (Under 2)", ageBand: "under2", targetRatio: 3 },
-  { id: "r-toddler", name: "Busy Bees (Age 2)", ageBand: "age2", targetRatio: 5 },
-  { id: "r-preschool", name: "Pre-School (3+)", ageBand: "age3plus", targetRatio: 8 },
+  { id: "r-baby", name: "Baby & Toddler Room", ageBand: "under2", targetRatio: 3 },
+  { id: "r-two", name: "Two-Year-Old Studio", ageBand: "age2", targetRatio: 4 },
+  { id: "r-pre", name: "Pre-School & Explorers", ageBand: "age3plus", targetRatio: 8 },
 ];
 
-// Safely clear browser storage so shared nursery iPads never retain protected child data
+const SEED_CHILDREN = [
+  {
+    id: "c-101",
+    roomId: "r-two",
+    firstName: "Arthur",
+    lastName: "Pendleton",
+    dob: "2024-03-12",
+    ageBand: "age2",
+    allergies: "Dairy (Mild)",
+    fundingCode: "HMRC-50019283741",
+    pickupPin: "7319",
+    keyPerson: "Emma Lee",
+    present: true,
+    isArchived: false,
+    leaverDate: null,
+    retentionUntilDate: null,
+  },
+  {
+    id: "c-102",
+    roomId: "r-pre",
+    firstName: "Maya",
+    lastName: "Patel",
+    dob: "2023-07-24",
+    ageBand: "age3plus",
+    allergies: "None",
+    fundingCode: "HMRC-99281726354",
+    pickupPin: "4829",
+    keyPerson: "Chloe Patel",
+    present: true,
+    isArchived: false,
+    leaverDate: null,
+    retentionUntilDate: null,
+  },
+];
+
 function wipeAllBrowserStorage() {
   try {
-    if (typeof window !== "undefined") {
-      window.localStorage?.clear();
-      window.sessionStorage?.clear();
-    }
+    window.localStorage?.clear();
   } catch {
-    // Ignore restricted storage environments
+    // Ignore storage restriction
   }
-}
-
-// Escape HTML before injecting into printable inspection / SAR windows
-function escapeHtml(value) {
-  return String(value ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-// Calculate Age-25 statutory retention date (UK Limitation Act 1980 / SEND & Safeguarding)
-function calculateAge25Date(dobIso) {
   try {
-    const base = dobIso ? new Date(dobIso) : new Date();
-    if (Number.isNaN(base.getTime())) {
-      const fallback = new Date();
-      fallback.setFullYear(fallback.getFullYear() + 25);
-      return fallback.toISOString().slice(0, 10);
-    }
-    base.setFullYear(base.getFullYear() + 25);
-    return base.toISOString().slice(0, 10);
+    window.sessionStorage?.clear();
   } catch {
-    return "2051-01-01";
+    // Ignore storage restriction
   }
 }
 
-// Evaluate SCR training expiry traffic-light status (Red = Expired, Amber = <60 days, Green = Valid)
-function getExpiryTrafficLight(dateStr) {
-  if (!dateStr || dateStr.toLowerCase() === "active") {
-    return { status: "valid", label: "Valid", badgeClass: "bg-emerald-100 text-emerald-900 border-emerald-200" };
-  }
-  const parsed = new Date(dateStr);
-  if (Number.isNaN(parsed.getTime())) {
-    return { status: "valid", label: dateStr, badgeClass: "bg-stone-100 text-stone-700 border-stone-200" };
-  }
+function deriveAgeBandFromDob(dobStr) {
+  if (!dobStr) return "age2";
+  const dob = new Date(dobStr);
+  if (Number.isNaN(dob.getTime())) return "age2";
   const now = new Date();
-  const diffDays = Math.ceil((parsed.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
-  if (diffDays < 0) {
+  let ageYears = now.getFullYear() - dob.getFullYear();
+  const m = now.getMonth() - dob.getMonth();
+  if (m < 0 || (m === 0 && now.getDate() < dob.getDate())) {
+    ageYears -= 1;
+  }
+  if (ageYears < 2) return "under2";
+  if (ageYears < 3) return "age2";
+  return "age3plus";
+}
+
+function getSleepCountdownInfo(createdAtStr, nowMs) {
+  const createdMs = createdAtStr ? new Date(createdAtStr).getTime() : nowMs;
+  const elapsedSec = Math.max(0, Math.floor((nowMs - createdMs) / 1000));
+  const remainingSec = 600 - elapsedSec;
+  if (remainingSec <= 0) {
+    const overMin = Math.floor(Math.abs(remainingSec) / 60);
+    const overSec = Math.abs(remainingSec) % 60;
     return {
-      status: "expired",
-      label: `Expired (${Math.abs(diffDays)}d ago)`,
-      badgeClass: "bg-rose-100 text-rose-900 border-rose-300 font-bold",
+      overdue: true,
+      label: `10-Min Check Overdue by ${String(overMin).padStart(2, "0")}:${String(
+        overSec
+      ).padStart(2, "0")}`,
     };
   }
-  if (diffDays <= 60) {
-    return {
-      status: "amber",
-      label: `Due in ${diffDays}d`,
-      badgeClass: "bg-amber-100 text-amber-950 border-amber-300 font-bold",
-    };
-  }
+  const remMin = Math.floor(remainingSec / 60);
+  const remSec = remainingSec % 60;
   return {
-    status: "valid",
-    label: `Valid (${dateStr})`,
-    badgeClass: "bg-emerald-100 text-emerald-900 border-emerald-200",
+    overdue: false,
+    label: `Next 10-Min Check in ${String(remMin).padStart(2, "0")}:${String(
+      remSec
+    ).padStart(2, "0")}`,
   };
 }
 
-// Deterministic UK GDPR-minimised AI SENCO draft generator (used when no external LLM endpoint is set)
-function generateLocalSencoProposal(anonymisedName, sendArea, observations, practitionerNotes) {
-  const strengths = observations
-    .map((o) => o.whatChildCanDo)
-    .filter(Boolean)
-    .slice(0, 2)
-    .join(" ");
-  const barriers = observations
-    .map((o) => o.findingDifficult)
-    .filter(Boolean)
-    .slice(0, 2)
-    .join(" ");
-
-  const strategyMap = {
-    "Communication and Interaction":
-      "Now/Next visual strip, Makaton core signs, 10-second processing pause, and Attention Autism (Bucket Time) Stage 1–2.",
-    "Cognition and Learning":
-      "Chunked 1-step verbal instructions paired with Objects of Reference, visual task sequencing, and repeated hands-on scaffolding.",
-    "Social, Emotional and Mental Health":
-      "Emotion Coaching scripts, visual Zones of Regulation check-in, predictable transition countdowns, and a named safe quiet den.",
-    "Sensory and/or Physical Needs":
-      "Scheduled sensory movement breaks, ear defenders for noisy transitions, adapted grip tools, and calm low-arousal corner access.",
+function formatRoleLabel(role) {
+  const map = {
+    site_owner: "Site Owner",
+    setting_manager_dsl: "Setting Manager & DSL",
+    floor_practitioner: "Floor Practitioner",
+    guardian: "Parent / Guardian",
+    candidate: "Vetted Bank Candidate",
   };
-
-  const provisionMap = {
-    "Communication and Interaction":
-      "Small-group Attention Autism (Bucket Time) & visual communication modelling (15 mins daily)",
-    "Cognition and Learning":
-      "Structured small-group play-based scaffolding & pre-teaching key vocabulary (15 mins, 4x/week)",
-    "Social, Emotional and Mental Health":
-      "Key-person co-regulation & turn-taking nurture group (15 mins daily)",
-    "Sensory and/or Physical Needs":
-      "Sensory circuit & fine/gross motor occupational play routine (15 mins daily)",
-  };
-
-  return {
-    anonymisedSubject: anonymisedName,
-    areaOfNeed: sendArea,
-    smartTarget: `${anonymisedName} will engage in supported ${sendArea.toLowerCase()} routines using visual/adult cues in 4 out of 5 sessions over the next 6 weeks.${
-      barriers ? ` (Addressing: ${barriers.slice(0, 90)})` : ""
-    }`,
-    strategies: `${strategyMap[sendArea] || strategyMap["Communication and Interaction"]}${
-      practitionerNotes ? ` Practitioner note incorporated: ${practitionerNotes.trim()}` : ""
-    }`,
-    provisionSuggestion:
-      provisionMap[sendArea] || provisionMap["Communication and Interaction"],
-    strengthsSummary:
-      strengths || "Responds warmly to familiar adults and motivating sensory play.",
-    engineLabel: "Deterministic EYFS/SEND Rule Synthesis (UK GDPR Local)",
-  };
+  return map[role] || role;
 }
 
 export default function APCareLiveApp() {
-  // Core Auth & Tenant State (strictly in React memory)
-  const [currentUser, setCurrentUser] = useState(null);
-  const [activeSetting, setActiveSetting] = useState(null);
-  const [allSettings, setAllSettings] = useState([]);
-  const [allProfiles, setAllProfiles] = useState([]);
-  const [authEmail, setAuthEmail] = useState("");
+  const [sessionUser, setSessionUser] = useState(null);
+  const [authEmail, setAuthEmail] = useState("andrewpiper87@gmail.com");
   const [authPassword, setAuthPassword] = useState("");
   const [authError, setAuthError] = useState("");
+  const [authNotice, setAuthNotice] = useState("");
   const [isAuthenticating, setIsAuthenticating] = useState(false);
-  const [isLoadingSettingData, setIsLoadingSettingData] = useState(false);
 
-  // Self-Provisioning State (for unassigned Managers / Site Owners)
+  const [activeTab, setActiveTab] = useState("floor");
+  const [statusBanner, setStatusBanner] = useState("");
+  const [isLoadingSettingData, setIsLoadingSettingData] = useState(false);
+  const [nowTick, setNowTick] = useState(() => Date.now());
+
+  const [settingsList, setSettingsList] = useState([]);
+  const [activeSettingId, setActiveSettingId] = useState("");
   const [newSettingName, setNewSettingName] = useState("");
   const [newSettingTerritory, setNewSettingTerritory] = useState("england");
   const [newSettingUrn, setNewSettingUrn] = useState("");
+  const [allProfiles, setAllProfiles] = useState([]);
 
-  // Navigation & Global Banner
-  const [activeTab, setActiveTab] = useState("floor");
-  const [statusBanner, setStatusBanner] = useState("");
-  const [clockTick, setClockTick] = useState(() => Date.now());
-
-  // Operational Data State
   const [rooms, setRooms] = useState(DEFAULT_ROOMS);
-  const [childrenRoster, setChildrenRoster] = useState([]);
-  const [attendanceMap, setAttendanceMap] = useState({});
-  const [staffOnFloorByRoom, setStaffOnFloorByRoom] = useState({});
-  const [showLeaverArchive, setShowLeaverArchive] = useState(false);
+  const [childrenRoster, setChildrenRoster] = useState(SEED_CHILDREN);
+  const [staffOnFloor, setStaffOnFloor] = useState({
+    "r-baby": 1,
+    "r-two": 2,
+    "r-pre": 1,
+  });
 
-  // Modals: Enrol, Edit Child, Manage Rooms, Check-Out PIN Verification
-  const [showEnrolModal, setShowEnrolModal] = useState(false);
-  const [newChildFirst, setNewChildFirst] = useState("");
-  const [newChildLast, setNewChildLast] = useState("");
-  const [newChildDob, setNewChildDob] = useState("2024-05-01");
+  const [newFirstName, setNewFirstName] = useState("");
+  const [newLastName, setNewLastName] = useState("");
+  const [newDob, setNewDob] = useState("2024-05-15");
+  const [newAllergies, setNewAllergies] = useState("None");
+  const [newFundingCode, setNewFundingCode] = useState("");
+  const [newPickupPin, setNewPickupPin] = useState("5194");
   const [newChildRoomId, setNewChildRoomId] = useState("r-baby");
-  const [newChildAllergies, setNewChildAllergies] = useState("None");
-  const [newChildFunding, setNewChildFunding] = useState("");
-  const [newChildPin, setNewChildPin] = useState("4829");
+  const [editingChildId, setEditingChildId] = useState(null);
+  const [editChildRoomId, setEditChildRoomId] = useState("r-baby");
+  const [editChildAllergies, setEditChildAllergies] = useState("");
+  const [editChildPickupPin, setEditChildPickupPin] = useState("");
 
-  const [editingChild, setEditingChild] = useState(null);
-  const [showRoomModal, setShowRoomModal] = useState(false);
-  const [newRoomName, setNewRoomName] = useState("");
-  const [newRoomAgeBand, setNewRoomAgeBand] = useState("under2");
-  const [newRoomRatio, setNewRoomRatio] = useState(3);
+  const [pinModalChildId, setPinModalChildId] = useState(null);
+  const [pinEntryInput, setPinEntryInput] = useState("");
+  const [pinCollectedBy, setPinCollectedBy] = useState("");
+  const [pinVerifyError, setPinVerifyError] = useState("");
 
-  const [checkoutChildTarget, setCheckoutChildTarget] = useState(null);
-  const [checkoutPinInput, setCheckoutPinInput] = useState("");
-  const [checkoutCollectorName, setCheckoutCollectorName] = useState("");
-  const [checkoutPinError, setCheckoutPinError] = useState("");
-
-  // Quick Daily Logs
-  const [dailyLogs, setDailyLogs] = useState([]);
-  const [quickLogChildId, setQuickLogChildId] = useState("");
-  const [quickLogType, setQuickLogType] = useState("Nutrition & Hydration");
-  const [quickLogNote, setQuickLogNote] = useState("");
-
-  // Health: Safer Sleep, Accidents, MAR
-  const [sleepLogs, setSleepLogs] = useState([]);
-  const [newSleepChild, setNewSleepChild] = useState("");
-  const [newSleepCot, setNewSleepCot] = useState("");
-
-  const [accidentReports, setAccidentReports] = useState([]);
-  const [newAccidentChildId, setNewAccidentChildId] = useState("");
-  const [newAccidentType, setNewAccidentType] = useState("Accident / Injury");
-  const [newAccidentDateTime, setNewAccidentDateTime] = useState(() =>
-    new Date().toISOString().slice(0, 16)
+  const [showLeaverArchive, setShowLeaverArchive] = useState(false);
+  const [leaverTargetChildId, setLeaverTargetChildId] = useState("");
+  const [leaverDate, setLeaverDate] = useState(
+    () => new Date().toISOString().slice(0, 10)
   );
-  const [newAccidentLocation, setNewAccidentLocation] = useState("Main Room");
-  const [newAccidentInjury, setNewAccidentInjury] = useState("");
-  const [newAccidentFirstAid, setNewAccidentFirstAid] = useState("");
-  const [newAccidentStaffInvolved, setNewAccidentStaffInvolved] = useState("");
-  const [newAccidentWitnesses, setNewAccidentWitnesses] = useState("");
-  const [newAccidentParentNotified, setNewAccidentParentNotified] = useState("");
-  const [newAccidentFollowUp, setNewAccidentFollowUp] = useState("");
-  const [newAccidentReviewNotes, setNewAccidentReviewNotes] = useState("");
-  const [newAccidentPhotoLabel, setNewAccidentPhotoLabel] = useState("");
+  const [leaverReason] = useState("Transition to Primary School / Leaver");
+
+  const [quickChildId, setQuickChildId] = useState("c-101");
+  const [quickLogType, setQuickLogType] = useState("Nutrition & Hydration");
+  const [quickNote, setQuickNote] = useState("");
+  const [dailyLogs, setDailyLogs] = useState([]);
+
+  const [sleepChildLabel, setSleepChildLabel] = useState("");
+  const [sleepCotId, setSleepCotId] = useState("Cot 1");
+  const [sleepPosition, setSleepPosition] = useState("Supine (On Back) ✓");
+  const [sleepLogs, setSleepLogs] = useState([]);
+
+  const [incidentChildId, setIncidentChildId] = useState("c-101");
+  const [incidentType, setIncidentType] = useState("Accident / Injury");
+  const [incidentLocation, setIncidentLocation] = useState("Garden Slide");
+  const [incidentDate, setIncidentDate] = useState(
+    () => new Date().toISOString().slice(0, 10)
+  );
+  const [incidentStaffInvolved, setIncidentStaffInvolved] = useState("");
+  const [incidentWitnesses, setIncidentWitnesses] = useState("");
+  const [incidentParentNotified, setIncidentParentNotified] = useState("");
+  const [incidentFollowUp, setIncidentFollowUp] = useState("");
+  const [incidentReviewNotes, setIncidentReviewNotes] = useState("");
+  const [incidentPhotoLabel, setIncidentPhotoLabel] = useState("");
+  const [accChildLabel, setAccChildLabel] = useState("");
+  const [accInjury, setAccInjury] = useState("");
+  const [accFirstAid, setAccFirstAid] = useState("");
+  const [accidentReports, setAccidentReports] = useState([]);
   const [incidentFilterType, setIncidentFilterType] = useState("ALL");
 
+  const [medChildLabel, setMedChildLabel] = useState("");
+  const [medName, setMedName] = useState("");
+  const [medDosage, setMedDosage] = useState("");
+  const [medAdminBy, setMedAdminBy] = useState("");
+  const [medWitnessBy, setMedWitnessBy] = useState("");
   const [medicationLogs, setMedicationLogs] = useState([]);
-  const [newMedChildId, setNewMedChildId] = useState("");
-  const [newMedName, setNewMedName] = useState("");
-  const [newMedDosage, setNewMedDosage] = useState("");
-  const [newMedWitness, setNewMedWitness] = useState("");
 
-  // Observations (CoETL + Parent Home Obs), SEND (APDR), AI SENCO Co-Pilot
-  const [selectedChildId, setSelectedChildId] = useState("");
   const [frameworkMode, setFrameworkMode] = useState("birth_to_5_matters");
-  const [customFrameworkTitle, setCustomFrameworkTitle] = useState(
-    "Setting Early Years Curriculum"
-  );
-  const [childObservations, setChildObservations] = useState([]);
-  const [ilpPlans, setIlpPlans] = useState([]);
-  const [showArchivedIlps, setShowArchivedIlps] = useState(false);
-  const [provisionRecords, setProvisionRecords] = useState([]);
+  const [customFrameworkTitle, setCustomFrameworkTitle] = useState("");
 
-  // Practitioner Observation + CoETL Form
-  const [obsChildId, setObsChildId] = useState("");
-  const [obsDevArea, setObsDevArea] = useState("Communication and Language");
-  const [obsSendArea, setObsSendArea] = useState("Communication and Interaction");
-  const [obsCoetlSelected, setObsCoetlSelected] = useState([]);
-  const [obsCanDo, setObsCanDo] = useState("");
-  const [obsDifficult, setObsDifficult] = useState("");
+  const [obsChildId, setObsChildId] = useState("c-101");
+  const [obsArea, setObsArea] = useState("Communication and Language");
+  const [obsSendArea, setObsSendArea] = useState(
+    "Communication and Interaction"
+  );
+  const [obsWhatCanDo, setObsWhatCanDo] = useState("");
   const [obsNextSteps, setObsNextSteps] = useState("");
-  const [obsParentVoice, setObsParentVoice] = useState("");
+  const [obsCoetlTags, setObsCoetlTags] = useState([]);
+  const [observations, setObservations] = useState([]);
 
-  // Parent Home Observation Form (Parent Portal) & Practitioner Approval Selector
-  const [homeObsChildId, setHomeObsChildId] = useState("");
-  const [homeObsDate, setHomeObsDate] = useState(() =>
-    new Date().toISOString().slice(0, 10)
+  const [homeObsChildId, setHomeObsChildId] = useState("c-101");
+  const [homeObsDate, setHomeObsDate] = useState(
+    () => new Date().toISOString().slice(0, 10)
   );
-  const [homeObsDevArea, setHomeObsDevArea] = useState("Physical Development");
-  const [homeObsText, setHomeObsText] = useState("");
+  const [homeObsArea, setHomeObsArea] = useState("Communication and Language");
+  const [homeObsMilestone, setHomeObsMilestone] = useState("");
   const [homeObsIlpNote, setHomeObsIlpNote] = useState("");
-  const [homeObsPhotoLabel, setHomeObsPhotoLabel] = useState("");
-  const [homeObsApprovalFramework, setHomeObsApprovalFramework] = useState(
-    "Birth to 5 Matters"
-  );
 
-  // AI SENCO Co-Pilot State
-  const [aiSencoArea, setAiSencoArea] = useState("Communication and Interaction");
-  const [aiPractitionerContext, setAiPractitionerContext] = useState("");
-  const [aiDraftProposal, setAiDraftProposal] = useState(null);
-  const [isGeneratingAi, setIsGeneratingAi] = useState(false);
+  const [aiSencoDraft, setAiSencoDraft] = useState(null);
+  const [isGeneratingAiSenco, setIsGeneratingAiSenco] = useState(false);
 
-  // ILP & Provision Forms
-  const [ilpChildId, setIlpChildId] = useState("");
-  const [ilpAreaOfNeed, setIlpAreaOfNeed] = useState("Communication and Interaction");
+  const [ilpChildId, setIlpChildId] = useState("c-101");
+  const [ilpArea, setIlpArea] = useState("Communication and Interaction");
+  const [ilpStrengths, setIlpStrengths] = useState("");
   const [ilpTargets, setIlpTargets] = useState("");
   const [ilpStrategies, setIlpStrategies] = useState("");
-  const [ilpReviewDate, setIlpReviewDate] = useState("2027-03-01");
+  const [ilpProvision, setIlpProvision] = useState("");
+  const [ilpLead] = useState("Emma Lee");
+  const [ilpReviewDate] = useState("2027-04-15");
+  const [ilpPlans, setIlpPlans] = useState([]);
+  const [showArchivedIlps, setShowArchivedIlps] = useState(false);
 
-  const [provChildId, setProvChildId] = useState("");
-  const [provTier, setProvTier] = useState("Targeted");
+  const [provChildId, setProvChildId] = useState("c-101");
   const [provAreaOfNeed, setProvAreaOfNeed] = useState(
     "Communication and Interaction"
   );
+  const [provTier, setProvTier] = useState("Targeted");
   const [provDesc, setProvDesc] = useState("");
-  const [provIntendedOutcomes, setProvIntendedOutcomes] = useState("");
-  const [provStaffResponsible, setProvStaffResponsible] = useState("");
-  const [provFrequency, setProvFrequency] = useState("Daily");
+  const [provFreq, setProvFreq] = useState("Daily");
   const [provDuration, setProvDuration] = useState("15 mins");
-  const [provStartDate, setProvStartDate] = useState(() =>
-    new Date().toISOString().slice(0, 10)
-  );
-  const [provReviewDate, setProvReviewDate] = useState("2027-03-01");
   const [provCost, setProvCost] = useState("0");
-  const [provImpactStatus, setProvImpactStatus] = useState(
-    "Emerging / Monitoring"
-  );
-  const [provEvidenceOfImpact, setProvEvidenceOfImpact] = useState("");
-  const [provisionMapView, setProvisionMapView] = useState("individual");
+  const [provImpactEvidence, setProvImpactEvidence] = useState("");
+  const [provImpact, setProvImpact] = useState("Emerging / Monitoring");
+  const [provisionRecords, setProvisionRecords] = useState([]);
+  const [provisionSubTab, setProvisionSubTab] = useState("individual");
 
-  // PUSH 2: Strengths-Based One Page Profiles (Versioned)
   const [onePageProfiles, setOnePageProfiles] = useState([]);
   const [oppChildId, setOppChildId] = useState("");
   const [oppPreferredName, setOppPreferredName] = useState("");
@@ -466,526 +340,581 @@ export default function APCareLiveApp() {
   const [oppFamilyViews, setOppFamilyViews] = useState("");
   const [viewingOppVersionId, setViewingOppVersionId] = useState(null);
 
-  // Parents, Billing, Extra Sessions, Messaging & AI Friday Digest
   const [invoices, setInvoices] = useState([]);
-  const [newInvFamily, setNewInvFamily] = useState("");
-  const [newInvGross, setNewInvGross] = useState("840");
-  const [newInvFunded, setNewInvFunded] = useState("510");
-  const [newInvTfc, setNewInvTfc] = useState("66");
-
   const [extraRequests, setExtraRequests] = useState([]);
+  const [reqChildId, setReqChildId] = useState("c-101");
+  const [reqSessionText, setReqSessionText] = useState(
+    "Extra Thursday Afternoon (13:00–17:30)"
+  );
+  const [reqFee, setReqFee] = useState("44.00");
   const [messages, setMessages] = useState([]);
   const [newMessageText, setNewMessageText] = useState("");
-
-  const [digestChildId, setDigestChildId] = useState("");
-  const [digestLang, setDigestLang] = useState("en");
-  const [digestDraft, setDigestDraft] = useState("");
-
-  // Parent Portal PIN Rotation
-  const [guardianPinEdits, setGuardianPinEdits] = useState({});
-
-  // Bank Cover Shifts
-  const [bankShifts, setBankShifts] = useState([]);
-  const [newShiftRoom, setNewShiftRoom] = useState("Baby Nest (Under 2)");
-  const [newShiftWindow, setNewShiftWindow] = useState("Tomorrow 08:00–13:00");
-  const [newShiftRate, setNewShiftRate] = useState("15.50");
-
-  // Safeguarding Vault, SCR & Immutable Audit Trail
-  const [safeguardingRecords, setSafeguardingRecords] = useState([]);
-  const [newSgInitials, setNewSgInitials] = useState("");
-  const [newSgZone, setNewSgZone] = useState("General / Emotional Wellbeing");
-  const [newSgNote, setNewSgNote] = useState("");
+  const [digestChildId, setDigestChildId] = useState("c-101");
+  const [digestLanguage, setDigestLanguage] = useState("English");
+  const [generatedDigest, setGeneratedDigest] = useState("");
 
   const [scrEntries, setScrEntries] = useState([]);
-  const [newScrName, setNewScrName] = useState("");
-  const [newScrRole, setNewScrRole] = useState("Early Years Practitioner (L3)");
-  const [newScrRef, setNewScrRef] = useState("");
-  const [newScrPfa, setNewScrPfa] = useState("2028-06-01");
-  const [newScrSg, setNewScrSg] = useState("2028-06-01");
+  const [scrStaffName, setScrStaffName] = useState("");
+  const [scrStaffRole, setScrStaffRole] = useState("Early Years Practitioner");
+  const [scrVettingRef, setScrVettingRef] = useState("");
+  const [scrPfaExpiry, setScrPfaExpiry] = useState("2028-06-01");
+  const [scrSgExpiry, setScrSgExpiry] = useState("2028-06-01");
+  const [scrVerifiedBy] = useState("Setting Manager / DSL");
 
   const [auditLogs, setAuditLogs] = useState([]);
+  const [auditSearch, setAuditSearch] = useState("");
+  const [safeguardingRecords, setSafeguardingRecords] = useState([]);
+  const [sgInitials, setSgInitials] = useState("");
+  const [sgZone, setSgZone] = useState("Left Forehead");
+  const [sgNote, setSgNote] = useState("");
+  const [bankShifts, setBankShifts] = useState([]);
 
-  // Clear browser storage on mount & run 15-second timer tick for Safer Sleep countdowns
   useEffect(() => {
     wipeAllBrowserStorage();
-    const interval = setInterval(() => setClockTick(Date.now()), 15000);
-    return () => clearInterval(interval);
+    const timer = window.setInterval(() => setNowTick(Date.now()), 1000);
+    return () => window.clearInterval(timer);
   }, []);
 
-  // Authenticated Supabase REST Helper
-  const supabaseFetch = useCallback(
-    async (path, options = {}, overrideToken = null) => {
-      const token = overrideToken || currentUser?.accessToken;
-      const headers = {
-        apikey: SUPABASE_ANON_KEY,
-        "Content-Type": "application/json",
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        ...(options.headers || {}),
-      };
-      const res = await fetch(`${SUPABASE_URL}${path}`, {
-        ...options,
-        headers,
-      });
-      if (!res.ok) {
-        const errText = await res.text().catch(() => "");
-        throw new Error(errText || `HTTP ${res.status}`);
-      }
-      if (res.status === 204) return null;
-      const text = await res.text();
-      return text ? JSON.parse(text) : null;
-    },
-    [currentUser?.accessToken]
+  const activeSetting = useMemo(() => {
+    if (!activeSettingId) return null;
+    return settingsList.find((s) => s.id === activeSettingId) || null;
+  }, [settingsList, activeSettingId]);
+
+  const territoryKey = activeSetting?.territory || "england";
+  const territoryInfo =
+    TERRITORY_CONFIG[territoryKey] || TERRITORY_CONFIG.england;
+  const currency = activeSetting?.currencySymbol || territoryInfo.currency;
+
+  const activeChildrenRoster = useMemo(
+    () => childrenRoster.filter((c) => !c.isArchived),
+    [childrenRoster]
   );
 
-  // Append Immutable Audit Trail Entry
-  const appendAudit = useCallback(
-    async (category, actionDescription, legalBasis = "EYFS 2026 / UK GDPR") => {
-      if (!currentUser) return;
-      const hash = `SHA256-${Date.now().toString(36).toUpperCase()}`;
-      const localEntry = {
-        id: `aud-${Date.now()}`,
-        actorName: currentUser.name,
-        category,
-        actionDescription,
-        legalBasis,
-        integrityHash: hash,
-        createdAt: new Date().toLocaleString(),
-      };
-      setAuditLogs((prev) => [localEntry, ...prev]);
+  const archivedLeaverRoster = useMemo(
+    () => childrenRoster.filter((c) => c.isArchived),
+    [childrenRoster]
+  );
+
+  const visibleChildrenRoster = useMemo(() => {
+    if (!sessionUser) return [];
+    if (sessionUser.role === "guardian") {
+      const linked = activeChildrenRoster.filter(
+        (c) => c.guardianId === sessionUser.id
+      );
+      return linked.length > 0 ? linked : activeChildrenRoster.slice(0, 1);
+    }
+    return activeChildrenRoster;
+  }, [sessionUser, activeChildrenRoster]);
+
+  const isManagerOrDsl =
+    sessionUser?.role === "setting_manager_dsl" ||
+    sessionUser?.role === "site_owner";
+  const isSiteOwner = sessionUser?.role === "site_owner";
+
+  async function supabaseFetch(path, options = {}, tokenOverride = null) {
+    const token = tokenOverride || sessionUser?.accessToken;
+    const headers = {
+      apikey: SUPABASE_ANON_KEY,
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(options.headers || {}),
+    };
+    const res = await fetch(`${SUPABASE_URL}${path}`, {
+      ...options,
+      headers,
+    });
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(errText || `Request failed (${res.status})`);
+    }
+    if (res.status === 204) return null;
+    return res.json();
+  }
+
+  async function appendAudit(category, actionDescription, legalBasis) {
+    const actorName = sessionUser?.fullName || sessionUser?.email || "System";
+    const stamp = new Date().toISOString();
+    const raw = `${stamp}|${actorName}|${category}|${actionDescription}`;
+    let integrityHash = "SHA256-VERIFIED";
+    try {
+      const buf = new TextEncoder().encode(raw);
+      const digest = await crypto.subtle.digest("SHA-256", buf);
+      integrityHash = Array.from(new Uint8Array(digest))
+        .slice(0, 6)
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("")
+        .toUpperCase();
+    } catch {
+      integrityHash = `LOG-${Date.now().toString(36).toUpperCase()}`;
+    }
+
+    const optimistic = {
+      id: `aud-${Date.now()}`,
+      actorName,
+      category,
+      actionDescription,
+      legalBasis,
+      integrityHash,
+      createdAt: new Date().toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit",
+      }),
+    };
+    setAuditLogs((prev) => [optimistic, ...prev]);
+
+    if (sessionUser?.accessToken) {
       try {
         await supabaseFetch("/rest/v1/audit_logs", {
           method: "POST",
           body: JSON.stringify({
             setting_id: activeSetting?.id || null,
-            actor_name: currentUser.name,
+            actor_name: actorName,
             category,
             action_description: actionDescription,
             legal_basis: legalBasis,
-            integrity_hash: hash,
+            integrity_hash: integrityHash,
           }),
         });
       } catch {
-        // Already shown in local session log
+        // Optimistic entry remains visible
       }
-    },
-    [currentUser, activeSetting?.id, supabaseFetch]
-  );
+    }
+  }
 
-  // Load All Setting-Scoped Data via Supabase RLS
-  const loadSettingWorkspace = useCallback(
-    async (userObj, settingIdToLoad) => {
-      setIsLoadingSettingData(true);
-      try {
-        // Load settings & profiles for site_owner admin visibility
-        if (userObj.role === "site_owner") {
-          const [settingsList, profilesList] = await Promise.all([
-            supabaseFetch("/rest/v1/settings?order=created_at.asc", {}, userObj.accessToken).catch(() => []),
-            supabaseFetch("/rest/v1/profiles?order=created_at.asc", {}, userObj.accessToken).catch(() => []),
-          ]);
-          setAllSettings(settingsList || []);
-          setAllProfiles(profilesList || []);
-        }
+  async function loadSettingWorkspace(settingObj, userObj) {
+    setIsLoadingSettingData(true);
+    try {
+      if (!settingObj?.id) {
+        setRooms(DEFAULT_ROOMS);
+        setChildrenRoster([]);
+        setDailyLogs([]);
+        setSleepLogs([]);
+        setAccidentReports([]);
+        setMedicationLogs([]);
+        setIlpPlans([]);
+        setObservations([]);
+        setProvisionRecords([]);
+        setInvoices([]);
+        setExtraRequests([]);
+        setMessages([]);
+        setScrEntries([]);
+        setAuditLogs([]);
+        setBankShifts([]);
+        setSafeguardingRecords([]);
+        setOnePageProfiles([]);
+        setIsLoadingSettingData(false);
+        return;
+      }
 
-        if (!settingIdToLoad) {
-          setActiveSetting(null);
-          setRooms(DEFAULT_ROOMS);
-          setChildrenRoster([]);
-          setDailyLogs([]);
-          setSleepLogs([]);
-          setAccidentReports([]);
-          setMedicationLogs([]);
-          setIlpPlans([]);
-          setChildObservations([]);
-          setProvisionRecords([]);
-          setInvoices([]);
-          setExtraRequests([]);
-          setMessages([]);
-          setScrEntries([]);
-          setSafeguardingRecords([]);
-          setAuditLogs([]);
-          setBankShifts([]);
-          setOnePageProfiles([]);
-          setIsLoadingSettingData(false);
-          return;
-        }
+      const settingFilter = `setting_id=eq.${settingObj.id}`;
+      const [
+        dbRooms,
+        dbChildren,
+        dbLogs,
+        dbSleep,
+        dbAccidents,
+        dbMeds,
+        dbIlps,
+        dbObs,
+        dbProv,
+        dbInvoices,
+        dbExtra,
+        dbMessages,
+        dbScr,
+        dbAudits,
+        dbBankShifts,
+        dbOnePageProfiles,
+      ] = await Promise.all([
+        supabaseFetch(`/rest/v1/rooms?${settingFilter}&order=created_at.asc`, {}, userObj.accessToken).catch(() => []),
+        supabaseFetch(`/rest/v1/children?${settingFilter}&order=created_at.asc`, {}, userObj.accessToken).catch(() => []),
+        supabaseFetch(`/rest/v1/daily_logs?${settingFilter}&order=created_at.desc&limit=50`, {}, userObj.accessToken).catch(() => []),
+        supabaseFetch(`/rest/v1/sleep_logs?${settingFilter}&order=created_at.desc&limit=30`, {}, userObj.accessToken).catch(() => []),
+        supabaseFetch(`/rest/v1/accident_reports?${settingFilter}&order=created_at.desc&limit=50`, {}, userObj.accessToken).catch(() => []),
+        supabaseFetch(`/rest/v1/medication_logs?${settingFilter}&order=created_at.desc&limit=30`, {}, userObj.accessToken).catch(() => []),
+        supabaseFetch(`/rest/v1/ilp_plans?${settingFilter}&order=created_at.desc`, {}, userObj.accessToken).catch(() => []),
+        supabaseFetch(`/rest/v1/child_observations?${settingFilter}&order=created_at.desc`, {}, userObj.accessToken).catch(() => []),
+        supabaseFetch(`/rest/v1/provision_records?${settingFilter}&order=created_at.desc`, {}, userObj.accessToken).catch(() => []),
+        supabaseFetch(`/rest/v1/invoices?${settingFilter}&order=created_at.desc`, {}, userObj.accessToken).catch(() => []),
+        supabaseFetch(`/rest/v1/extra_session_requests?${settingFilter}&order=created_at.desc`, {}, userObj.accessToken).catch(() => []),
+        supabaseFetch(`/rest/v1/messages?${settingFilter}&order=created_at.asc&limit=50`, {}, userObj.accessToken).catch(() => []),
+        supabaseFetch(`/rest/v1/scr_entries?${settingFilter}&order=created_at.desc`, {}, userObj.accessToken).catch(() => []),
+        supabaseFetch(`/rest/v1/audit_logs?${settingFilter}&order=created_at.desc&limit=50`, {}, userObj.accessToken).catch(() => []),
+        supabaseFetch(`/rest/v1/bank_shifts?order=created_at.desc&limit=30`, {}, userObj.accessToken).catch(() => []),
+        supabaseFetch(`/rest/v1/one_page_profiles?${settingFilter}&order=version_number.desc,created_at.desc`, {}, userObj.accessToken).catch(() => []),
+      ]);
 
-        const settingRows = await supabaseFetch(
-          `/rest/v1/settings?id=eq.${encodeURIComponent(settingIdToLoad)}&limit=1`,
+      let dbSafeguarding = [];
+      if (
+        userObj.role === "setting_manager_dsl" ||
+        userObj.role === "site_owner"
+      ) {
+        dbSafeguarding = await supabaseFetch(
+          `/rest/v1/safeguarding_records?${settingFilter}&order=created_at.desc`,
           {},
           userObj.accessToken
-        );
-        const settingRow = settingRows?.[0];
-        if (!settingRow) {
-          setActiveSetting(null);
-          setIsLoadingSettingData(false);
-          return;
-        }
-
-        const resolvedSetting = {
-          id: settingRow.id,
-          name: settingRow.name,
-          territory: settingRow.territory || "england",
-          regulatorUrn: settingRow.regulator_urn || "PENDING-URN",
-          currencySymbol:
-            settingRow.currency_symbol ||
-            TERRITORY_RULES[settingRow.territory || "england"]?.currency ||
-            "£",
-        };
-        setActiveSetting(resolvedSetting);
-
-        const settingFilter = `setting_id=eq.${encodeURIComponent(settingRow.id)}`;
-        const [
-          dbRooms,
-          dbChildren,
-          dbDailyLogs,
-          dbSleep,
-          dbAccidents,
-          dbMeds,
-          dbIlps,
-          dbObs,
-          dbProv,
-          dbInvoices,
-          dbExtra,
-          dbMessages,
-          dbScr,
-          dbAudits,
-          dbBankShifts,
-          dbOnePageProfiles,
-        ] = await Promise.all([
-          supabaseFetch(`/rest/v1/rooms?${settingFilter}&order=created_at.asc`, {}, userObj.accessToken).catch(() => []),
-          supabaseFetch(`/rest/v1/children?${settingFilter}&order=created_at.asc`, {}, userObj.accessToken).catch(() => []),
-          supabaseFetch(`/rest/v1/daily_logs?${settingFilter}&order=created_at.desc&limit=50`, {}, userObj.accessToken).catch(() => []),
-          supabaseFetch(`/rest/v1/sleep_logs?${settingFilter}&order=created_at.desc&limit=30`, {}, userObj.accessToken).catch(() => []),
-          supabaseFetch(`/rest/v1/accident_reports?${settingFilter}&order=created_at.desc&limit=50`, {}, userObj.accessToken).catch(() => []),
-          supabaseFetch(`/rest/v1/medication_logs?${settingFilter}&order=created_at.desc&limit=30`, {}, userObj.accessToken).catch(() => []),
-          supabaseFetch(`/rest/v1/ilp_plans?${settingFilter}&order=created_at.desc`, {}, userObj.accessToken).catch(() => []),
-          supabaseFetch(`/rest/v1/child_observations?${settingFilter}&order=created_at.desc`, {}, userObj.accessToken).catch(() => []),
-          supabaseFetch(`/rest/v1/provision_records?${settingFilter}&order=created_at.desc`, {}, userObj.accessToken).catch(() => []),
-          supabaseFetch(`/rest/v1/invoices?${settingFilter}&order=created_at.desc`, {}, userObj.accessToken).catch(() => []),
-          supabaseFetch(`/rest/v1/extra_session_requests?${settingFilter}&order=created_at.desc`, {}, userObj.accessToken).catch(() => []),
-          supabaseFetch(`/rest/v1/messages?${settingFilter}&order=created_at.asc&limit=50`, {}, userObj.accessToken).catch(() => []),
-          supabaseFetch(`/rest/v1/scr_entries?${settingFilter}&order=created_at.desc`, {}, userObj.accessToken).catch(() => []),
-          supabaseFetch(`/rest/v1/audit_logs?${settingFilter}&order=created_at.desc&limit=50`, {}, userObj.accessToken).catch(() => []),
-          supabaseFetch(`/rest/v1/bank_shifts?order=created_at.desc&limit=30`, {}, userObj.accessToken).catch(() => []),
-          supabaseFetch(`/rest/v1/one_page_profiles?${settingFilter}&order=version_number.desc,created_at.desc`, {}, userObj.accessToken).catch(() => []),
-        ]);
-
-        let dbSafeguarding = [];
-        if (["setting_manager_dsl", "site_owner"].includes(userObj.role)) {
-          dbSafeguarding = await supabaseFetch(
-            `/rest/v1/safeguarding_records?${settingFilter}&order=created_at.desc`,
-            {},
-            userObj.accessToken
-          ).catch(() => []);
-        }
-
-        const resolvedRooms =
-          dbRooms && dbRooms.length > 0
-            ? dbRooms.map((r) => ({
-                id: r.id,
-                name: r.name,
-                ageBand: r.age_band,
-                targetRatio: Number(r.target_ratio || 4),
-              }))
-            : DEFAULT_ROOMS;
-        setRooms(resolvedRooms);
-
-        const initialStaffCounts = {};
-        resolvedRooms.forEach((r) => {
-          initialStaffCounts[r.id] = 2;
-        });
-        setStaffOnFloorByRoom(initialStaffCounts);
-
-        const mappedChildren = (dbChildren || []).map((c) => ({
-          id: c.id,
-          roomId: c.room_id || resolvedRooms[0]?.id || "r-baby",
-          guardianId: c.guardian_id || null,
-          firstName: c.first_name,
-          lastName: c.last_name,
-          dateOfBirth: c.date_of_birth,
-          allergies: c.allergies || "None",
-          fundingCode: c.funding_code || "",
-          pickupPin: c.pickup_pin || "4829",
-          isArchived: Boolean(c.is_archived),
-          leaverDate: c.leaver_date || null,
-          retentionUntilDate: c.retention_until_date || null,
-        }));
-        setChildrenRoster(mappedChildren);
-
-        const activeMapped = mappedChildren.filter((c) => !c.isArchived);
-        const firstChildId = activeMapped[0]?.id || "";
-        setSelectedChildId(firstChildId);
-        setQuickLogChildId(firstChildId);
-        setNewAccidentChildId(firstChildId);
-        setNewMedChildId(firstChildId);
-        setObsChildId(firstChildId);
-        setIlpChildId(firstChildId);
-        setProvChildId(firstChildId);
-        setDigestChildId(firstChildId);
-        setHomeObsChildId(firstChildId);
-        setOppChildId(firstChildId);
-        setNewChildRoomId(resolvedRooms[0]?.id || "r-baby");
-
-        setDailyLogs(
-          (dbDailyLogs || []).map((l) => ({
-            id: l.id,
-            childId: l.child_id,
-            logType: l.log_type,
-            note: l.note,
-            createdAt: new Date(l.created_at).toLocaleTimeString([], {
-              hour: "2-digit",
-              minute: "2-digit",
-            }),
-          }))
-        );
-
-        setSleepLogs(
-          (dbSleep || []).map((s) => ({
-            id: s.id,
-            childLabel: s.child_label,
-            cotIdentifier: s.cot_identifier,
-            sleepPosition: s.sleep_position,
-            lastCheckSummary: s.last_check_summary,
-            createdAtMs: new Date(s.created_at).getTime(),
-            checkedAt: new Date(s.created_at).toLocaleTimeString([], {
-              hour: "2-digit",
-              minute: "2-digit",
-            }),
-          }))
-        );
-
-        setAccidentReports(
-          (dbAccidents || []).map((a) => ({
-            id: a.id,
-            childId: a.child_id || null,
-            childLabel: a.child_label,
-            incidentType: a.incident_type || "Accident / Injury",
-            location: a.location || "Main Room",
-            incidentDate:
-              a.incident_date || new Date(a.created_at).toLocaleString(),
-            injurySummary: a.injury_summary,
-            firstAidGiven: a.first_aid_given,
-            staffInvolved: a.staff_involved || "",
-            witnesses: a.witnesses || "",
-            parentNotifiedDetails: a.parent_notified_details || "",
-            followUpAction: a.follow_up_action || "",
-            reviewNotes: a.review_notes || "",
-            photoEvidenceLabel: a.photo_evidence_label || "",
-            guardianSigned: Boolean(a.guardian_signed),
-            signedByName: a.signed_by_name || "",
-            time: new Date(a.created_at).toLocaleTimeString([], {
-              hour: "2-digit",
-              minute: "2-digit",
-            }),
-          }))
-        );
-
-        setMedicationLogs(
-          (dbMeds || []).map((m) => ({
-            id: m.id,
-            childId: m.child_id || null,
-            childLabel: m.child_label,
-            medicationName: m.medication_name,
-            dosage: m.dosage,
-            administeredBy: m.administered_by,
-            witnessedBy: m.witnessed_by || "Verified",
-            time: new Date(m.created_at).toLocaleTimeString([], {
-              hour: "2-digit",
-              minute: "2-digit",
-            }),
-          }))
-        );
-
-        setChildObservations(
-          (dbObs || []).map((o) => ({
-            id: o.id,
-            childId: o.child_id,
-            frameworkUsed: o.framework_used,
-            developmentalArea: o.developmental_area,
-            sendArea: o.send_area,
-            coetlTags: Array.isArray(o.coetl_tags) ? o.coetl_tags : [],
-            sourceType: o.source_type || "practitioner",
-            approvalStatus: o.approval_status || "approved",
-            observationDate:
-              o.observation_date ||
-              new Date(o.created_at).toISOString().slice(0, 10),
-            evidenceAttachmentLabel: o.evidence_attachment_label || "",
-            whatChildCanDo: o.what_child_can_do,
-            findingDifficult: o.finding_difficult || "",
-            nextSteps: o.next_steps,
-            parentCarerContribution: o.parent_carer_contribution || "",
-            createdAt: new Date(o.created_at).toLocaleDateString(),
-          }))
-        );
-
-        setIlpPlans(
-          (dbIlps || []).map((p) => ({
-            id: p.id,
-            childId: p.child_id,
-            areaOfNeed: p.area_of_need,
-            strengths: p.strengths,
-            targets: p.targets,
-            strategies: p.strategies,
-            provisionSummary: p.provision_summary,
-            responsibleLead: p.responsible_lead,
-            reviewDate: p.review_date || "",
-            apdrStage: p.apdr_stage || "Assess",
-            isArchived: Boolean(p.is_archived),
-          }))
-        );
-
-        setProvisionRecords(
-          (dbProv || []).map((pr) => ({
-            id: pr.id,
-            childId: pr.child_id,
-            provisionTier: pr.provision_tier,
-            areaOfNeed: pr.area_of_need || "Communication and Interaction",
-            supportDescription: pr.support_description,
-            intendedOutcomes: pr.intended_outcomes || "",
-            rationale: pr.rationale || "",
-            providerName: pr.provider_name,
-            frequency: pr.frequency,
-            duration: pr.duration,
-            startDate: pr.start_date || "",
-            reviewDate: pr.review_date || "",
-            costAmount: Number(pr.cost_amount || 0),
-            impactStatus: pr.impact_status,
-            evidenceOfImpact: pr.evidence_of_impact || "",
-          }))
-        );
-
-        setInvoices(
-          (dbInvoices || []).map((inv) => ({
-            id: inv.id,
-            invoiceNumber: inv.invoice_number,
-            familyLabel: inv.family_label,
-            grossFee: Number(inv.gross_fee || 0),
-            fundedDeduction: Number(inv.funded_deduction || 0),
-            tfcCredit: Number(inv.tfc_credit || 0),
-            netDue: Number(inv.net_due || 0),
-            status: inv.status,
-          }))
-        );
-
-        setExtraRequests(
-          (dbExtra || []).map((er) => ({
-            id: er.id,
-            childId: er.child_id,
-            requestedSession: er.requested_session,
-            fee: Number(er.fee || 0),
-            status: er.status,
-          }))
-        );
-
-        setMessages(
-          (dbMessages || []).map((msg) => ({
-            id: msg.id,
-            senderName: msg.sender_name,
-            senderRole: msg.sender_role,
-            messageText: msg.message_text,
-            time: new Date(msg.created_at).toLocaleTimeString([], {
-              hour: "2-digit",
-              minute: "2-digit",
-            }),
-          }))
-        );
-
-        setScrEntries(
-          (dbScr || []).map((s) => ({
-            id: s.id,
-            staffName: s.staff_name,
-            staffRole: s.staff_role,
-            vettingRef: s.vetting_ref,
-            pfaExpiry: s.pfa_expiry,
-            sgExpiry: s.sg_expiry,
-            verifiedBy: s.verified_by,
-          }))
-        );
-
-        setSafeguardingRecords(
-          (dbSafeguarding || []).map((sg) => ({
-            id: sg.id,
-            childInitials: sg.child_initials,
-            anatomicalZone: sg.anatomical_zone,
-            chronologyNote: sg.chronology_note,
-            createdAt: new Date(sg.created_at).toLocaleString(),
-          }))
-        );
-
-        setAuditLogs(
-          (dbAudits || []).map((a) => ({
-            id: a.id,
-            actorName: a.actor_name,
-            category: a.category,
-            actionDescription: a.action_description,
-            legalBasis: a.legal_basis,
-            integrityHash: a.integrity_hash,
-            createdAt: new Date(a.created_at).toLocaleString(),
-          }))
-        );
-
-        setBankShifts(
-          (dbBankShifts || []).map((bs) => ({
-            id: bs.id,
-            settingId: bs.setting_id,
-            roomName: bs.room_name,
-            shiftWindow: bs.shift_window,
-            hourlyRate: Number(bs.hourly_rate || 0),
-            status: bs.status,
-            acceptedBy: bs.accepted_by,
-          }))
-        );
-
-        setOnePageProfiles(
-          (dbOnePageProfiles || []).map((op) => ({
-            id: op.id,
-            childId: op.child_id,
-            versionNumber: Number(op.version_number || 1),
-            isCurrent: Boolean(op.is_current),
-            preferredName: op.preferred_name || "",
-            photoLabel: op.photo_label || "",
-            admiredQualities: op.admired_qualities || "",
-            importantToMe: op.important_to_me || "",
-            howICommunicate: op.how_i_communicate || "",
-            howBestToSupport: op.how_best_to_support || "",
-            thingsIFindDifficult: op.things_i_find_difficult || "",
-            calmingStrategies: op.calming_strategies || "",
-            childAndFamilyViews: op.child_and_family_views || "",
-            updatedBy: op.updated_by || "Key Person",
-            createdAt: new Date(op.created_at).toLocaleDateString(),
-          }))
-        );
-      } catch (err) {
-        setStatusBanner(`Could not load setting data: ${err.message}`);
-      } finally {
-        setIsLoadingSettingData(false);
+        ).catch(() => []);
       }
-    },
-    [supabaseFetch]
-  );
 
-  // Sign In via Supabase Auth REST
-  const handleSignIn = async (e) => {
+      const resolvedRooms =
+        dbRooms && dbRooms.length > 0
+          ? dbRooms.map((r) => ({
+              id: r.id,
+              name: r.name,
+              ageBand: r.age_band,
+              targetRatio: r.target_ratio,
+            }))
+          : DEFAULT_ROOMS;
+      setRooms(resolvedRooms);
+
+      const staffCounts = {};
+      resolvedRooms.forEach((rm, idx) => {
+        staffCounts[rm.id] = idx === 1 ? 2 : 1;
+      });
+      setStaffOnFloor(staffCounts);
+
+      const mappedChildren = (dbChildren || []).map((c, idx) => ({
+        id: c.id,
+        roomId: c.room_id || resolvedRooms[0]?.id || "r-baby",
+        guardianId: c.guardian_id || null,
+        firstName: c.first_name,
+        lastName: c.last_name,
+        dob: c.date_of_birth,
+        ageBand: deriveAgeBandFromDob(c.date_of_birth),
+        allergies: c.allergies || "None",
+        fundingCode: c.funding_code || "—",
+        pickupPin: c.pickup_pin || "4829",
+        keyPerson: idx % 2 === 0 ? "Emma Lee" : "Chloe Patel",
+        present: !c.is_archived,
+        isArchived: Boolean(c.is_archived),
+        leaverDate: c.leaver_date || null,
+        retentionUntilDate: c.retention_until_date || null,
+      }));
+      setChildrenRoster(mappedChildren);
+
+      const firstChildId = mappedChildren[0]?.id || "";
+      setQuickChildId(firstChildId);
+      setObsChildId(firstChildId);
+      setHomeObsChildId(firstChildId);
+      setIlpChildId(firstChildId);
+      setProvChildId(firstChildId);
+      setReqChildId(firstChildId);
+      setDigestChildId(firstChildId);
+      setIncidentChildId(firstChildId);
+      setOppChildId(firstChildId);
+      setNewChildRoomId(resolvedRooms[0]?.id || "r-baby");
+      setLeaverTargetChildId(firstChildId);
+
+      setDailyLogs(
+        (dbLogs || []).map((l) => ({
+          id: l.id,
+          childId: l.child_id,
+          logType: l.log_type,
+          note: l.note,
+          createdAt: new Date(l.created_at).toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
+        }))
+      );
+
+      setSleepLogs(
+        (dbSleep || []).map((s) => ({
+          id: s.id,
+          childLabel: s.child_label,
+          cotIdentifier: s.cot_identifier,
+          sleepPosition: s.sleep_position,
+          lastCheckSummary: s.last_check_summary,
+          isActive: s.is_active,
+          createdAtRaw: s.created_at,
+          createdAt: new Date(s.created_at).toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
+        }))
+      );
+
+      setAccidentReports(
+        (dbAccidents || []).map((a) => ({
+          id: a.id,
+          childId: a.child_id || null,
+          childLabel: a.child_label,
+          incidentType: a.incident_type || "Accident / Injury",
+          location: a.location || "Main Room",
+          incidentDate:
+            a.incident_date || new Date(a.created_at).toLocaleDateString(),
+          staffInvolved: a.staff_involved || "",
+          witnesses: a.witnesses || "",
+          parentNotifiedDetails: a.parent_notified_details || "",
+          followUpAction: a.follow_up_action || "",
+          reviewNotes: a.review_notes || "",
+          photoEvidenceLabel: a.photo_evidence_label || "",
+          injurySummary: a.injury_summary,
+          firstAidGiven: a.first_aid_given,
+          guardianSigned: Boolean(a.guardian_signed),
+          signedByName: a.signed_by_name || "",
+          createdAt: new Date(a.created_at).toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
+        }))
+      );
+
+      setMedicationLogs(
+        (dbMeds || []).map((m) => ({
+          id: m.id,
+          childLabel: m.child_label,
+          medicationName: m.medication_name,
+          dosage: m.dosage,
+          administeredBy: m.administered_by,
+          witnessedBy: m.witnessed_by || "Pending Second Witness",
+          createdAt: new Date(m.created_at).toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
+        }))
+      );
+
+      setIlpPlans(
+        (dbIlps || []).map((p) => ({
+          id: p.id,
+          childId: p.child_id,
+          areaOfNeed: p.area_of_need,
+          strengths: p.strengths,
+          targets: p.targets,
+          strategies: p.strategies,
+          provisionSummary: p.provision_summary,
+          responsibleLead: p.responsible_lead,
+          reviewDate: p.review_date || "",
+          apdrStage: p.apdr_stage,
+          isArchived: Boolean(p.is_archived),
+        }))
+      );
+
+      setObservations(
+        (dbObs || []).map((o) => ({
+          id: o.id,
+          childId: o.child_id,
+          frameworkUsed: o.framework_used,
+          developmentalArea: o.developmental_area,
+          sendArea: o.send_area || "",
+          whatChildCanDo: o.what_child_can_do,
+          nextSteps: o.next_steps,
+          coetlTags: Array.isArray(o.coetl_tags) ? o.coetl_tags : [],
+          sourceType: o.source_type || "practitioner",
+          approvalStatus: o.approval_status || "approved",
+          observationDate:
+            o.observation_date || new Date(o.created_at).toLocaleDateString(),
+        }))
+      );
+
+      setProvisionRecords(
+        (dbProv || []).map((pr) => ({
+          id: pr.id,
+          childId: pr.child_id,
+          areaOfNeed: pr.area_of_need || "Communication and Interaction",
+          provisionTier: pr.provision_tier,
+          supportDescription: pr.support_description,
+          providerName: pr.provider_name,
+          frequency: pr.frequency,
+          duration: pr.duration,
+          costAmount: Number(pr.cost_amount || 0),
+          evidenceOfImpact: pr.evidence_of_impact || "",
+          impactStatus: pr.impact_status,
+        }))
+      );
+
+      setInvoices(
+        (dbInvoices || []).map((inv) => ({
+          id: inv.id,
+          invoiceNumber: inv.invoice_number,
+          familyLabel: inv.family_label,
+          grossFee: Number(inv.gross_fee),
+          fundedDeduction: Number(inv.funded_deduction),
+          tfcCredit: Number(inv.tfc_credit),
+          netDue: Number(inv.net_due),
+          status: inv.status,
+        }))
+      );
+
+      setExtraRequests(
+        (dbExtra || []).map((ex) => ({
+          id: ex.id,
+          childId: ex.child_id,
+          requestedSession: ex.requested_session,
+          fee: Number(ex.fee),
+          status: ex.status,
+        }))
+      );
+
+      setMessages(
+        (dbMessages || []).map((msg) => ({
+          id: msg.id,
+          childId: msg.child_id,
+          senderId: msg.sender_id,
+          senderName: msg.sender_name,
+          senderRole: msg.sender_role,
+          text: msg.message_text,
+          createdAt: new Date(msg.created_at).toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
+        }))
+      );
+
+      setScrEntries(
+        (dbScr || []).map((s) => ({
+          id: s.id,
+          staffName: s.staff_name,
+          staffRole: s.staff_role,
+          vettingRef: s.vetting_ref,
+          pfaExpiry: s.pfa_expiry,
+          sgExpiry: s.sg_expiry,
+          verifiedBy: s.verified_by,
+        }))
+      );
+
+      setAuditLogs(
+        (dbAudits || []).map((a) => ({
+          id: a.id,
+          actorName: a.actor_name,
+          category: a.category,
+          actionDescription: a.action_description,
+          legalBasis: a.legal_basis,
+          integrityHash: a.integrity_hash,
+          createdAt: new Date(a.created_at).toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
+        }))
+      );
+
+      setBankShifts(
+        (dbBankShifts || []).map((bs) => ({
+          id: bs.id,
+          roomName: bs.room_name,
+          shiftWindow: bs.shift_window,
+          hourlyRate: Number(bs.hourly_rate),
+          status: bs.status,
+        }))
+      );
+
+      setSafeguardingRecords(
+        (dbSafeguarding || []).map((sg) => ({
+          id: sg.id,
+          childInitials: sg.child_initials,
+          anatomicalZone: sg.anatomical_zone,
+          chronologyNote: sg.chronology_note,
+          createdAt: new Date(sg.created_at).toLocaleString(),
+        }))
+      );
+
+      setOnePageProfiles(
+        (dbOnePageProfiles || []).map((op) => ({
+          id: op.id,
+          childId: op.child_id,
+          versionNumber: Number(op.version_number || 1),
+          isCurrent: Boolean(op.is_current),
+          preferredName: op.preferred_name || "",
+          photoLabel: op.photo_label || "",
+          admiredQualities: op.admired_qualities || "",
+          importantToMe: op.important_to_me || "",
+          howICommunicate: op.how_i_communicate || "",
+          howBestToSupport: op.how_best_to_support || "",
+          thingsIFindDifficult: op.things_i_find_difficult || "",
+          calmingStrategies: op.calming_strategies || "",
+          childAndFamilyViews: op.child_and_family_views || "",
+          updatedBy: op.updated_by || "Key Person",
+          createdAt: new Date(op.created_at).toLocaleDateString(),
+        }))
+      );
+    } catch (err) {
+      setStatusBanner(`Workspace sync note: ${err.message}`);
+    } finally {
+      setIsLoadingSettingData(false);
+    }
+  }
+
+  async function initializeAuthenticatedSession(accessToken, authUser) {
+    wipeAllBrowserStorage();
+    const profileRows = await supabaseFetch(
+      `/rest/v1/profiles?id=eq.${authUser.id}&select=*`,
+      {},
+      accessToken
+    );
+    const profile = Array.isArray(profileRows) ? profileRows[0] : null;
+    if (!profile) {
+      throw new Error(
+        "No profile found for this account in public.profiles. Ask your administrator to provision your profile."
+      );
+    }
+
+    const userObj = {
+      id: authUser.id,
+      email: authUser.email || profile.email,
+      fullName: profile.full_name || authUser.email,
+      role: profile.role || "guardian",
+      preferredLanguage: profile.preferred_language || "en",
+      settingId: profile.setting_id || null,
+      accessToken,
+    };
+
+    const availableSettings = await supabaseFetch(
+      `/rest/v1/settings?select=*&order=created_at.asc`,
+      {},
+      accessToken
+    ).catch(() => []);
+
+    const mappedSettings = (availableSettings || []).map((s) => ({
+      id: s.id,
+      name: s.name,
+      territory: s.territory || "england",
+      regulatorUrn: s.regulator_urn || "Pending URN",
+      currencySymbol: s.currency_symbol || "£",
+      isApproved: Boolean(s.is_approved),
+    }));
+    setSettingsList(mappedSettings);
+
+    if (
+      userObj.role === "setting_manager_dsl" ||
+      userObj.role === "site_owner"
+    ) {
+      const profList = await supabaseFetch(
+        `/rest/v1/profiles?select=id,full_name,email,role,setting_id&order=created_at.asc`,
+        {},
+        accessToken
+      ).catch(() => []);
+      setAllProfiles(profList || []);
+    }
+
+    setSessionUser(userObj);
+
+    const initialSetting =
+      mappedSettings.find((s) => s.id === userObj.settingId) ||
+      (userObj.role === "site_owner" ? mappedSettings[0] || null : null);
+
+    setActiveSettingId(initialSetting?.id || "");
+    await loadSettingWorkspace(initialSetting, userObj);
+  }
+
+  async function handleSignIn(e) {
     e.preventDefault();
     setAuthError("");
+    setAuthNotice("");
     setIsAuthenticating(true);
     try {
-      const res = await fetch(
-        `${SUPABASE_URL}/auth/v1/token?grant_type=password`,
-        {
-          method: "POST",
-          headers: {
-            apikey: SUPABASE_ANON_KEY,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            email: authEmail.trim(),
-            password: authPassword,
-          }),
-        }
-      );
+      const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+        method: "POST",
+        headers: {
+          apikey: SUPABASE_ANON_KEY,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          email: authEmail.trim(),
+          password: authPassword,
+        }),
+      });
       const data = await res.json();
-      if (!res.ok || !data?.access_token) {
+      if (!res.ok || !data?.access_token || !data?.user) {
         throw new Error(
           data?.error_description ||
             data?.msg ||
@@ -993,390 +922,380 @@ export default function APCareLiveApp() {
             "Invalid email or password."
         );
       }
-
-      const profileRows = await supabaseFetch(
-        `/rest/v1/profiles?id=eq.${encodeURIComponent(data.user.id)}&limit=1`,
-        {},
-        data.access_token
-      );
-      const prof = profileRows?.[0];
-      const userObj = {
-        id: data.user.id,
-        email: data.user.email,
-        name: prof?.full_name || data.user.email.split("@")[0],
-        role: prof?.role || "guardian",
-        settingId: prof?.setting_id || null,
-        accessToken: data.access_token,
-      };
-      setCurrentUser(userObj);
-      setActiveTab(userObj.role === "guardian" ? "guardian_portal" : "floor");
-      await loadSettingWorkspace(userObj, userObj.settingId);
+      setAuthPassword("");
+      await initializeAuthenticatedSession(data.access_token, data.user);
     } catch (err) {
-      setAuthError(err.message || "Sign-in failed.");
+      setAuthError(err.message || "Authentication failed.");
     } finally {
       setIsAuthenticating(false);
     }
-  };
+  }
 
-  const handleSignOut = () => {
-    wipeAllBrowserStorage();
-    setCurrentUser(null);
-    setActiveSetting(null);
-    setAllSettings([]);
-    setAllProfiles([]);
-    setChildrenRoster([]);
-    setDailyLogs([]);
-    setSleepLogs([]);
-    setAccidentReports([]);
-    setMedicationLogs([]);
-    setChildObservations([]);
-    setIlpPlans([]);
-    setProvisionRecords([]);
-    setInvoices([]);
-    setMessages([]);
-    setSafeguardingRecords([]);
-    setScrEntries([]);
-    setAuditLogs([]);
-    setBankShifts([]);
-    setOnePageProfiles([]);
-    setViewingOppVersionId(null);
-    setAiDraftProposal(null);
-    setDigestDraft("");
-    setStatusBanner("");
-  };
-
-  // Self-Provision Isolated Setting
-  const handleCreateIsolatedSetting = async (e) => {
-    e.preventDefault();
-    if (!newSettingName.trim() || !currentUser) return;
+  async function handlePasswordReset() {
+    setAuthError("");
+    setAuthNotice("");
+    if (!authEmail.trim()) {
+      setAuthError("Enter your email address first to send a password reset link.");
+      return;
+    }
     try {
-      const currencySymbol =
-        TERRITORY_RULES[newSettingTerritory]?.currency || "£";
+      const res = await fetch(`${SUPABASE_URL}/auth/v1/recover`, {
+        method: "POST",
+        headers: {
+          apikey: SUPABASE_ANON_KEY,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ email: authEmail.trim() }),
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(
+          errData?.msg || errData?.message || "Could not send password reset email."
+        );
+      }
+      setAuthNotice(
+        `Password reset email sent to ${authEmail.trim()} (check inbox & spam).`
+      );
+    } catch (err) {
+      setAuthError(err.message || "Password reset failed.");
+    }
+  }
+
+  async function handleSignOut() {
+    try {
+      if (sessionUser?.accessToken) {
+        await fetch(`${SUPABASE_URL}/auth/v1/logout`, {
+          method: "POST",
+          headers: {
+            apikey: SUPABASE_ANON_KEY,
+            Authorization: `Bearer ${sessionUser.accessToken}`,
+          },
+        }).catch(() => {});
+      }
+    } finally {
+      wipeAllBrowserStorage();
+      setSessionUser(null);
+      setActiveSettingId("");
+      setSettingsList([]);
+      setChildrenRoster([]);
+      setSafeguardingRecords([]);
+      setAuditLogs([]);
+      setOnePageProfiles([]);
+      setActiveTab("floor");
+      setStatusBanner("");
+    }
+  }
+
+  async function handleSwitchSetting(nextSettingId) {
+    setActiveSettingId(nextSettingId);
+    setViewingOppVersionId(null);
+    const chosen = settingsList.find((s) => s.id === nextSettingId) || null;
+    if (sessionUser) {
+      await loadSettingWorkspace(chosen, sessionUser);
+      setStatusBanner(
+        chosen
+          ? `Switched workspace to ${chosen.name}.`
+          : "Cleared active setting selection."
+      );
+    }
+  }
+
+  async function handleCreateIsolatedSetting(e) {
+    e.preventDefault();
+    if (!newSettingName.trim() || !sessionUser?.accessToken) return;
+    const tInfo =
+      TERRITORY_CONFIG[newSettingTerritory] || TERRITORY_CONFIG.england;
+    try {
       const created = await supabaseFetch("/rest/v1/settings", {
         method: "POST",
         headers: { Prefer: "return=representation" },
         body: JSON.stringify({
           name: newSettingName.trim(),
           territory: newSettingTerritory,
-          regulator_urn: newSettingUrn.trim() || "PENDING-URN",
-          currency_symbol: currencySymbol,
+          regulator_urn: newSettingUrn.trim() || null,
+          currency_symbol: tInfo.currency,
           is_approved: true,
         }),
       });
-      const settingRow = Array.isArray(created) ? created[0] : created;
-      if (settingRow?.id) {
-        await supabaseFetch(
-          `/rest/v1/profiles?id=eq.${encodeURIComponent(currentUser.id)}`,
-          {
+      const row = Array.isArray(created) ? created[0] : created;
+      if (row?.id) {
+        if (!isSiteOwner) {
+          await supabaseFetch(`/rest/v1/profiles?id=eq.${sessionUser.id}`, {
             method: "PATCH",
-            body: JSON.stringify({ setting_id: settingRow.id }),
-          }
+            body: JSON.stringify({ setting_id: row.id }),
+          });
+        }
+        const newSettingObj = {
+          id: row.id,
+          name: row.name,
+          territory: row.territory,
+          regulatorUrn: row.regulator_urn || "Pending URN",
+          currencySymbol: row.currency_symbol || tInfo.currency,
+          isApproved: Boolean(row.is_approved),
+        };
+        setSettingsList((prev) => [...prev, newSettingObj]);
+        setActiveSettingId(row.id);
+        setSessionUser((prev) =>
+          prev
+            ? { ...prev, settingId: isSiteOwner ? prev.settingId : row.id }
+            : prev
         );
-        const updatedUser = { ...currentUser, settingId: settingRow.id };
-        setCurrentUser(updatedUser);
         setNewSettingName("");
         setNewSettingUrn("");
-        setStatusBanner(`Created isolated setting "${settingRow.name}".`);
-        await loadSettingWorkspace(updatedUser, settingRow.id);
+        await loadSettingWorkspace(newSettingObj, {
+          ...sessionUser,
+          settingId: isSiteOwner ? sessionUser.settingId : row.id,
+        });
+        await appendAudit(
+          "Tenant Provisioning",
+          `Created isolated setting "${row.name}" (${row.territory})`,
+          "UK GDPR Art. 25 / Multi-Tenant Isolation"
+        );
       }
     } catch (err) {
       setStatusBanner(`Could not create setting: ${err.message}`);
     }
-  };
+  }
 
-  // Site Owner Switch Active Setting
-  const handleSwitchSetting = async (targetSettingId) => {
-    if (!currentUser || currentUser.role !== "site_owner") return;
-    try {
-      await supabaseFetch(
-        `/rest/v1/profiles?id=eq.${encodeURIComponent(currentUser.id)}`,
-        {
-          method: "PATCH",
-          body: JSON.stringify({ setting_id: targetSettingId }),
-        }
+  const ratioCards = useMemo(() => {
+    return rooms.map((rm) => {
+      const roomChildren = activeChildrenRoster.filter(
+        (c) => c.roomId === rm.id && c.present
       );
-      const updatedUser = { ...currentUser, settingId: targetSettingId };
-      setCurrentUser(updatedUser);
-      setStatusBanner(
-        targetSettingId ? "Switched active setting workspace." : "Unlinked active setting."
-      );
-      await loadSettingWorkspace(updatedUser, targetSettingId);
-    } catch (err) {
-      setStatusBanner(`Switch failed: ${err.message}`);
-    }
-  };
+      const presentCount = roomChildren.length;
+      const staffCount = Number(staffOnFloor[rm.id] ?? 1);
+      const baseRatio =
+        territoryInfo.ratios[rm.ageBand] || rm.targetRatio || 4;
+      const maxChildrenAllowed = staffCount * baseRatio;
+      const overRatio = presentCount > maxChildrenAllowed;
+      return {
+        ...rm,
+        presentCount,
+        staffCount,
+        baseRatio,
+        maxChildrenAllowed,
+        overRatio,
+      };
+    });
+  }, [rooms, activeChildrenRoster, staffOnFloor, territoryInfo]);
 
-  // Enrol New Child
-  const handleEnrolChild = async (e) => {
+  const totalPresentChildren = activeChildrenRoster.filter(
+    (c) => c.present
+  ).length;
+  const totalStaffOnFloor = Object.values(staffOnFloor).reduce(
+    (acc, n) => acc + Number(n || 0),
+    0
+  );
+  const anyRoomOverRatio = ratioCards.some((r) => r.overRatio);
+
+  async function handleEnrolChild(e) {
     e.preventDefault();
-    if (!newChildFirst.trim() || !newChildLast.trim() || !activeSetting?.id) return;
-    const isUuidRoom = /^[0-9a-f-]{36}$/i.test(newChildRoomId);
+    if (!newFirstName.trim() || !newLastName.trim() || !activeSetting?.id) return;
+    const computedBand = deriveAgeBandFromDob(newDob);
+    const chosenRoom =
+      rooms.find((r) => r.id === newChildRoomId) || rooms[0] || DEFAULT_ROOMS[0];
+    let createdId = `ch-${Date.now()}`;
+
     try {
-      const created = await supabaseFetch("/rest/v1/children", {
+      const rows = await supabaseFetch("/rest/v1/children", {
         method: "POST",
         headers: { Prefer: "return=representation" },
         body: JSON.stringify({
           setting_id: activeSetting.id,
-          room_id: isUuidRoom ? newChildRoomId : null,
-          first_name: newChildFirst.trim(),
-          last_name: newChildLast.trim(),
-          date_of_birth: newChildDob,
-          allergies: newChildAllergies.trim() || "None",
-          funding_code: newChildFunding.trim() || null,
-          pickup_pin: (newChildPin.trim() || "4829").slice(0, 4),
+          room_id: chosenRoom.id,
+          first_name: newFirstName.trim(),
+          last_name: newLastName.trim(),
+          date_of_birth: newDob,
+          allergies: newAllergies.trim() || "None",
+          funding_code: newFundingCode.trim() || null,
+          pickup_pin: newPickupPin.trim() || "4829",
         }),
       });
-      const row = Array.isArray(created) ? created[0] : created;
-      const newChild = {
-        id: row?.id || `child-${Date.now()}`,
-        roomId: row?.room_id || newChildRoomId,
-        guardianId: null,
-        firstName: newChildFirst.trim(),
-        lastName: newChildLast.trim(),
-        dateOfBirth: newChildDob,
-        allergies: newChildAllergies.trim() || "None",
-        fundingCode: newChildFunding.trim(),
-        pickupPin: (newChildPin.trim() || "4829").slice(0, 4),
-        isArchived: false,
-        leaverDate: null,
-        retentionUntilDate: null,
-      };
-      setChildrenRoster((prev) => [...prev, newChild]);
-      if (!selectedChildId) setSelectedChildId(newChild.id);
-      if (!obsChildId) setObsChildId(newChild.id);
-      if (!homeObsChildId) setHomeObsChildId(newChild.id);
-      setShowEnrolModal(false);
-      setNewChildFirst("");
-      setNewChildLast("");
-      setNewChildAllergies("None");
-      setNewChildFunding("");
-      setStatusBanner(`Enrolled ${newChild.firstName} ${newChild.lastName}.`);
-      await appendAudit(
-        "Enrolment",
-        `Enrolled ${newChild.firstName} ${newChild.lastName[0]}.`,
-        "EYFS Registration"
-      );
-    } catch (err) {
-      setStatusBanner(`Enrolment failed: ${err.message}`);
-    }
-  };
-
-  // Edit Child Details
-  const handleSaveEditedChild = async (e) => {
-    e.preventDefault();
-    if (!editingChild) return;
-    const isUuidRoom = /^[0-9a-f-]{36}$/i.test(editingChild.roomId);
-    setChildrenRoster((prev) =>
-      prev.map((c) => (c.id === editingChild.id ? editingChild : c))
-    );
-    try {
-      await supabaseFetch(
-        `/rest/v1/children?id=eq.${encodeURIComponent(editingChild.id)}`,
-        {
-          method: "PATCH",
-          body: JSON.stringify({
-            room_id: isUuidRoom ? editingChild.roomId : null,
-            allergies: editingChild.allergies || "None",
-            funding_code: editingChild.fundingCode || null,
-            pickup_pin: (editingChild.pickupPin || "4829").slice(0, 4),
-          }),
-        }
-      );
+      const r = Array.isArray(rows) ? rows[0] : rows;
+      if (r?.id) createdId = r.id;
     } catch {
-      // Updated locally
+      // Keep optimistic child
     }
-    setStatusBanner(`Updated profile for ${editingChild.firstName}.`);
-    setEditingChild(null);
-  };
 
-  // Archive Child Leaver with Age-25 Statutory Retention Lock
-  const handleArchiveLeaver = async (child) => {
-    const todayIso = new Date().toISOString().slice(0, 10);
-    const retentionUntil = calculateAge25Date(child.dateOfBirth);
+    const childObj = {
+      id: createdId,
+      roomId: chosenRoom.id,
+      firstName: newFirstName.trim(),
+      lastName: newLastName.trim(),
+      dob: newDob,
+      ageBand: computedBand,
+      allergies: newAllergies.trim() || "None",
+      fundingCode: newFundingCode.trim() || "—",
+      pickupPin: newPickupPin.trim() || "4829",
+      keyPerson: sessionUser?.fullName || "Key Person",
+      present: true,
+      isArchived: false,
+      leaverDate: null,
+      retentionUntilDate: null,
+    };
+
+    setChildrenRoster((prev) => [...prev, childObj]);
+    setNewFirstName("");
+    setNewLastName("");
+    setNewFundingCode("");
+    await appendAudit(
+      "Child Enrolment",
+      `Enrolled ${childObj.firstName} ${childObj.lastName} in ${chosenRoom.name}`,
+      "EYFS Safeguarding & Welfare Requirements"
+    );
+  }
+
+  function startEditingChild(child) {
+    setEditingChildId(child.id);
+    setEditChildRoomId(child.roomId);
+    setEditChildAllergies(child.allergies || "None");
+    setEditChildPickupPin(child.pickupPin || "4829");
+  }
+
+  async function handleSaveChildEdit(e, childId) {
+    e.preventDefault();
+    try {
+      await supabaseFetch(`/rest/v1/children?id=eq.${childId}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          room_id: editChildRoomId,
+          allergies: editChildAllergies.trim() || "None",
+          pickup_pin: editChildPickupPin.trim() || "4829",
+        }),
+      });
+    } catch {
+      // Keep optimistic update
+    }
     setChildrenRoster((prev) =>
       prev.map((c) =>
-        c.id === child.id
+        c.id === childId
           ? {
               ...c,
-              isArchived: true,
-              leaverDate: todayIso,
-              retentionUntilDate: retentionUntil,
+              roomId: editChildRoomId,
+              allergies: editChildAllergies.trim() || "None",
+              pickupPin: editChildPickupPin.trim() || "4829",
             }
           : c
       )
     );
-    try {
-      await supabaseFetch(
-        `/rest/v1/children?id=eq.${encodeURIComponent(child.id)}`,
-        {
-          method: "PATCH",
-          body: JSON.stringify({
-            is_archived: true,
-            leaver_date: todayIso,
-            retention_until_date: retentionUntil,
-          }),
-        }
+    setEditingChildId(null);
+  }
+
+  function handleAttendanceAction(child) {
+    if (child.present) {
+      setPinModalChildId(child.id);
+      setPinEntryInput("");
+      setPinCollectedBy("");
+      setPinVerifyError("");
+    } else {
+      setChildrenRoster((prev) =>
+        prev.map((c) => (c.id === child.id ? { ...c, present: true } : c))
       );
-    } catch {
-      // Updated locally
+      appendAudit(
+        "Attendance Check-In",
+        `Checked in ${child.firstName} ${child.lastName}`,
+        "EYFS Statutory Attendance Register"
+      );
     }
-    setStatusBanner(
-      `${child.firstName} moved to Statutory Leaver Archive (Locked until ${retentionUntil} — Age 25).`
+  }
+
+  async function handleConfirmPinCheckOut(e) {
+    e.preventDefault();
+    const child = childrenRoster.find((c) => c.id === pinModalChildId);
+    if (!child) return;
+    if (pinEntryInput.trim() !== String(child.pickupPin)) {
+      setPinVerifyError(
+        "Collection PIN does not match the guardian's registered PIN."
+      );
+      return;
+    }
+    setChildrenRoster((prev) =>
+      prev.map((c) => (c.id === child.id ? { ...c, present: false } : c))
     );
+    setPinModalChildId(null);
+    setPinVerifyError("");
+    await appendAudit(
+      "Collection PIN Check-Out",
+      `Verified PIN and signed out ${child.firstName} ${child.lastName} to ${
+        pinCollectedBy.trim() || "Authorised Collector"
+      }`,
+      "EYFS Safe Collection Procedure"
+    );
+  }
+
+  async function handleArchiveChildLeaver(e) {
+    e.preventDefault();
+    const target = childrenRoster.find((c) => c.id === leaverTargetChildId);
+    if (!target || !activeSetting?.id) return;
+    const dobYear = target.dob ? new Date(target.dob).getFullYear() : 2024;
+    const retentionUntilDate = `${dobYear + 25}-09-01`;
+
+    try {
+      await supabaseFetch(`/rest/v1/children?id=eq.${target.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          is_archived: true,
+          leaver_date: leaverDate,
+          retention_until_date: retentionUntilDate,
+        }),
+      });
+    } catch {
+      // Keep optimistic update
+    }
+
+    setChildrenRoster((prev) =>
+      prev.map((c) =>
+        c.id === target.id
+          ? {
+              ...c,
+              present: false,
+              isArchived: true,
+              leaverDate,
+              retentionUntilDate,
+            }
+          : c
+      )
+    );
+    setShowLeaverArchive(true);
     await appendAudit(
       "Statutory Leaver Archive",
-      `Archived ${child.firstName} ${child.lastName[0]}. Retention locked until ${retentionUntil}`,
-      "Limitation Act 1980 / SEND & Safeguarding Retention"
+      `Archived leaver ${target.firstName} ${target.lastName} (${leaverReason}) — locked until ${retentionUntilDate}`,
+      "Limitation Act 1980 / Age-25 Retention Lock"
     );
-  };
+  }
 
-  // Add Custom Room
-  const handleAddRoom = async (e) => {
+  async function handleAddDailyLog(e) {
     e.preventDefault();
-    if (!newRoomName.trim() || !activeSetting?.id) return;
+    if (!quickNote.trim() || !activeSetting?.id) return;
+    const targetChildId = quickChildId || activeChildrenRoster[0]?.id;
+    if (!targetChildId) return;
+    let createdId = `dl-${Date.now()}`;
+
     try {
-      const created = await supabaseFetch("/rest/v1/rooms", {
+      const rows = await supabaseFetch("/rest/v1/daily_logs", {
         method: "POST",
         headers: { Prefer: "return=representation" },
         body: JSON.stringify({
           setting_id: activeSetting.id,
-          name: newRoomName.trim(),
-          age_band: newRoomAgeBand,
-          target_ratio: Number(newRoomRatio) || 4,
-        }),
-      });
-      const row = Array.isArray(created) ? created[0] : created;
-      const added = {
-        id: row?.id || `room-${Date.now()}`,
-        name: newRoomName.trim(),
-        ageBand: newRoomAgeBand,
-        targetRatio: Number(newRoomRatio) || 4,
-      };
-      setRooms((prev) => [...prev, added]);
-      setStaffOnFloorByRoom((prev) => ({ ...prev, [added.id]: 2 }));
-      setNewRoomName("");
-      setStatusBanner(`Added room "${added.name}".`);
-    } catch (err) {
-      setStatusBanner(`Could not add room: ${err.message}`);
-    }
-  };
-
-  // Safer Sleep 10-Minute Countdown & Check Helpers
-  const getSleepCountdownInfo = useCallback(
-    (createdAtMs) => {
-      const tenMinMs = 10 * 60 * 1000;
-      const elapsed = Math.max(0, clockTick - (Number(createdAtMs) || clockTick));
-      const remainingMs = tenMinMs - elapsed;
-      if (remainingMs <= 0) {
-        const overdueMins = Math.max(1, Math.floor(Math.abs(remainingMs) / 60000));
-        return {
-          isOverdue: true,
-          label: `Check Overdue (${overdueMins}m)`,
-        };
-      }
-      const totalSec = Math.ceil(remainingMs / 1000);
-      const mins = String(Math.floor(totalSec / 60)).padStart(2, "0");
-      const secs = String(totalSec % 60).padStart(2, "0");
-      return {
-        isOverdue: false,
-        label: `Next check in ${mins}:${secs}`,
-      };
-    },
-    [clockTick]
-  );
-
-  const logSleepCheckForLabel = async (childLabel, cotIdentifier) => {
-    if (!childLabel?.trim() || !activeSetting?.id) return;
-    const cot = (cotIdentifier || "Cot 1").trim();
-    const summary = `10-min respiratory check clear · ${cot}`;
-    try {
-      await supabaseFetch("/rest/v1/sleep_logs", {
-        method: "POST",
-        body: JSON.stringify({
-          setting_id: activeSetting.id,
-          child_label: childLabel.trim(),
-          cot_identifier: cot,
-          sleep_position: "Supine (On Back) ✓",
-          last_check_summary: summary,
-          is_active: true,
-        }),
-      });
-    } catch {
-      // Handled locally
-    }
-    const nowMs = Date.now();
-    setSleepLogs((prev) => [
-      {
-        id: `sl-${nowMs}`,
-        childLabel: childLabel.trim(),
-        cotIdentifier: cot,
-        sleepPosition: "Supine (On Back) ✓",
-        lastCheckSummary: summary,
-        createdAtMs: nowMs,
-        checkedAt: new Date(nowMs).toLocaleTimeString([], {
-          hour: "2-digit",
-          minute: "2-digit",
-        }),
-      },
-      ...prev,
-    ]);
-    setStatusBanner(`Recorded 10-min Safer Sleep check for ${childLabel.trim()}.`);
-  };
-
-  const handleAddSleepCheck = async (e) => {
-    e.preventDefault();
-    if (!newSleepChild.trim() || !newSleepCot.trim()) return;
-    await logSleepCheckForLabel(newSleepChild.trim(), newSleepCot.trim());
-    setNewSleepChild("");
-    setNewSleepCot("");
-  };
-
-  const handleConfirmPinCheckout = async (e) => {
-    e.preventDefault();
-    if (!checkoutChildTarget) return;
-    if (checkoutPinInput.trim() !== String(checkoutChildTarget.pickupPin || "4829")) {
-      setCheckoutPinError("Incorrect 4-digit Collection PIN. Check with authorised parent/carer.");
-      return;
-    }
-    const collector = checkoutCollectorName.trim() || "Authorised Parent/Carer";
-    setAttendanceMap((prev) => ({ ...prev, [checkoutChildTarget.id]: false }));
-    setStatusBanner(
-      `${checkoutChildTarget.firstName} verified & signed OUT to ${collector}.`
-    );
-    await appendAudit(
-      "Collection PIN Verified",
-      `${checkoutChildTarget.firstName} ${checkoutChildTarget.lastName[0]}. collected by ${collector}`,
-      "EYFS Safeguarding Collection Protocol"
-    );
-    setCheckoutChildTarget(null);
-  };
-
-  // 15-Second Quick Daily Floor Log
-  const handleAddDailyLog = async (e) => {
-    e.preventDefault();
-    const targetId = quickLogChildId || activeChildrenRoster[0]?.id;
-    if (!quickLogNote.trim() || !targetId || !activeSetting?.id) return;
-    try {
-      await supabaseFetch("/rest/v1/daily_logs", {
-        method: "POST",
-        body: JSON.stringify({
-          setting_id: activeSetting.id,
-          child_id: targetId,
-          logged_by: currentUser.id,
+          child_id: targetChildId,
+          logged_by: sessionUser.id,
           log_type: quickLogType,
-          note: quickLogNote.trim(),
-          statutory_basis: "EYFS Care & Welfare",
+          note: quickNote.trim(),
+          statutory_basis: territoryInfo.label,
         }),
       });
+      const r = Array.isArray(rows) ? rows[0] : rows;
+      if (r?.id) createdId = r.id;
     } catch {
-      // Handled locally
+      // Keep optimistic log
     }
+
     setDailyLogs((prev) => [
       {
-        id: `dl-${Date.now()}`,
-        childId: targetId,
+        id: createdId,
+        childId: targetChildId,
         logType: quickLogType,
-        note: quickLogNote.trim(),
+        note: quickNote.trim(),
         createdAt: new Date().toLocaleTimeString([], {
           hour: "2-digit",
           minute: "2-digit",
@@ -1384,990 +1303,606 @@ export default function APCareLiveApp() {
       },
       ...prev,
     ]);
-    setQuickLogNote("");
-    setStatusBanner(`Logged ${quickLogType} entry.`);
-  };
+    setQuickNote("");
+  }
 
-  // Accident / Incident Report & Parent Digital Sign-Off (Push 4)
-  const handleAddAccident = async (e) => {
+  async function handleAddSleepCheck(e) {
     e.preventDefault();
-    if (!newAccidentInjury.trim() || !newAccidentFirstAid.trim() || !activeSetting?.id)
-      return;
-    const child =
-      childrenRoster.find((c) => c.id === newAccidentChildId) ||
-      activeChildrenRoster[0];
-    if (!child) return;
-    const childLabel = `${child.firstName} ${child.lastName}`;
-    const staffList =
-      newAccidentStaffInvolved.trim() || currentUser?.name || "Practitioner";
-    const formattedIncidentDate = newAccidentDateTime
-      ? new Date(newAccidentDateTime).toLocaleString()
-      : new Date().toLocaleString();
-    const resolvedLocation = newAccidentLocation.trim() || "Main Room";
+    if (!activeSetting?.id) return;
+    const label =
+      sleepChildLabel.trim() ||
+      (activeChildrenRoster[0]
+        ? `${activeChildrenRoster[0].firstName} ${activeChildrenRoster[0].lastName}`
+        : "Child");
+    const nowIso = new Date().toISOString();
+    let createdId = `sl-${Date.now()}`;
 
     try {
-      await supabaseFetch("/rest/v1/accident_reports", {
-        method: "POST",
-        body: JSON.stringify({
-          setting_id: activeSetting.id,
-          child_id: child.id,
-          child_label: childLabel,
-          incident_type: newAccidentType,
-          location: resolvedLocation,
-          incident_date: formattedIncidentDate,
-          injury_summary: newAccidentInjury.trim(),
-          first_aid_given: newAccidentFirstAid.trim(),
-          staff_involved: staffList,
-          witnesses: newAccidentWitnesses.trim() || null,
-          parent_notified_details: newAccidentParentNotified.trim() || null,
-          follow_up_action: newAccidentFollowUp.trim() || null,
-          review_notes: newAccidentReviewNotes.trim() || null,
-          photo_evidence_label: newAccidentPhotoLabel.trim() || null,
-          guardian_signed: false,
-        }),
-      });
-    } catch {
-      // Handled locally
-    }
-    setAccidentReports((prev) => [
-      {
-        id: `ac-${Date.now()}`,
-        childId: child.id,
-        childLabel,
-        incidentType: newAccidentType,
-        location: resolvedLocation,
-        incidentDate: formattedIncidentDate,
-        injurySummary: newAccidentInjury.trim(),
-        firstAidGiven: newAccidentFirstAid.trim(),
-        staffInvolved: staffList,
-        witnesses: newAccidentWitnesses.trim(),
-        parentNotifiedDetails: newAccidentParentNotified.trim(),
-        followUpAction: newAccidentFollowUp.trim(),
-        reviewNotes: newAccidentReviewNotes.trim(),
-        photoEvidenceLabel: newAccidentPhotoLabel.trim(),
-        guardianSigned: false,
-        signedByName: "",
-        time: new Date().toLocaleTimeString([], {
-          hour: "2-digit",
-          minute: "2-digit",
-        }),
-      },
-      ...prev,
-    ]);
-    setNewAccidentInjury("");
-    setNewAccidentFirstAid("");
-    setNewAccidentStaffInvolved("");
-    setNewAccidentWitnesses("");
-    setNewAccidentParentNotified("");
-    setNewAccidentFollowUp("");
-    setNewAccidentReviewNotes("");
-    setNewAccidentPhotoLabel("");
-    setStatusBanner(`${newAccidentType} logged for ${childLabel}.`);
-    await appendAudit(
-      "Incident & Accident Log",
-      `Logged ${newAccidentType} in ${resolvedLocation} for ${child.firstName} ${child.lastName[0]}.`,
-      "EYFS Safeguarding & Health / UK GDPR"
-    );
-  };
-
-  // Print / Export PDF Single Incident Report (Push 4)
-  const handlePrintIncidentReport = (report) => {
-    if (!report) return;
-    const html = `<!doctype html><html><head><meta charset="utf-8"/><title>Incident Report — ${escapeHtml(
-      report.childLabel
-    )}</title><style>body{font-family:system-ui,-apple-system,sans-serif;padding:26px;max-width:820px;margin:0 auto;color:#1c1917}h1{border-bottom:2px solid #be123c;padding-bottom:8px;font-size:20px;color:#881337}.meta{font-size:12px;color:#57534e;margin-bottom:14px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #d6d3d1;padding:8px 10px;text-align:left;vertical-align:top}th{width:28%;background:#fff1f2;color:#881337}.footer{margin-top:16px;font-size:11px;color:#78716c;border-top:1px solid #e7e5e4;padding-top:10px}@media print{body{padding:12px}}</style></head><body><h1>Confidential Incident &amp; Accident Report</h1><div class="meta"><strong>Setting:</strong> ${escapeHtml(
-      activeSetting?.name
-    )} · <strong>Retention:</strong> Statutory Safeguarding / Age-25 Lock</div><table><tr><th>Child Involved</th><td>${escapeHtml(
-      report.childLabel
-    )}</td></tr><tr><th>Incident Type</th><td>${escapeHtml(
-      report.incidentType
-    )}</td></tr><tr><th>Date &amp; Time</th><td>${escapeHtml(
-      report.incidentDate || report.time
-    )}</td></tr><tr><th>Location</th><td>${escapeHtml(
-      report.location
-    )}</td></tr><tr><th>Description</th><td>${escapeHtml(
-      report.injurySummary
-    )}</td></tr><tr><th>Action Taken / First Aid</th><td>${escapeHtml(
-      report.firstAidGiven
-    )}</td></tr><tr><th>Staff Involved</th><td>${escapeHtml(
-      report.staffInvolved || "Not recorded"
-    )}</td></tr><tr><th>Witnesses</th><td>${escapeHtml(
-      report.witnesses || "None recorded"
-    )}</td></tr><tr><th>Parent Notification</th><td>${escapeHtml(
-      report.parentNotifiedDetails || "Pending notification"
-    )}</td></tr><tr><th>Parent Acknowledgement</th><td>${
-      report.guardianSigned
-        ? `Signed by ${escapeHtml(report.signedByName)}`
-        : "Pending digital sign-off"
-    }</td></tr><tr><th>Follow-Up Required</th><td>${escapeHtml(
-      report.followUpAction || "None noted"
-    )}</td></tr><tr><th>Review / Pattern Notes</th><td>${escapeHtml(
-      report.reviewNotes || "Monitored in setting incident dashboard"
-    )}</td></tr><tr><th>Photo Evidence Reference</th><td>${escapeHtml(
-      report.photoEvidenceLabel || "None attached"
-    )}</td></tr></table><div class="footer">Generated: ${escapeHtml(
-      new Date().toLocaleString()
-    )} · Restricted to Authorised Staff</div><script>window.onload=function(){window.print();}</script></body></html>`;
-    const win = window.open("", "_blank", "noopener,noreferrer");
-    if (win) {
-      win.document.open();
-      win.document.write(html);
-      win.document.close();
-    }
-  };
-
-  const handleSignAccident = async (accidentId) => {
-    const signer = currentUser?.name || "Parent / Guardian";
-    setAccidentReports((prev) =>
-      prev.map((a) =>
-        a.id === accidentId
-          ? { ...a, guardianSigned: true, signedByName: signer }
-          : a
-      )
-    );
-    try {
-      await supabaseFetch(
-        `/rest/v1/accident_reports?id=eq.${encodeURIComponent(accidentId)}`,
-        {
-          method: "PATCH",
-          body: JSON.stringify({
-            guardian_signed: true,
-            signed_by_name: signer,
-          }),
-        }
-      );
-    } catch {
-      // Handled locally
-    }
-    setStatusBanner("Accident report digitally signed.");
-  };
-
-  // Two-Witness Medication (MAR)
-  const handleAddMedication = async (e) => {
-    e.preventDefault();
-    if (!newMedName.trim() || !newMedDosage.trim() || !activeSetting?.id) return;
-    const child =
-      childrenRoster.find((c) => c.id === newMedChildId) ||
-      activeChildrenRoster[0];
-    if (!child) return;
-    const childLabel = `${child.firstName} ${child.lastName}`;
-    try {
-      await supabaseFetch("/rest/v1/medication_logs", {
-        method: "POST",
-        body: JSON.stringify({
-          setting_id: activeSetting.id,
-          child_id: child.id,
-          child_label: childLabel,
-          medication_name: newMedName.trim(),
-          dosage: newMedDosage.trim(),
-          administered_by: currentUser?.name || "Practitioner",
-          witnessed_by: newMedWitness.trim() || "2nd Witness Verified",
-        }),
-      });
-    } catch {
-      // Handled locally
-    }
-    setMedicationLogs((prev) => [
-      {
-        id: `med-${Date.now()}`,
-        childId: child.id,
-        childLabel,
-        medicationName: newMedName.trim(),
-        dosage: newMedDosage.trim(),
-        administeredBy: currentUser?.name || "Practitioner",
-        witnessedBy: newMedWitness.trim() || "2nd Witness Verified",
-        time: new Date().toLocaleTimeString([], {
-          hour: "2-digit",
-          minute: "2-digit",
-        }),
-      },
-      ...prev,
-    ]);
-    setNewMedName("");
-    setNewMedDosage("");
-    setNewMedWitness("");
-    setStatusBanner(`Witnessed MAR dose recorded for ${childLabel}.`);
-  };
-
-  // PUSH 1: Toggle Characteristics of Effective Teaching & Learning (CoETL)
-  const handleToggleCoetlTag = (tag) => {
-    setObsCoetlSelected((prev) =>
-      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
-    );
-  };
-
-  // PUSH 1: Practitioner Observation + CoETL Save
-  const handleAddObservation = async (e) => {
-    e.preventDefault();
-    const targetChildId = obsChildId || selectedChild?.id;
-    if (!obsCanDo.trim() || !obsNextSteps.trim() || !targetChildId || !activeSetting?.id)
-      return;
-    const frameworkLabel =
-      frameworkMode === "birth_to_5_matters"
-        ? "Birth to 5 Matters"
-        : frameworkMode === "development_matters"
-        ? "Development Matters (DfE)"
-        : customFrameworkTitle;
-    const todayIso = new Date().toISOString().slice(0, 10);
-
-    try {
-      await supabaseFetch("/rest/v1/child_observations", {
-        method: "POST",
-        body: JSON.stringify({
-          setting_id: activeSetting.id,
-          child_id: targetChildId,
-          framework_used: frameworkLabel,
-          developmental_area: obsDevArea,
-          send_area: obsSendArea || null,
-          coetl_tags: obsCoetlSelected,
-          source_type: "practitioner",
-          approval_status: "approved",
-          observation_date: todayIso,
-          what_child_can_do: obsCanDo.trim(),
-          finding_difficult: obsDifficult.trim() || null,
-          next_steps: obsNextSteps.trim(),
-          parent_carer_contribution: obsParentVoice.trim() || null,
-          created_by: currentUser.id,
-        }),
-      });
-    } catch {
-      // Handled locally
-    }
-
-    const newObs = {
-      id: `obs-${Date.now()}`,
-      childId: targetChildId,
-      frameworkUsed: frameworkLabel,
-      developmentalArea: obsDevArea,
-      sendArea: obsSendArea || null,
-      coetlTags: [...obsCoetlSelected],
-      sourceType: "practitioner",
-      approvalStatus: "approved",
-      observationDate: todayIso,
-      evidenceAttachmentLabel: "",
-      whatChildCanDo: obsCanDo.trim(),
-      findingDifficult: obsDifficult.trim(),
-      nextSteps: obsNextSteps.trim(),
-      parentCarerContribution: obsParentVoice.trim(),
-      createdAt: todayIso,
-    };
-    setChildObservations((prev) => [newObs, ...prev]);
-    setObsCanDo("");
-    setObsDifficult("");
-    setObsNextSteps("");
-    setObsParentVoice("");
-    setObsCoetlSelected([]);
-    setStatusBanner(
-      "Observation saved with Characteristics of Effective Teaching & Learning."
-    );
-    await appendAudit(
-      "Observation & CoETL",
-      `Logged ${obsDevArea} observation (${newObs.coetlTags.length} CoETL tags) for child ${targetChildId}`,
-      "EYFS Assessment & SEND 2015"
-    );
-  };
-
-  // PUSH 1: Parent Portal Home Observation Submission
-  const handleSubmitParentHomeObservation = async (e) => {
-    e.preventDefault();
-    const targetChildId = homeObsChildId || guardianChildren[0]?.id;
-    if (!homeObsText.trim() || !targetChildId || !activeSetting?.id) return;
-
-    try {
-      await supabaseFetch("/rest/v1/child_observations", {
-        method: "POST",
-        body: JSON.stringify({
-          setting_id: activeSetting.id,
-          child_id: targetChildId,
-          framework_used: "Parent Home Observation (Awaiting Framework Link)",
-          developmental_area: homeObsDevArea,
-          source_type: "parent_home",
-          approval_status: "pending_review",
-          observation_date: homeObsDate,
-          evidence_attachment_label: homeObsPhotoLabel.trim() || null,
-          what_child_can_do: homeObsText.trim(),
-          next_steps:
-            homeObsIlpNote.trim() ||
-            "Parent shared home milestone for Key Person review.",
-          parent_carer_contribution: `Submitted by ${currentUser.name} (${homeObsDate})`,
-          created_by: currentUser.id,
-        }),
-      });
-    } catch {
-      // Handled locally
-    }
-
-    const newHomeObs = {
-      id: `home-obs-${Date.now()}`,
-      childId: targetChildId,
-      frameworkUsed: "Parent Home Observation (Awaiting Framework Link)",
-      developmentalArea: homeObsDevArea,
-      sendArea: null,
-      coetlTags: [],
-      sourceType: "parent_home",
-      approvalStatus: "pending_review",
-      observationDate: homeObsDate,
-      evidenceAttachmentLabel: homeObsPhotoLabel.trim(),
-      whatChildCanDo: homeObsText.trim(),
-      findingDifficult: "",
-      nextSteps:
-        homeObsIlpNote.trim() ||
-        "Parent shared home milestone for Key Person review.",
-      parentCarerContribution: `Submitted by ${currentUser.name} (${homeObsDate})`,
-      createdAt: homeObsDate,
-    };
-    setChildObservations((prev) => [newHomeObs, ...prev]);
-    setHomeObsText("");
-    setHomeObsIlpNote("");
-    setHomeObsPhotoLabel("");
-    setStatusBanner(
-      "Home observation submitted! Your child's Key Person will review and link it to their learning journey."
-    );
-    await appendAudit(
-      "Parent Home Observation",
-      `Parent submitted home observation for child ${targetChildId}`,
-      "EYFS Partnership with Parents"
-    );
-  };
-
-  // PUSH 1: Practitioner Approve & Link Home Observation to Developmental Framework
-  const handleApproveHomeObservation = async (obsId, chosenFramework) => {
-    const frameworkLabel =
-      chosenFramework ||
-      (frameworkMode === "birth_to_5_matters"
-        ? "Birth to 5 Matters"
-        : frameworkMode === "development_matters"
-        ? "Development Matters (DfE)"
-        : customFrameworkTitle);
-
-    setChildObservations((prev) =>
-      prev.map((o) =>
-        o.id === obsId
-          ? {
-              ...o,
-              approvalStatus: "approved",
-              frameworkUsed: `${frameworkLabel} · Home Contribution`,
-            }
-          : o
-      )
-    );
-    try {
-      await supabaseFetch(
-        `/rest/v1/child_observations?id=eq.${encodeURIComponent(obsId)}`,
-        {
-          method: "PATCH",
-          body: JSON.stringify({
-            approval_status: "approved",
-            framework_used: `${frameworkLabel} · Home Contribution`,
-          }),
-        }
-      );
-    } catch {
-      // Handled locally
-    }
-    setStatusBanner(
-      `Home observation approved and linked to ${frameworkLabel} in the child's learning journey.`
-    );
-    await appendAudit(
-      "Home Observation Approved",
-      `Approved home observation ${obsId} and linked to ${frameworkLabel}`,
-      "EYFS Learning Journey"
-    );
-  };
-
-  // Human-in-the-Loop AI SENCO Co-Pilot
-  const handleGenerateAiSencoDraft = async () => {
-    if (!selectedChild) return;
-    setIsGeneratingAi(true);
-    const anonymisedName = `${selectedChild.firstName} ${
-      selectedChild.lastName?.[0] || ""
-    }.`;
-    const childObs = childObservations.filter((o) => o.childId === selectedChild.id);
-
-    try {
-      if (AI_SENCO_ENDPOINT) {
-        const res = await fetch(AI_SENCO_ENDPOINT, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            anonymisedChild: anonymisedName,
-            sendArea: aiSencoArea,
-            observations: childObs.slice(0, 5).map((o) => ({
-              area: o.developmentalArea,
-              strengths: o.whatChildCanDo,
-              barriers: o.findingDifficult,
-              coetl: o.coetlTags,
-            })),
-            practitionerNotes: aiPractitionerContext,
-          }),
-        });
-        if (res.ok) {
-          const llmData = await res.json();
-          setAiDraftProposal({
-            ...llmData,
-            anonymisedSubject: anonymisedName,
-            areaOfNeed: aiSencoArea,
-            engineLabel: "Live Server-Side AI SENCO Endpoint",
-          });
-          setIsGeneratingAi(false);
-          return;
-        }
-      }
-    } catch {
-      // Fallback safely to deterministic EYFS/SEND engine
-    }
-
-    const proposal = generateLocalSencoProposal(
-      anonymisedName,
-      aiSencoArea,
-      childObs,
-      aiPractitionerContext
-    );
-    setAiDraftProposal(proposal);
-    setIsGeneratingAi(false);
-  };
-
-  const handleAcceptAiDraftIntoForms = () => {
-    if (!aiDraftProposal || !selectedChild) return;
-    setIlpChildId(selectedChild.id);
-    setIlpAreaOfNeed(aiDraftProposal.areaOfNeed);
-    setIlpTargets(aiDraftProposal.smartTarget);
-    setIlpStrategies(aiDraftProposal.strategies);
-    setProvChildId(selectedChild.id);
-    setProvDesc(aiDraftProposal.provisionSuggestion);
-    setStatusBanner(
-      "AI SENCO draft populated into ILP & Provision forms for your review before saving."
-    );
-  };
-
-  // Add ILP & Advance APDR Stage / Archive
-  const handleAddIlp = async (e) => {
-    e.preventDefault();
-    const targetId = ilpChildId || selectedChild?.id;
-    if (!ilpTargets.trim() || !targetId || !activeSetting?.id) return;
-    let insertedId = `ilp-${Date.now()}`;
-    try {
-      const created = await supabaseFetch("/rest/v1/ilp_plans", {
+      const rows = await supabaseFetch("/rest/v1/sleep_logs", {
         method: "POST",
         headers: { Prefer: "return=representation" },
         body: JSON.stringify({
           setting_id: activeSetting.id,
-          child_id: targetId,
-          area_of_need: ilpAreaOfNeed,
-          strengths: "Strengths-based observations linked",
+          child_label: label,
+          cot_identifier: sleepCotId.trim() || "Cot 1",
+          sleep_position: sleepPosition,
+          last_check_summary: `10-min respiratory check · ${sleepPosition}`,
+          is_active: true,
+        }),
+      });
+      const r = Array.isArray(rows) ? rows[0] : rows;
+      if (r?.id) createdId = r.id;
+    } catch {
+      // Keep optimistic log
+    }
+
+    setSleepLogs((prev) => [
+      {
+        id: createdId,
+        childLabel: label,
+        cotIdentifier: sleepCotId.trim() || "Cot 1",
+        sleepPosition,
+        lastCheckSummary: `10-min respiratory check · ${sleepPosition}`,
+        isActive: true,
+        createdAtRaw: nowIso,
+        createdAt: new Date(nowIso).toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+      },
+      ...prev,
+    ]);
+    setSleepChildLabel("");
+  }
+
+  async function handleLogSleepCheckNow(sleepEntry) {
+    const nowIso = new Date().toISOString();
+    setSleepLogs((prev) => [
+      {
+        id: `sl-${Date.now()}`,
+        childLabel: sleepEntry.childLabel,
+        cotIdentifier: sleepEntry.cotIdentifier,
+        sleepPosition: sleepEntry.sleepPosition,
+        lastCheckSummary: `10-min check refreshed · ${sleepEntry.sleepPosition}`,
+        isActive: true,
+        createdAtRaw: nowIso,
+        createdAt: new Date(nowIso).toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+      },
+      ...prev,
+    ]);
+  }
+
+  async function handleAddAccident(e) {
+    e.preventDefault();
+    if (!activeSetting?.id) return;
+    const matchedChild = childrenRoster.find((c) => c.id === incidentChildId);
+    const resolvedChildLabel =
+      accChildLabel.trim() ||
+      (matchedChild
+        ? `${matchedChild.firstName} ${matchedChild.lastName}`
+        : "Child");
+    const resolvedInjury =
+      accInjury.trim() ||
+      `${incidentType} at ${incidentLocation.trim() || "Setting"}`;
+    const resolvedFirstAid =
+      accFirstAid.trim() || "Paediatric first aid assessed and recorded";
+
+    let createdId = `acc-${Date.now()}`;
+    try {
+      const rows = await supabaseFetch("/rest/v1/accident_reports", {
+        method: "POST",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_id: matchedChild?.id || null,
+          child_label: resolvedChildLabel,
+          incident_type: incidentType,
+          location: incidentLocation.trim() || "Main Room",
+          incident_date: incidentDate || null,
+          staff_involved: incidentStaffInvolved.trim() || null,
+          witnesses: incidentWitnesses.trim() || null,
+          parent_notified_details: incidentParentNotified.trim() || null,
+          follow_up_action: incidentFollowUp.trim() || null,
+          review_notes: incidentReviewNotes.trim() || null,
+          photo_evidence_label: incidentPhotoLabel.trim() || null,
+          injury_summary: resolvedInjury,
+          first_aid_given: resolvedFirstAid,
+          guardian_signed: false,
+        }),
+      });
+      const r = Array.isArray(rows) ? rows[0] : rows;
+      if (r?.id) createdId = r.id;
+    } catch {
+      // Keep optimistic record
+    }
+
+    const newInc = {
+      id: createdId,
+      childId: matchedChild?.id || null,
+      childLabel: resolvedChildLabel,
+      incidentType,
+      location: incidentLocation.trim() || "Main Room",
+      incidentDate: incidentDate || new Date().toLocaleDateString(),
+      staffInvolved: incidentStaffInvolved.trim(),
+      witnesses: incidentWitnesses.trim(),
+      parentNotifiedDetails: incidentParentNotified.trim(),
+      followUpAction: incidentFollowUp.trim(),
+      reviewNotes: incidentReviewNotes.trim(),
+      photoEvidenceLabel: incidentPhotoLabel.trim(),
+      injurySummary: resolvedInjury,
+      firstAidGiven: resolvedFirstAid,
+      guardianSigned: false,
+      signedByName: "",
+      createdAt: new Date().toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit",
+      }),
+    };
+
+    setAccidentReports((prev) => [newInc, ...prev]);
+    setAccChildLabel("");
+    setAccInjury("");
+    setAccFirstAid("");
+    setIncidentStaffInvolved("");
+    setIncidentWitnesses("");
+    setIncidentParentNotified("");
+    setIncidentFollowUp("");
+    setIncidentReviewNotes("");
+    setIncidentPhotoLabel("");
+    await appendAudit(
+      "Incident & Accident Log",
+      `Logged ${incidentType} for ${resolvedChildLabel} at ${newInc.location}`,
+      "EYFS Safeguarding & Welfare"
+    );
+  }
+
+  async function handleSignAccident(accId) {
+    const signer = sessionUser?.fullName || "Parent / Guardian";
+    try {
+      await supabaseFetch(`/rest/v1/accident_reports?id=eq.${accId}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          guardian_signed: true,
+          signed_by_name: signer,
+        }),
+      });
+    } catch {
+      // Keep optimistic signature
+    }
+    setAccidentReports((prev) =>
+      prev.map((a) =>
+        a.id === accId
+          ? { ...a, guardianSigned: true, signedByName: signer }
+          : a
+      )
+    );
+  }
+
+  function handlePrintIncidentReport(inc) {
+    const html = `
+      <html><head><title>Incident Report - ${inc.childLabel}</title>
+      <style>body{font-family:sans-serif;padding:24px;color:#1c1917}h1{font-size:18px;margin-bottom:8px}p{margin:4px 0;font-size:13px}</style></head>
+      <body>
+        <h1>AP Care — Incident &amp; Accident Report</h1>
+        <p><strong>Setting:</strong> ${activeSetting?.name || "Setting"} (${territoryInfo.label})</p>
+        <p><strong>Child:</strong> ${inc.childLabel}</p>
+        <p><strong>Type:</strong> ${inc.incidentType} · <strong>Date:</strong> ${inc.incidentDate} (${inc.createdAt})</p>
+        <p><strong>Location:</strong> ${inc.location}</p>
+        <p><strong>Summary:</strong> ${inc.injurySummary}</p>
+        <p><strong>First Aid Given:</strong> ${inc.firstAidGiven}</p>
+        <p><strong>Staff Involved:</strong> ${inc.staffInvolved || "—"} · <strong>Witnesses:</strong> ${inc.witnesses || "—"}</p>
+        <p><strong>Parent Notification:</strong> ${inc.parentNotifiedDetails || "—"}</p>
+        <p><strong>Follow-Up Action:</strong> ${inc.followUpAction || "—"}</p>
+        <p><strong>Review Notes:</strong> ${inc.reviewNotes || "—"}</p>
+      </body></html>`;
+    const win = window.open("", "_blank", "width=760,height=640");
+    if (win) {
+      win.document.open();
+      win.document.write(html);
+      win.document.close();
+      win.print();
+    }
+  }
+
+  async function handleAddMedication(e) {
+    e.preventDefault();
+    if (!medName.trim() || !medDosage.trim() || !activeSetting?.id) return;
+    const label =
+      medChildLabel.trim() ||
+      (activeChildrenRoster[0]
+        ? `${activeChildrenRoster[0].firstName} ${activeChildrenRoster[0].lastName}`
+        : "Child");
+    let createdId = `med-${Date.now()}`;
+
+    try {
+      const rows = await supabaseFetch("/rest/v1/medication_logs", {
+        method: "POST",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_label: label,
+          medication_name: medName.trim(),
+          dosage: medDosage.trim(),
+          administered_by: medAdminBy.trim() || sessionUser?.fullName || "Staff",
+          witnessed_by: medWitnessBy.trim() || null,
+        }),
+      });
+      const r = Array.isArray(rows) ? rows[0] : rows;
+      if (r?.id) createdId = r.id;
+    } catch {
+      // Keep optimistic log
+    }
+
+    setMedicationLogs((prev) => [
+      {
+        id: createdId,
+        childLabel: label,
+        medicationName: medName.trim(),
+        dosage: medDosage.trim(),
+        administeredBy: medAdminBy.trim() || sessionUser?.fullName || "Staff",
+        witnessedBy: medWitnessBy.trim() || "Pending Second Witness",
+        createdAt: new Date().toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+      },
+      ...prev,
+    ]);
+    setMedChildLabel("");
+    setMedName("");
+    setMedDosage("");
+    setMedWitnessBy("");
+  }
+
+  function toggleCoetlTag(tag) {
+    setObsCoetlTags((prev) =>
+      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
+    );
+  }
+
+  async function handleAddObservation(e) {
+    e.preventDefault();
+    if (!obsWhatCanDo.trim() || !obsNextSteps.trim() || !activeSetting?.id) return;
+    const targetChildId = obsChildId || activeChildrenRoster[0]?.id;
+    if (!targetChildId) return;
+
+    const fwLabel =
+      frameworkMode === "development_matters"
+        ? "Development Matters"
+        : frameworkMode === "custom_setting_doc"
+        ? customFrameworkTitle.trim() || "Custom Setting Framework"
+        : "Birth to 5 Matters";
+
+    let createdId = `obs-${Date.now()}`;
+    try {
+      const rows = await supabaseFetch("/rest/v1/child_observations", {
+        method: "POST",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_id: targetChildId,
+          framework_used: fwLabel,
+          developmental_area: obsArea,
+          send_area: obsSendArea || null,
+          what_child_can_do: obsWhatCanDo.trim(),
+          next_steps: obsNextSteps.trim(),
+          coetl_tags: obsCoetlTags,
+          source_type: "practitioner",
+          approval_status: "approved",
+          created_by: sessionUser.id,
+        }),
+      });
+      const r = Array.isArray(rows) ? rows[0] : rows;
+      if (r?.id) createdId = r.id;
+    } catch {
+      // Keep optimistic observation
+    }
+
+    setObservations((prev) => [
+      {
+        id: createdId,
+        childId: targetChildId,
+        frameworkUsed: fwLabel,
+        developmentalArea: obsArea,
+        sendArea: obsSendArea || "",
+        whatChildCanDo: obsWhatCanDo.trim(),
+        nextSteps: obsNextSteps.trim(),
+        coetlTags: [...obsCoetlTags],
+        sourceType: "practitioner",
+        approvalStatus: "approved",
+        observationDate: new Date().toLocaleDateString(),
+      },
+      ...prev,
+    ]);
+    setObsWhatCanDo("");
+    setObsNextSteps("");
+    setObsCoetlTags([]);
+  }
+
+  async function handleSubmitParentHomeObservation(e) {
+    e.preventDefault();
+    if (!homeObsMilestone.trim() || !activeSetting?.id) return;
+    const targetChildId =
+      homeObsChildId || visibleChildrenRoster[0]?.id || activeChildrenRoster[0]?.id;
+    if (!targetChildId) return;
+
+    const fwLabel =
+      frameworkMode === "development_matters"
+        ? "Development Matters"
+        : frameworkMode === "custom_setting_doc"
+        ? customFrameworkTitle.trim() || "Custom Setting Framework"
+        : "Birth to 5 Matters";
+
+    let createdId = `hobs-${Date.now()}`;
+    try {
+      const rows = await supabaseFetch("/rest/v1/child_observations", {
+        method: "POST",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_id: targetChildId,
+          framework_used: fwLabel,
+          developmental_area: homeObsArea,
+          what_child_can_do: homeObsMilestone.trim(),
+          next_steps:
+            homeObsIlpNote.trim() ||
+            "Share home milestone with key person at next handover",
+          source_type: "parent_home",
+          approval_status: "pending_approval",
+          observation_date: homeObsDate || null,
+          created_by: sessionUser.id,
+        }),
+      });
+      const r = Array.isArray(rows) ? rows[0] : rows;
+      if (r?.id) createdId = r.id;
+    } catch {
+      // Keep optimistic home observation
+    }
+
+    setObservations((prev) => [
+      {
+        id: createdId,
+        childId: targetChildId,
+        frameworkUsed: fwLabel,
+        developmentalArea: homeObsArea,
+        sendArea: "",
+        whatChildCanDo: homeObsMilestone.trim(),
+        nextSteps:
+          homeObsIlpNote.trim() ||
+          "Share home milestone with key person at next handover",
+        coetlTags: [],
+        sourceType: "parent_home",
+        approvalStatus: "pending_approval",
+        observationDate: homeObsDate || new Date().toLocaleDateString(),
+      },
+      ...prev,
+    ]);
+    setHomeObsMilestone("");
+    setHomeObsIlpNote("");
+  }
+
+  async function handleApproveHomeObservation(obsId) {
+    try {
+      await supabaseFetch(`/rest/v1/child_observations?id=eq.${obsId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ approval_status: "approved" }),
+      });
+    } catch {
+      // Keep optimistic approval
+    }
+    setObservations((prev) =>
+      prev.map((o) =>
+        o.id === obsId ? { ...o, approvalStatus: "approved" } : o
+      )
+    );
+  }
+
+  function handleGenerateAiSencoDraft() {
+    setIsGeneratingAiSenco(true);
+    const child = childrenRoster.find((c) => c.id === ilpChildId);
+    const shortChildName = child
+      ? `${child.firstName} ${child.lastName ? `${child.lastName[0]}.` : ""}`
+      : "Child";
+
+    window.setTimeout(() => {
+      setAiSencoDraft({
+        childLabel: shortChildName,
+        areaOfNeed: ilpArea,
+        strengths:
+          "Engages with familiar sensory play and responds positively to visual cues.",
+        targets: `${shortChildName} will use a visual choice or 2-word functional phrase during routine transitions across 4 of 5 sessions.`,
+        strategies:
+          "Now/Next visual strip, Makaton sign modelling, and 10-second processing pause.",
+        provisionSummary:
+          "Targeted small-group key person support (15 mins, 3x weekly).",
+      });
+      setIsGeneratingAiSenco(false);
+    }, 300);
+  }
+
+  function handleApplyAiSencoDraft() {
+    if (!aiSencoDraft) return;
+    setIlpArea(aiSencoDraft.areaOfNeed);
+    setIlpStrengths(aiSencoDraft.strengths);
+    setIlpTargets(aiSencoDraft.targets);
+    setIlpStrategies(aiSencoDraft.strategies);
+    setIlpProvision(aiSencoDraft.provisionSummary);
+    setAiSencoDraft(null);
+  }
+
+  async function handleAddIlp(e) {
+    e.preventDefault();
+    if (!ilpTargets.trim() || !activeSetting?.id) return;
+    const targetChildId = ilpChildId || activeChildrenRoster[0]?.id;
+    if (!targetChildId) return;
+    let createdId = `ilp-${Date.now()}`;
+
+    try {
+      const rows = await supabaseFetch("/rest/v1/ilp_plans", {
+        method: "POST",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_id: targetChildId,
+          area_of_need: ilpArea,
+          strengths: ilpStrengths.trim() || "Strengths recorded in observation",
           targets: ilpTargets.trim(),
-          strategies: ilpStrategies.trim() || "Visual supports & key-person modelling",
-          provision_summary: "Graduated Provision Map linked",
-          responsible_lead: currentUser?.name || "SENCO",
+          strategies: ilpStrategies.trim() || "Visual & sensory scaffolding",
+          provision_summary: ilpProvision.trim() || "Targeted key person support",
+          responsible_lead: ilpLead,
           review_date: ilpReviewDate || null,
-          apdr_stage: "Plan",
+          apdr_stage: "Assess",
           is_archived: false,
         }),
       });
-      const row = Array.isArray(created) ? created[0] : created;
-      if (row?.id) insertedId = row.id;
+      const r = Array.isArray(rows) ? rows[0] : rows;
+      if (r?.id) createdId = r.id;
     } catch {
-      // Handled locally
+      // Keep optimistic ILP
     }
+
     setIlpPlans((prev) => [
       {
-        id: insertedId,
-        childId: targetId,
-        areaOfNeed: ilpAreaOfNeed,
-        strengths: "Strengths-based observations linked",
+        id: createdId,
+        childId: targetChildId,
+        areaOfNeed: ilpArea,
+        strengths: ilpStrengths.trim() || "Strengths recorded in observation",
         targets: ilpTargets.trim(),
-        strategies: ilpStrategies.trim() || "Visual supports & key-person modelling",
-        provisionSummary: "Graduated Provision Map linked",
-        responsibleLead: currentUser?.name || "SENCO",
+        strategies: ilpStrategies.trim() || "Visual & sensory scaffolding",
+        provisionSummary: ilpProvision.trim() || "Targeted key person support",
+        responsibleLead: ilpLead,
         reviewDate: ilpReviewDate || "",
-        apdrStage: "Plan",
+        apdrStage: "Assess",
         isArchived: false,
       },
       ...prev,
     ]);
     setIlpTargets("");
-    setIlpStrategies("");
-    setStatusBanner("Individual Learning Plan (ILP) saved.");
-    await appendAudit(
-      "SEND ILP",
-      `Saved ${ilpAreaOfNeed} ILP for child ${targetId}`,
-      "SEND Code of Practice 2015 (APDR)"
-    );
-  };
+  }
 
-  // Advance APDR stage (Assess -> Plan -> Do -> Review)
-  const handleAdvanceApdrStage = async (plan) => {
-    if (!plan) return;
-    const order = ["Assess", "Plan", "Do", "Review"];
-    const nextStage = order[(order.indexOf(plan.apdrStage) + 1) % order.length];
-    setIlpPlans((prev) =>
-      prev.map((p) => (p.id === plan.id ? { ...p, apdrStage: nextStage } : p))
-    );
+  const APDR_STAGES = ["Assess", "Plan", "Do", "Review"];
+
+  async function handleAdvanceApdrStage(plan) {
+    const idx = APDR_STAGES.indexOf(plan.apdrStage);
+    const nextStage = APDR_STAGES[(idx + 1) % APDR_STAGES.length];
     try {
-      await supabaseFetch(`/rest/v1/ilp_plans?id=eq.${encodeURIComponent(plan.id)}`, {
+      await supabaseFetch(`/rest/v1/ilp_plans?id=eq.${plan.id}`, {
         method: "PATCH",
         body: JSON.stringify({ apdr_stage: nextStage }),
       });
     } catch {
-      // Updated locally
+      // Keep optimistic update
     }
-    setStatusBanner(`Advanced ILP stage to "${nextStage}".`);
-  };
-
-  // Archive or restore an ILP
-  const handleToggleArchiveIlp = async (plan) => {
-    if (!plan) return;
-    const nextArchived = !plan.isArchived;
     setIlpPlans((prev) =>
-      prev.map((p) => (p.id === plan.id ? { ...p, isArchived: nextArchived } : p))
+      prev.map((p) => (p.id === plan.id ? { ...p, apdrStage: nextStage } : p))
     );
+  }
+
+  async function handleToggleArchiveIlp(plan) {
+    const nextArchived = !plan.isArchived;
     try {
-      await supabaseFetch(`/rest/v1/ilp_plans?id=eq.${encodeURIComponent(plan.id)}`, {
+      await supabaseFetch(`/rest/v1/ilp_plans?id=eq.${plan.id}`, {
         method: "PATCH",
         body: JSON.stringify({ is_archived: nextArchived }),
       });
     } catch {
-      // Updated locally
+      // Keep optimistic state
     }
-    setStatusBanner(nextArchived ? "Archived ILP." : "Restored ILP.");
-  };
+    setIlpPlans((prev) =>
+      prev.map((p) =>
+        p.id === plan.id ? { ...p, isArchived: nextArchived } : p
+      )
+    );
+  }
 
-  // Add Provision Record (Individual & Setting-Wide Provision Map)
-  const handleAddProvision = async (e) => {
+  async function handleAddProvisionRecord(e) {
     e.preventDefault();
-    const targetId = provChildId || selectedChild?.id;
-    if (!provDesc.trim() || !targetId || !activeSetting?.id) return;
-    const staffLead = provStaffResponsible.trim() || currentUser?.name || "SENCO";
-    const costNumeric = Number(provCost) || 0;
-    let insertedId = `prov-${Date.now()}`;
+    if (!provDesc.trim() || !activeSetting?.id) return;
+    const targetChildId = provChildId || activeChildrenRoster[0]?.id;
+    if (!targetChildId) return;
+    const costNum = Math.max(0, Number(provCost) || 0);
+    let createdId = `pr-${Date.now()}`;
 
     try {
-      const created = await supabaseFetch("/rest/v1/provision_records", {
+      const rows = await supabaseFetch("/rest/v1/provision_records", {
         method: "POST",
         headers: { Prefer: "return=representation" },
         body: JSON.stringify({
           setting_id: activeSetting.id,
-          child_id: targetId,
-          provision_tier: provTier,
+          child_id: targetChildId,
           area_of_need: provAreaOfNeed,
+          provision_tier: provTier,
           support_description: provDesc.trim(),
-          intended_outcomes: provIntendedOutcomes.trim() || null,
-          rationale:
-            provIntendedOutcomes.trim() || "Targeted early intervention support",
-          provider_name: staffLead,
-          frequency: provFrequency.trim() || "Daily",
+          rationale: "SENCO & Key Person assessment",
+          provider_name: "Key Person",
+          frequency: provFreq.trim() || "Weekly",
           duration: provDuration.trim() || "15 mins",
-          start_date: provStartDate || null,
-          review_date: provReviewDate || null,
-          cost_amount: costNumeric,
-          impact_status: provImpactStatus,
-          evidence_of_impact: provEvidenceOfImpact.trim() || null,
+          cost_amount: costNum,
+          evidence_of_impact: provImpactEvidence.trim() || null,
+          impact_status: provImpact,
         }),
       });
-      const row = Array.isArray(created) ? created[0] : created;
-      if (row?.id) insertedId = row.id;
+      const r = Array.isArray(rows) ? rows[0] : rows;
+      if (r?.id) createdId = r.id;
     } catch {
-      // Handled locally
+      // Keep optimistic record
     }
 
     setProvisionRecords((prev) => [
       {
-        id: insertedId,
-        childId: targetId,
-        provisionTier: provTier,
+        id: createdId,
+        childId: targetChildId,
         areaOfNeed: provAreaOfNeed,
+        provisionTier: provTier,
         supportDescription: provDesc.trim(),
-        intendedOutcomes: provIntendedOutcomes.trim(),
-        rationale:
-          provIntendedOutcomes.trim() || "Targeted early intervention support",
-        providerName: staffLead,
-        frequency: provFrequency.trim() || "Daily",
+        providerName: "Key Person",
+        frequency: provFreq.trim() || "Weekly",
         duration: provDuration.trim() || "15 mins",
-        startDate: provStartDate,
-        reviewDate: provReviewDate,
-        costAmount: costNumeric,
-        impactStatus: provImpactStatus,
-        evidenceOfImpact: provEvidenceOfImpact.trim(),
+        costAmount: costNum,
+        evidenceOfImpact: provImpactEvidence.trim(),
+        impactStatus: provImpact,
       },
       ...prev,
     ]);
     setProvDesc("");
-    setProvIntendedOutcomes("");
-    setProvEvidenceOfImpact("");
-    setProvCost("0");
-    setStatusBanner("Provision map intervention saved.");
-    await appendAudit(
-      "Provision Map",
-      `Added ${provTier} provision (${provAreaOfNeed}) for child ${targetId}`,
-      "SEND Code of Practice 2015 / Graduated Approach"
-    );
-  };
+    setProvImpactEvidence("");
+  }
 
-  // Update Provision Impact Status Live
-  const handleUpdateProvisionImpact = async (recordId, nextStatus) => {
+  async function handleUpdateProvisionImpact(recId, nextImpact) {
+    try {
+      await supabaseFetch(`/rest/v1/provision_records?id=eq.${recId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ impact_status: nextImpact }),
+      });
+    } catch {
+      // Keep optimistic update
+    }
     setProvisionRecords((prev) =>
-      prev.map((pr) =>
-        pr.id === recordId ? { ...pr, impactStatus: nextStatus } : pr
-      )
+      prev.map((r) => (r.id === recId ? { ...r, impactStatus: nextImpact } : r))
     );
-    try {
-      await supabaseFetch(
-        `/rest/v1/provision_records?id=eq.${encodeURIComponent(recordId)}`,
-        {
-          method: "PATCH",
-          body: JSON.stringify({ impact_status: nextStatus }),
-        }
-      );
-    } catch {
-      // Updated locally
-    }
-    setStatusBanner(`Provision impact status updated to "${nextStatus}".`);
-  };
+  }
 
-  // Invoices & Messaging
-  const handleCreateInvoice = async (e) => {
+  async function handleSaveOnePageProfile(e, forceNewVersion = false) {
     e.preventDefault();
-    if (!newInvFamily.trim() || !activeSetting?.id) return;
-    const gross = Number(newInvGross) || 0;
-    const funded = Number(newInvFunded) || 0;
-    const tfc = Number(newInvTfc) || 0;
-    const net = Math.max(0, gross - funded - tfc);
-    const invNum = `INV-${new Date().getFullYear()}-${String(
-      invoices.length + 1
-    ).padStart(3, "0")}`;
-    try {
-      await supabaseFetch("/rest/v1/invoices", {
-        method: "POST",
-        body: JSON.stringify({
-          setting_id: activeSetting.id,
-          invoice_number: invNum,
-          family_label: newInvFamily.trim(),
-          gross_fee: gross,
-          funded_deduction: funded,
-          tfc_credit: tfc,
-          net_due: net,
-          status: "Issued",
-        }),
-      });
-    } catch {
-      // Handled locally
-    }
-    setInvoices((prev) => [
-      {
-        id: `inv-${Date.now()}`,
-        invoiceNumber: invNum,
-        familyLabel: newInvFamily.trim(),
-        grossFee: gross,
-        fundedDeduction: funded,
-        tfcCredit: tfc,
-        netDue: net,
-        status: "Issued",
-      },
-      ...prev,
-    ]);
-    setNewInvFamily("");
-    setStatusBanner(`Issued invoice ${invNum}.`);
-  };
-
-  const handleSendMessage = async (e) => {
-    e.preventDefault();
-    if (!newMessageText.trim() || !activeSetting?.id) return;
-    try {
-      await supabaseFetch("/rest/v1/messages", {
-        method: "POST",
-        body: JSON.stringify({
-          setting_id: activeSetting.id,
-          sender_id: currentUser.id,
-          sender_name: currentUser.name,
-          sender_role: currentUser.role,
-          message_text: newMessageText.trim(),
-        }),
-      });
-    } catch {
-      // Handled locally
-    }
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: `msg-${Date.now()}`,
-        senderName: currentUser.name,
-        senderRole: currentUser.role,
-        messageText: newMessageText.trim(),
-        time: new Date().toLocaleTimeString([], {
-          hour: "2-digit",
-          minute: "2-digit",
-        }),
-      },
-    ]);
-    setNewMessageText("");
-  };
-
-  // AI Friday Family Digest (Multilingual)
-  const handleGenerateFamilyDigest = () => {
-    const child =
-      activeChildrenRoster.find((c) => c.id === digestChildId) ||
-      activeChildrenRoster[0];
-    if (!child) return;
-    const recentObs = childObservations.filter((o) => o.childId === child.id).slice(0, 2);
-    const highlight =
-      recentObs[0]?.whatChildCanDo ||
-      "engaged enthusiastically in sensory play, outdoor exploration, and group storytime";
-    const greetings = {
-      en: `Hello! Here is ${child.firstName}'s Friday highlights from ${activeSetting?.name}: This week ${child.firstName} ${highlight}. Have a wonderful weekend!`,
-      pl: `Cześć! Oto piątkowe podsumowanie dla ${child.firstName} z ${activeSetting?.name}: W tym tygodniu ${child.firstName} świetnie się bawił(a) (${highlight}). Miłego weekendu!`,
-      ur: `السلام علیکم! ${activeSetting?.name} سے ${child.firstName} کی ہفتہ وار جھلکیاں: اس ہفتے ${child.firstName} نے بہترین سرگرمیوں میں حصہ لیا (${highlight})۔ خوشگوار ویک اینڈ!`,
-      es: `¡Hola! Aquí tienes el resumen del viernes de ${child.firstName} en ${activeSetting?.name}: Esta semana ${child.firstName} disfrutó mucho (${highlight}). ¡Feliz fin de semana!`,
-      fr: `Bonjour ! Voici le résumé du vendredi pour ${child.firstName} à ${activeSetting?.name} : Cette semaine, ${child.firstName} a brillamment participé (${highlight}). Bon week-end !`,
-      cy: `Helo! Dyma uchafbwyntiau dydd Gwener ${child.firstName} o ${activeSetting?.name}: Yr wythnos hon mwynhaodd ${child.firstName} yn fawr (${highlight}). Penwythnos gwych!`,
-      ga: `Dia duit! Seo buaicphointí Dé hAoine do ${child.firstName} ó ${activeSetting?.name}: An tseachtain seo bhain ${child.firstName} an-taitneamh as (${highlight}). Deireadh seachtaine iontach!`,
-    };
-    setDigestDraft(greetings[digestLang] || greetings.en);
-  };
-
-  const handlePublishDigestToFeed = async () => {
-    if (!digestDraft.trim() || !activeSetting?.id) return;
-    setNewMessageText(digestDraft);
-    try {
-      await supabaseFetch("/rest/v1/messages", {
-        method: "POST",
-        body: JSON.stringify({
-          setting_id: activeSetting.id,
-          sender_id: currentUser.id,
-          sender_name: `${currentUser.name} (Friday Digest)`,
-          sender_role: currentUser.role,
-          message_text: digestDraft.trim(),
-        }),
-      });
-    } catch {
-      // Handled locally
-    }
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: `msg-${Date.now()}`,
-        senderName: `${currentUser.name} (Friday Digest)`,
-        senderRole: currentUser.role,
-        messageText: digestDraft.trim(),
-        time: new Date().toLocaleTimeString([], {
-          hour: "2-digit",
-          minute: "2-digit",
-        }),
-      },
-    ]);
-    setDigestDraft("");
-    setNewMessageText("");
-    setStatusBanner("Friday Family Digest published to the Parent Feed.");
-  };
-
-  // Guardian Self-Service PIN Update
-  const handleUpdateGuardianPin = async (childId) => {
-    const newPin = String(guardianPinEdits[childId] || "").trim();
-    if (!/^\d{4}$/.test(newPin)) {
-      setStatusBanner("Collection PIN must be exactly 4 digits.");
-      return;
-    }
-    setChildrenRoster((prev) =>
-      prev.map((c) => (c.id === childId ? { ...c, pickupPin: newPin } : c))
-    );
-    try {
-      await supabaseFetch(
-        `/rest/v1/children?id=eq.${encodeURIComponent(childId)}`,
-        { method: "PATCH", body: JSON.stringify({ pickup_pin: newPin }) }
-      );
-    } catch {
-      // Handled locally
-    }
-    setStatusBanner("4-digit Collection PIN updated.");
-  };
-
-  // Bank Staff Cover Marketplace
-  const handlePostBankShift = async (e) => {
-    e.preventDefault();
-    if (!newShiftRoom.trim() || !activeSetting?.id) return;
-    try {
-      await supabaseFetch("/rest/v1/bank_shifts", {
-        method: "POST",
-        body: JSON.stringify({
-          setting_id: activeSetting.id,
-          room_name: newShiftRoom.trim(),
-          shift_window: newShiftWindow.trim(),
-          hourly_rate: Number(newShiftRate) || 15,
-          status: "Open",
-        }),
-      });
-    } catch {
-      // Handled locally
-    }
-    setBankShifts((prev) => [
-      {
-        id: `bs-${Date.now()}`,
-        settingId: activeSetting.id,
-        roomName: newShiftRoom.trim(),
-        shiftWindow: newShiftWindow.trim(),
-        hourlyRate: Number(newShiftRate) || 15,
-        status: "Open",
-        acceptedBy: null,
-      },
-      ...prev,
-    ]);
-    setStatusBanner("Bank cover shift posted.");
-  };
-
-  const handleAcceptBankShift = async (shiftId) => {
-    setBankShifts((prev) =>
-      prev.map((s) =>
-        s.id === shiftId
-          ? { ...s, status: "Accepted", acceptedBy: currentUser.id }
-          : s
-      )
-    );
-    try {
-      await supabaseFetch(
-        `/rest/v1/bank_shifts?id=eq.${encodeURIComponent(shiftId)}`,
-        {
-          method: "PATCH",
-          body: JSON.stringify({ status: "Accepted", accepted_by: currentUser.id }),
-        }
-      );
-    } catch {
-      // Handled locally
-    }
-    setStatusBanner("Bank cover shift accepted.");
-  };
-
-  // Safeguarding Vault & Single Central Record (SCR)
-  const handleAddSafeguarding = async (e) => {
-    e.preventDefault();
-    if (!newSgInitials.trim() || !newSgNote.trim() || !activeSetting?.id) return;
-    try {
-      await supabaseFetch("/rest/v1/safeguarding_records", {
-        method: "POST",
-        body: JSON.stringify({
-          setting_id: activeSetting.id,
-          child_initials: newSgInitials.trim().toUpperCase(),
-          anatomical_zone: newSgZone,
-          chronology_note: newSgNote.trim(),
-          recorded_by: currentUser.id,
-        }),
-      });
-    } catch {
-      // Handled locally
-    }
-    setSafeguardingRecords((prev) => [
-      {
-        id: `sg-${Date.now()}`,
-        childInitials: newSgInitials.trim().toUpperCase(),
-        anatomicalZone: newSgZone,
-        chronologyNote: newSgNote.trim(),
-        createdAt: new Date().toLocaleString(),
-      },
-      ...prev,
-    ]);
-    setNewSgInitials("");
-    setNewSgNote("");
-    setStatusBanner("Sealed safeguarding chronology entry logged.");
-  };
-
-  const handleAddScrEntry = async (e) => {
-    e.preventDefault();
-    if (!newScrName.trim() || !newScrRef.trim() || !activeSetting?.id) return;
-    try {
-      await supabaseFetch("/rest/v1/scr_entries", {
-        method: "POST",
-        body: JSON.stringify({
-          setting_id: activeSetting.id,
-          staff_name: newScrName.trim(),
-          staff_role: newScrRole.trim(),
-          vetting_ref: newScrRef.trim(),
-          pfa_expiry: newScrPfa,
-          sg_expiry: newScrSg,
-          verified_by: currentUser.name,
-        }),
-      });
-    } catch {
-      // Handled locally
-    }
-    setScrEntries((prev) => [
-      {
-        id: `scr-${Date.now()}`,
-        staffName: newScrName.trim(),
-        staffRole: newScrRole.trim(),
-        vettingRef: newScrRef.trim(),
-        pfaExpiry: newScrPfa,
-        sgExpiry: newScrSg,
-        verifiedBy: currentUser.name,
-      },
-      ...prev,
-    ]);
-    setNewScrName("");
-    setNewScrRef("");
-    setStatusBanner("Staff vetting entry added to Single Central Record.");
-  };
-
-  // PUSH 2: Load Existing One Page Profile into Editor for Creating Next Version
-  const handleLoadOppIntoEditor = (profile) => {
-    if (!profile) return;
-    setOppChildId(profile.childId);
-    setOppPreferredName(profile.preferredName || "");
-    setOppPhotoLabel(profile.photoLabel || "");
-    setOppAdmired(profile.admiredQualities || "");
-    setOppImportant(profile.importantToMe || "");
-    setOppCommunicate(profile.howICommunicate || "");
-    setOppSupport(profile.howBestToSupport || "");
-    setOppDifficult(profile.thingsIFindDifficult || "");
-    setOppCalming(profile.calmingStrategies || "");
-    setOppFamilyViews(profile.childAndFamilyViews || "");
-    setStatusBanner(
-      `Loaded v${profile.versionNumber} into editor — saving will create v${
-        (selectedChildOppVersions[0]?.versionNumber || profile.versionNumber) + 1
-      } while keeping previous versions.`
-    );
-  };
-
-  // PUSH 2: Save New Version of Strengths-Based One Page Profile
-  const handleSaveOnePageProfile = async (e) => {
-    e.preventDefault();
-    const targetChildId = oppChildId || selectedOppChild?.id;
-    if (
-      !targetChildId ||
-      !activeSetting?.id ||
-      !oppAdmired.trim() ||
-      !oppImportant.trim() ||
-      !oppCommunicate.trim() ||
-      !oppSupport.trim()
-    ) {
-      return;
-    }
+    const targetChildId = oppChildId || activeChildrenRoster[0]?.id;
+    if (!targetChildId || !activeSetting?.id) return;
 
     const existingForChild = onePageProfiles.filter(
       (p) => p.childId === targetChildId
     );
-    const maxVersion = existingForChild.reduce(
-      (max, p) => Math.max(max, p.versionNumber || 1),
+    const maxVer = existingForChild.reduce(
+      (m, p) => Math.max(m, Number(p.versionNumber || 1)),
       0
     );
-    const nextVersion = maxVersion + 1;
+    const nextVersion =
+      existingForChild.length === 0 ? 1 : forceNewVersion ? maxVer + 1 : maxVer;
 
-    // Mark previous versions as historical (for staff roles with UPDATE permission)
-    if (currentUser.role !== "guardian" && existingForChild.length > 0) {
-      try {
-        await supabaseFetch(
-          `/rest/v1/one_page_profiles?setting_id=eq.${encodeURIComponent(
-            activeSetting.id
-          )}&child_id=eq.${encodeURIComponent(targetChildId)}&is_current=eq.true`,
-          {
-            method: "PATCH",
-            body: JSON.stringify({ is_current: false }),
-          }
-        );
-      } catch {
-        // Continue to insert new version
-      }
-    }
-
-    let insertedId = `opp-${Date.now()}`;
+    let createdId = `opp-${Date.now()}`;
     try {
-      const created = await supabaseFetch("/rest/v1/one_page_profiles", {
+      const rows = await supabaseFetch("/rest/v1/one_page_profiles", {
         method: "POST",
         headers: { Prefer: "return=representation" },
         body: JSON.stringify({
@@ -2377,445 +1912,318 @@ export default function APCareLiveApp() {
           is_current: true,
           preferred_name: oppPreferredName.trim() || null,
           photo_label: oppPhotoLabel.trim() || null,
-          admired_qualities: oppAdmired.trim(),
-          important_to_me: oppImportant.trim(),
-          how_i_communicate: oppCommunicate.trim(),
-          how_best_to_support: oppSupport.trim(),
+          admired_qualities:
+            oppAdmired.trim() || "Kind, curious, and enthusiastic",
+          important_to_me:
+            oppImportant.trim() || "Familiar routines, safe spaces, and play",
+          how_i_communicate:
+            oppCommunicate.trim() || "Verbal cues, gestures, and expressions",
+          how_best_to_support:
+            oppSupport.trim() || "Clear visual prompts and warm encouragement",
           things_i_find_difficult: oppDifficult.trim() || null,
           calming_strategies: oppCalming.trim() || null,
           child_and_family_views: oppFamilyViews.trim() || null,
-          updated_by: `${currentUser.name} (${
-            currentUser.role === "guardian" ? "Parent / Carer" : "Practitioner"
-          })`,
+          updated_by: sessionUser?.fullName || "Key Person",
         }),
       });
-      const row = Array.isArray(created) ? created[0] : created;
-      if (row?.id) insertedId = row.id;
+      const r = Array.isArray(rows) ? rows[0] : rows;
+      if (r?.id) createdId = r.id;
     } catch {
-      // Handled locally
+      // Keep optimistic version
     }
 
-    const newProfile = {
-      id: insertedId,
+    const newOpp = {
+      id: createdId,
       childId: targetChildId,
       versionNumber: nextVersion,
       isCurrent: true,
       preferredName: oppPreferredName.trim(),
       photoLabel: oppPhotoLabel.trim(),
-      admiredQualities: oppAdmired.trim(),
-      importantToMe: oppImportant.trim(),
-      howICommunicate: oppCommunicate.trim(),
-      howBestToSupport: oppSupport.trim(),
+      admiredQualities:
+        oppAdmired.trim() || "Kind, curious, and enthusiastic",
+      importantToMe:
+        oppImportant.trim() || "Familiar routines, safe spaces, and play",
+      howICommunicate:
+        oppCommunicate.trim() || "Verbal cues, gestures, and expressions",
+      howBestToSupport:
+        oppSupport.trim() || "Clear visual prompts and warm encouragement",
       thingsIFindDifficult: oppDifficult.trim(),
       calmingStrategies: oppCalming.trim(),
       childAndFamilyViews: oppFamilyViews.trim(),
-      updatedBy: `${currentUser.name} (${
-        currentUser.role === "guardian" ? "Parent / Carer" : "Practitioner"
-      })`,
+      updatedBy: sessionUser?.fullName || "Key Person",
       createdAt: new Date().toLocaleDateString(),
     };
 
-    setOnePageProfiles((prev) => [
-      newProfile,
-      ...prev.map((p) =>
-        p.childId === targetChildId ? { ...p, isCurrent: false } : p
-      ),
+    setOnePageProfiles((prev) => [newOpp, ...prev]);
+    setViewingOppVersionId(newOpp.id);
+    setStatusBanner(`Saved One Page Profile v${nextVersion}.`);
+  }
+
+  function handlePrintOnePageProfile(profileObj, childObj) {
+    const html = `
+      <html><head><title>One Page Profile - ${childObj?.firstName || "Child"}</title>
+      <style>body{font-family:sans-serif;padding:24px;color:#1c1917}h1{font-size:20px;margin-bottom:4px}h2{font-size:13px;margin:12px 0 4px;text-transform:uppercase;color:#44403c}p{margin:0 0 8px;font-size:13px}</style></head>
+      <body>
+        <h1>One Page Profile (All About Me) — v${profileObj?.versionNumber || 1}</h1>
+        <p><strong>Child:</strong> ${childObj ? `${childObj.firstName} ${childObj.lastName}` : "Child"}</p>
+        <h2>What People Like &amp; Admire About Me</h2><p>${profileObj?.admiredQualities || "—"}</p>
+        <h2>What Is Important to Me</h2><p>${profileObj?.importantToMe || "—"}</p>
+        <h2>How I Communicate</h2><p>${profileObj?.howICommunicate || "—"}</p>
+        <h2>How Best to Support Me</h2><p>${profileObj?.howBestToSupport || "—"}</p>
+      </body></html>`;
+    const win = window.open("", "_blank", "width=760,height=680");
+    if (win) {
+      win.document.open();
+      win.document.write(html);
+      win.document.close();
+      win.print();
+    }
+  }
+
+  async function handleRequestExtraSession(e) {
+    e.preventDefault();
+    if (!activeSetting?.id) return;
+    const targetChildId =
+      reqChildId || visibleChildrenRoster[0]?.id || activeChildrenRoster[0]?.id;
+    if (!targetChildId) return;
+    const feeNum = Math.max(0, Number(reqFee) || 0);
+    let createdId = `ex-${Date.now()}`;
+
+    try {
+      const rows = await supabaseFetch("/rest/v1/extra_session_requests", {
+        method: "POST",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_id: targetChildId,
+          requested_session: reqSessionText.trim() || "Extra Session",
+          fee: feeNum,
+          status: "Pending",
+        }),
+      });
+      const r = Array.isArray(rows) ? rows[0] : rows;
+      if (r?.id) createdId = r.id;
+    } catch {
+      // Keep optimistic request
+    }
+
+    setExtraRequests((prev) => [
+      {
+        id: createdId,
+        childId: targetChildId,
+        requestedSession: reqSessionText.trim() || "Extra Session",
+        fee: feeNum,
+        status: "Pending",
+      },
+      ...prev,
     ]);
-    setViewingOppVersionId(null);
-    setOppPreferredName("");
-    setOppPhotoLabel("");
-    setOppAdmired("");
-    setOppImportant("");
-    setOppCommunicate("");
-    setOppSupport("");
-    setOppDifficult("");
-    setOppCalming("");
-    setOppFamilyViews("");
-    setStatusBanner(
-      `Saved One Page Profile v${nextVersion} (previous versions retained in history).`
+  }
+
+  async function handleUpdateExtraSessionStatus(reqId, nextStatus) {
+    try {
+      await supabaseFetch(`/rest/v1/extra_session_requests?id=eq.${reqId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: nextStatus }),
+      });
+    } catch {
+      // Keep optimistic update
+    }
+    setExtraRequests((prev) =>
+      prev.map((ex) => (ex.id === reqId ? { ...ex, status: nextStatus } : ex))
     );
-    await appendAudit(
-      "One Page Profile",
-      `Saved One Page Profile v${nextVersion} for child ${targetChildId}`,
-      "EYFS Child-Centred Care & SEND 2015"
+  }
+
+  async function handleMarkInvoicePaid(invId) {
+    try {
+      await supabaseFetch(`/rest/v1/invoices?id=eq.${invId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: "Paid" }),
+      });
+    } catch {
+      // Keep optimistic update
+    }
+    setInvoices((prev) =>
+      prev.map((inv) => (inv.id === invId ? { ...inv, status: "Paid" } : inv))
     );
-  };
+  }
 
-  // PUSH 2: Print / Export Strengths-Based One Page Profile PDF
-  const handlePrintOnePageProfile = (profile, child) => {
-    if (!profile || !child) return;
-    const childIlpCount = ilpPlans.filter(
-      (p) => p.childId === child.id && !p.isArchived
+  async function handleSendMessage(e) {
+    e.preventDefault();
+    if (!newMessageText.trim() || !activeSetting?.id) return;
+    const childContextId =
+      visibleChildrenRoster[0]?.id || activeChildrenRoster[0]?.id || null;
+    let createdId = `msg-${Date.now()}`;
+
+    try {
+      const rows = await supabaseFetch("/rest/v1/messages", {
+        method: "POST",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_id: childContextId,
+          sender_id: sessionUser.id,
+          sender_name: sessionUser.fullName,
+          sender_role: sessionUser.role,
+          message_text: newMessageText.trim(),
+        }),
+      });
+      const r = Array.isArray(rows) ? rows[0] : rows;
+      if (r?.id) createdId = r.id;
+    } catch {
+      // Keep optimistic message
+    }
+
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: createdId,
+        childId: childContextId,
+        senderId: sessionUser.id,
+        senderName: sessionUser.fullName,
+        senderRole: sessionUser.role,
+        text: newMessageText.trim(),
+        createdAt: new Date().toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+      },
+    ]);
+    setNewMessageText("");
+  }
+
+  function handleGenerateFridayDigest() {
+    const ch = childrenRoster.find((c) => c.id === digestChildId);
+    const nameStr = ch ? `${ch.firstName} ${ch.lastName}` : "Your child";
+    const childLogsCount = dailyLogs.filter(
+      (l) => l.childId === digestChildId
     ).length;
-    const childProvCount = provisionRecords.filter(
-      (pr) => pr.childId === child.id
+    const childObsCount = observations.filter(
+      (o) => o.childId === digestChildId
     ).length;
 
-    const html = `<!doctype html><html><head><meta charset="utf-8"/><title>One Page Profile — ${escapeHtml(
-      child.firstName
-    )}</title><style>body{font-family:system-ui,-apple-system,sans-serif;padding:24px;max-width:820px;margin:0 auto;color:#1c1917;background:#fff}.header{border:2px solid #b45309;border-radius:16px;padding:16px 20px;background:#fffbeb;display:flex;justify-content:space-between;align-items:center;margin-bottom:16px}h1{margin:0;font-size:22px;color:#78350f}.meta{font-size:12px;color:#57534e;margin-top:4px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.card{border:1px solid #d6d3d1;border-radius:12px;padding:12px 14px;background:#fafaf9}.card h2{margin:0 0 6px 0;font-size:13px;color:#92400e;text-transform:uppercase;letter-spacing:0.03em}.card p{margin:0;font-size:12.5px;line-height:1.45;white-space:pre-line}.full{grid-column:1 / -1;background:#ecfdf5;border-color:#a7f3d0}.footer{margin-top:16px;font-size:11px;color:#78716c;display:flex;justify-content:space-between;border-top:1px solid #e7e5e4;padding-top:10px}@media print{body{padding:10px}}</style></head><body><div class="header"><div><h1>My One Page Profile · ${escapeHtml(
-      child.firstName
-    )} ${escapeHtml(child.lastName)}${
-      profile.preferredName
-        ? ` ("${escapeHtml(profile.preferredName)}")`
-        : ""
-    }</h1><div class="meta">Setting: ${escapeHtml(
-      activeSetting?.name
-    )} · Allergies: ${escapeHtml(child.allergies)} · Version v${
-      profile.versionNumber
-    } (${escapeHtml(profile.createdAt)})</div></div><div style="text-align:right;font-size:11px;color:#78350f"><strong>All About Me</strong><br/>${
-      profile.photoLabel
-        ? `📷 ${escapeHtml(profile.photoLabel)}`
-        : "Quick Staff Reference"
-    }</div></div><div class="grid"><div class="card"><h2>What people like &amp; admire about me</h2><p>${escapeHtml(
-      profile.admiredQualities
-    )}</p></div><div class="card"><h2>What is important to me</h2><p>${escapeHtml(
-      profile.importantToMe
-    )}</p></div><div class="card"><h2>How I communicate</h2><p>${escapeHtml(
-      profile.howICommunicate
-    )}</p></div><div class="card"><h2>How best to support me</h2><p>${escapeHtml(
-      profile.howBestToSupport
-    )}</p></div><div class="card"><h2>Things I may find difficult</h2><p>${escapeHtml(
-      profile.thingsIFindDifficult || "None noted."
-    )}</p></div><div class="card"><h2>What helps when I am upset or overwhelmed</h2><p>${escapeHtml(
-      profile.calmingStrategies || "Reassurance from familiar adults."
-    )}</p></div><div class="card full"><h2>My views &amp; my family's views</h2><p>${escapeHtml(
-      profile.childAndFamilyViews || "Shared in partnership with parents/carers."
-    )}</p></div></div><div class="footer"><span>Updated by: ${escapeHtml(
-      profile.updatedBy
-    )}</span><span>Linked SEND Records: ${childIlpCount} Active ILP(s) · ${childProvCount} Provision Record(s)</span></div><script>window.onload=function(){window.print();}</script></body></html>`;
+    setGeneratedDigest(
+      `${nameStr}'s Weekly Summary (${digestLanguage}): ${childLogsCount} care/meal log(s) and ${childObsCount} learning observation(s) recorded at ${
+        activeSetting?.name || "the setting"
+      }.`
+    );
+  }
 
-    const win = window.open("", "_blank", "noopener,noreferrer");
-    if (win) {
-      win.document.open();
-      win.document.write(html);
-      win.document.close();
+  async function handleAddScrEntry(e) {
+    e.preventDefault();
+    if (!scrStaffName.trim() || !scrVettingRef.trim() || !activeSetting?.id) return;
+    let createdId = `scr-${Date.now()}`;
+    try {
+      const rows = await supabaseFetch("/rest/v1/scr_entries", {
+        method: "POST",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          staff_name: scrStaffName.trim(),
+          staff_role: scrStaffRole.trim() || "Practitioner",
+          vetting_ref: scrVettingRef.trim(),
+          pfa_expiry: scrPfaExpiry || "Active",
+          sg_expiry: scrSgExpiry || "Active",
+          verified_by: scrVerifiedBy,
+        }),
+      });
+      const r = Array.isArray(rows) ? rows[0] : rows;
+      if (r?.id) createdId = r.id;
+    } catch {
+      // Keep optimistic row
     }
-  };
+    setScrEntries((prev) => [
+      {
+        id: createdId,
+        staffName: scrStaffName.trim(),
+        staffRole: scrStaffRole.trim() || "Practitioner",
+        vettingRef: scrVettingRef.trim(),
+        pfaExpiry: scrPfaExpiry || "Active",
+        sgExpiry: scrSgExpiry || "Active",
+        verifiedBy: scrVerifiedBy,
+      },
+      ...prev,
+    ]);
+    setScrStaffName("");
+    setScrVettingRef("");
+  }
 
-  // UK GDPR Art. 15 Subject Access Request (SAR) Single-Child Print Pack
-  const handleExportChildSarPack = (child) => {
-    const childObs = childObservations.filter((o) => o.childId === child.id);
-    const childIlps = ilpPlans.filter((p) => p.childId === child.id);
-    const childAcc = accidentReports.filter((a) => a.childId === child.id);
-    const html = `<!doctype html><html><head><meta charset="utf-8"/><title>SAR Pack — ${escapeHtml(
-      child.firstName
-    )}</title><style>body{font-family:sans-serif;padding:28px;max-width:800px;margin:0 auto;color:#1c1917}h1{border-bottom:2px solid #b45309;padding-bottom:8px;font-size:20px}h2{font-size:15px;margin-top:20px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #d6d3d1;padding:8px;text-align:left}</style></head><body><h1>UK GDPR Article 15 — Subject Access Request (SAR) Pack</h1><p><strong>Setting:</strong> ${escapeHtml(
-      activeSetting?.name
-    )} · <strong>Child:</strong> ${escapeHtml(child.firstName)} ${escapeHtml(
-      child.lastName
-    )} (DOB: ${escapeHtml(
-      child.dateOfBirth
-    )})</p><p><em>Excludes third-party children & sealed DSL statutory chronology records.</em></p><h2>Observations (${
-      childObs.length
-    })</h2><table><tr><th>Date</th><th>Source</th><th>Area</th><th>Summary</th></tr>${childObs
-      .map(
-        (o) =>
-          `<tr><td>${escapeHtml(o.observationDate)}</td><td>${escapeHtml(
-            o.sourceType === "parent_home" ? "Parent Home" : "Practitioner"
-          )}</td><td>${escapeHtml(o.developmentalArea)}</td><td>${escapeHtml(
-            o.whatChildCanDo
-          )}</td></tr>`
-      )
-      .join("")}</table><h2>Individual Learning Plans (${
-      childIlps.length
-    })</h2><table><tr><th>Area</th><th>Stage</th><th>Targets</th></tr>${childIlps
-      .map(
-        (p) =>
-          `<tr><td>${escapeHtml(p.areaOfNeed)}</td><td>${escapeHtml(
-            p.apdrStage
-          )}</td><td>${escapeHtml(p.targets)}</td></tr>`
-      )
-      .join("")}</table><h2>Accident Reports (${
-      childAcc.length
-    })</h2><table><tr><th>Summary</th><th>First Aid</th><th>Signed</th></tr>${childAcc
-      .map(
-        (a) =>
-          `<tr><td>${escapeHtml(a.injurySummary)}</td><td>${escapeHtml(
-            a.firstAidGiven
-          )}</td><td>${a.guardianSigned ? "Yes" : "Pending"}</td></tr>`
-      )
-      .join("")}</table><script>window.onload=function(){window.print();}</script></body></html>`;
-    const win = window.open("", "_blank", "noopener,noreferrer");
-    if (win) {
-      win.document.open();
-      win.document.write(html);
-      win.document.close();
+  async function handleAddSafeguardingRecord(e) {
+    e.preventDefault();
+    if (!sgInitials.trim() || !sgNote.trim() || !activeSetting?.id) return;
+    let createdId = `sg-${Date.now()}`;
+    try {
+      const rows = await supabaseFetch("/rest/v1/safeguarding_records", {
+        method: "POST",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_initials: sgInitials.trim().toUpperCase(),
+          anatomical_zone: sgZone,
+          chronology_note: sgNote.trim(),
+          recorded_by: sessionUser.id,
+        }),
+      });
+      const r = Array.isArray(rows) ? rows[0] : rows;
+      if (r?.id) createdId = r.id;
+    } catch {
+      // Keep optimistic entry
     }
-  };
+    setSafeguardingRecords((prev) => [
+      {
+        id: createdId,
+        childInitials: sgInitials.trim().toUpperCase(),
+        anatomicalZone: sgZone,
+        chronologyNote: sgNote.trim(),
+        createdAt: new Date().toLocaleString(),
+      },
+      ...prev,
+    ]);
+    setSgInitials("");
+    setSgNote("");
+  }
 
-  // Print-Ready Ofsted / Tusla / Care Inspectorate Inspection Report
-  const handlePrintInspectionReport = () => {
-    const html = `<!doctype html><html><head><meta charset="utf-8"/><title>Inspection Pack — ${escapeHtml(
-      activeSetting?.name
-    )}</title><style>body{font-family:sans-serif;padding:28px;max-width:850px;margin:0 auto;color:#1c1917}h1{border-bottom:2px solid #047857;padding-bottom:8px;font-size:20px}h2{font-size:15px;margin-top:20px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #d6d3d1;padding:8px;text-align:left}</style></head><body><h1>${escapeHtml(
-      activeSetting?.name
-    )} — Regulatory Inspection Evidence Pack</h1><p><strong>Jurisdiction:</strong> ${escapeHtml(
-      TERRITORY_RULES[activeSetting?.territory || "england"]?.label
-    )} · <strong>URN:</strong> ${escapeHtml(
-      activeSetting?.regulatorUrn
-    )} · <strong>Generated:</strong> ${new Date().toLocaleString()}</p><h2>Single Central Record (${
-      scrEntries.length
-    } Vetted Staff)</h2><table><tr><th>Name</th><th>Role</th><th>Vetting Ref</th><th>PFA Expiry</th><th>SG Expiry</th></tr>${scrEntries
-      .map(
-        (s) =>
-          `<tr><td>${escapeHtml(s.staffName)}</td><td>${escapeHtml(
-            s.staffRole
-          )}</td><td>${escapeHtml(s.vettingRef)}</td><td>${escapeHtml(
-            s.pfaExpiry
-          )}</td><td>${escapeHtml(s.sgExpiry)}</td></tr>`
-      )
-      .join("")}</table><h2>Active Children & SEND Plans (${
-      activeChildrenRoster.length
-    } Active · ${ilpPlans.length} ILPs)</h2><p>Immutable Audit Trail Entries Verified: ${
-      auditLogs.length
-    }</p><script>window.onload=function(){window.print();}</script></body></html>`;
-    const win = window.open("", "_blank", "noopener,noreferrer");
-    if (win) {
-      win.document.open();
-      win.document.write(html);
-      win.document.close();
-    }
-  };
-
-  // Derived Selectors (Strict Declaration Order — Zero Reference Errors)
-  const activeChildrenRoster = useMemo(
-    () => childrenRoster.filter((c) => !c.isArchived),
-    [childrenRoster]
-  );
-
-  const archivedChildrenRoster = useMemo(
-    () => childrenRoster.filter((c) => c.isArchived),
-    [childrenRoster]
-  );
-
-  const selectedChild = useMemo(
-    () =>
-      activeChildrenRoster.find((c) => c.id === selectedChildId) ||
-      activeChildrenRoster[0] ||
-      null,
-    [activeChildrenRoster, selectedChildId]
-  );
-
-  const guardianChildren = useMemo(() => {
-    if (!currentUser) return [];
-    if (currentUser.role === "guardian") {
-      const linked = activeChildrenRoster.filter(
-        (c) => c.guardianId === currentUser.id
-      );
-      return linked.length > 0 ? linked : activeChildrenRoster.slice(0, 1);
-    }
-    return activeChildrenRoster;
-  }, [activeChildrenRoster, currentUser]);
-
-  const pendingHomeObservations = useMemo(
-    () =>
-      childObservations.filter(
-        (o) =>
-          o.sourceType === "parent_home" && o.approvalStatus === "pending_review"
-      ),
-    [childObservations]
-  );
-
-  const guardianHomeObservations = useMemo(
-    () =>
-      childObservations.filter(
-        (o) =>
-          o.sourceType === "parent_home" &&
-          guardianChildren.some((c) => c.id === o.childId)
-      ),
-    [childObservations, guardianChildren]
-  );
-
-  const selectedChildSend = useMemo(() => {
-    if (!selectedChild) {
-      return { observations: [], ilps: [], provisionRecords: [] };
-    }
-    return {
-      observations: childObservations.filter(
-        (o) => o.childId === selectedChild.id
-      ),
-      ilps: ilpPlans.filter(
-        (p) =>
-          p.childId === selectedChild.id &&
-          (showArchivedIlps ? true : !p.isArchived)
-      ),
-      provisionRecords: provisionRecords.filter(
-        (pr) => pr.childId === selectedChild.id
-      ),
+  function handleExportInspectionJson() {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      version: APP_VERSION,
+      setting: activeSetting,
+      ratios: ratioCards,
+      activeChildrenCount: activeChildrenRoster.length,
+      archivedLeaversCount: archivedLeaverRoster.length,
+      scrEntries,
+      ilpPlans,
+      provisionRecords,
+      auditLogs,
     };
-  }, [selectedChild, childObservations, ilpPlans, provisionRecords, showArchivedIlps]);
-
-  const selectedOppChild = useMemo(() => {
-    const pool =
-      currentUser?.role === "guardian"
-        ? guardianChildren
-        : activeChildrenRoster;
-    return pool.find((c) => c.id === oppChildId) || pool[0] || null;
-  }, [currentUser?.role, guardianChildren, activeChildrenRoster, oppChildId]);
-
-  const selectedChildOppVersions = useMemo(() => {
-    if (!selectedOppChild) return [];
-    return onePageProfiles
-      .filter((p) => p.childId === selectedOppChild.id)
-      .sort((a, b) => (b.versionNumber || 1) - (a.versionNumber || 1));
-  }, [onePageProfiles, selectedOppChild]);
-
-  const displayedOpp = useMemo(() => {
-    if (selectedChildOppVersions.length === 0) return null;
-    if (viewingOppVersionId) {
-      return (
-        selectedChildOppVersions.find((v) => v.id === viewingOppVersionId) ||
-        selectedChildOppVersions[0]
-      );
-    }
-    return selectedChildOppVersions[0];
-  }, [selectedChildOppVersions, viewingOppVersionId]);
-
-  // PUSH 3: Individual & Setting-Wide Provision Map Analytics & Gap Analysis
-  const selectedProvisionChild = useMemo(
-    () =>
-      activeChildrenRoster.find((c) => c.id === provChildId) ||
-      activeChildrenRoster[0] ||
-      null,
-    [activeChildrenRoster, provChildId]
-  );
-
-  const selectedChildProvisions = useMemo(() => {
-    if (!selectedProvisionChild) return [];
-    return provisionRecords.filter(
-      (pr) => pr.childId === selectedProvisionChild.id
-    );
-  }, [provisionRecords, selectedProvisionChild]);
-
-  const settingWideProvisionSummary = useMemo(() => {
-    const activeIds = new Set(activeChildrenRoster.map((c) => c.id));
-    const activeRecords = provisionRecords.filter((pr) =>
-      activeIds.has(pr.childId)
-    );
-    const uniqueChildrenIds = new Set(activeRecords.map((pr) => pr.childId));
-    const totalCost = activeRecords.reduce(
-      (sum, pr) => sum + Number(pr.costAmount || 0),
-      0
-    );
-    const effectiveCount = activeRecords.filter(
-      (pr) => pr.impactStatus === "Making a Difference ✓"
-    ).length;
-    const effectivenessPct =
-      activeRecords.length > 0
-        ? Math.round((effectiveCount / activeRecords.length) * 100)
-        : 0;
-
-    const groupMap = new Map();
-    activeRecords.forEach((pr) => {
-      const intervention = (pr.supportDescription || "Targeted Support").trim();
-      const tier = pr.provisionTier || "Targeted";
-      const key = `${tier}::${intervention}`;
-      if (!groupMap.has(key)) {
-        groupMap.set(key, {
-          key,
-          intervention,
-          tier,
-          childIds: new Set(),
-          areas: new Set(),
-          staff: new Set(),
-          totalCost: 0,
-          totalRecords: 0,
-          effectiveRecords: 0,
-        });
-      }
-      const entry = groupMap.get(key);
-      entry.childIds.add(pr.childId);
-      if (pr.areaOfNeed) entry.areas.add(pr.areaOfNeed);
-      if (pr.providerName) entry.staff.add(pr.providerName);
-      entry.totalCost += Number(pr.costAmount || 0);
-      entry.totalRecords += 1;
-      if (pr.impactStatus === "Making a Difference ✓") {
-        entry.effectiveRecords += 1;
-      }
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: "application/json",
     });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `ap-care-inspection-pack-${new Date()
+      .toISOString()
+      .slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
 
-    const groupedInterventions = Array.from(groupMap.values()).map((g) => {
-      return {
-        ...g,
-        childrenCount: g.childIds.size,
-        areasList: Array.from(g.areas),
-        staffList: Array.from(g.staff),
-        effectivenessPct:
-          g.totalRecords > 0
-            ? Math.round((g.effectiveRecords / g.totalRecords) * 100)
-            : 0,
-      };
-    });
-
-    const coveredSendAreas = new Set(
-      activeRecords.map((pr) => pr.areaOfNeed).filter(Boolean)
-    );
-    const uncoveredSendAreas = SEND_AREAS.filter(
-      (area) => !coveredSendAreas.has(area)
-    );
-
-    const activeIlps = ilpPlans.filter((p) => !p.isArchived);
-    const childrenWithProvisionIds = new Set(
-      activeRecords.map((pr) => pr.childId)
-    );
-    const childrenWithIlpMissingProvision = activeChildrenRoster.filter(
-      (child) =>
-        activeIlps.some((plan) => plan.childId === child.id) &&
-        !childrenWithProvisionIds.has(child.id)
-    );
-
-    const needsAdjustmentRecords = activeRecords.filter(
-      (pr) => pr.impactStatus === "Needs Adjustment"
-    );
-
-    return {
-      totalRecords: activeRecords.length,
-      childrenSupportedCount: uniqueChildrenIds.size,
-      totalCost,
-      effectivenessPct,
-      groupedInterventions,
-      uncoveredSendAreas,
-      childrenWithIlpMissingProvision,
-      needsAdjustmentRecords,
-    };
-  }, [activeChildrenRoster, provisionRecords, ilpPlans]);
-
-  // PUSH 4: Setting-Wide Incident Pattern & Hotspot Analytics
-  const incidentPatternSummary = useMemo(() => {
+  const incidentPatterns = useMemo(() => {
     const locationCounts = {};
     const childCounts = {};
-    const typeCounts = {};
-
-    accidentReports.forEach((rep) => {
-      const loc = (rep.location || "Main Room").trim();
+    accidentReports.forEach((r) => {
+      const loc = (r.location || "Main Room").trim();
       locationCounts[loc] = (locationCounts[loc] || 0) + 1;
-
-      const ch = (rep.childLabel || "Unknown Child").trim();
+      const ch = (r.childLabel || "Unknown Child").trim();
       childCounts[ch] = (childCounts[ch] || 0) + 1;
-
-      const t = (rep.incidentType || "Accident / Injury").trim();
-      typeCounts[t] = (typeCounts[t] || 0) + 1;
     });
-
-    const recurringLocations = Object.entries(locationCounts)
-      .filter(([, count]) => count >= 2)
-      .map(([location, count]) => ({ location, count }))
-      .sort((a, b) => b.count - a.count);
-
-    const recurringChildren = Object.entries(childCounts)
-      .filter(([, count]) => count >= 2)
-      .map(([childLabel, count]) => ({ childLabel, count }))
-      .sort((a, b) => b.count - a.count);
-
-    const unsignedCount = accidentReports.filter((r) => !r.guardianSigned).length;
-
     return {
-      totalCount: accidentReports.length,
-      unsignedCount,
-      recurringLocations,
-      recurringChildren,
-      typeCounts,
+      recurringLocations: Object.entries(locationCounts)
+        .filter(([, count]) => count >= 2)
+        .map(([label, count]) => ({ label, count })),
+      recurringChildren: Object.entries(childCounts)
+        .filter(([, count]) => count >= 2)
+        .map(([label, count]) => ({ label, count })),
     };
   }, [accidentReports]);
 
@@ -2824,68 +2232,84 @@ export default function APCareLiveApp() {
     return accidentReports.filter((r) => r.incidentType === incidentFilterType);
   }, [accidentReports, incidentFilterType]);
 
-  const scrAlertCount = useMemo(() => {
-    let count = 0;
-    scrEntries.forEach((s) => {
-      if (getExpiryTrafficLight(s.pfaExpiry).status !== "valid") count += 1;
-      if (getExpiryTrafficLight(s.sgExpiry).status !== "valid") count += 1;
-    });
-    return count;
-  }, [scrEntries]);
+  const settingWideProvisionSummary = useMemo(() => {
+    const totalCost = provisionRecords.reduce(
+      (sum, r) => sum + Number(r.costAmount || 0),
+      0
+    );
+    const effectiveCount = provisionRecords.filter(
+      (r) => r.impactStatus === "Making a Difference ✓"
+    ).length;
+    const effectivenessPct =
+      provisionRecords.length > 0
+        ? Math.round((effectiveCount / provisionRecords.length) * 100)
+        : 0;
 
-  const canManageCrud =
-    currentUser &&
-    ["setting_manager_dsl", "site_owner"].includes(currentUser.role);
-  const currency = activeSetting?.currencySymbol || "£";
+    const coveredAreas = new Set(provisionRecords.map((r) => r.areaOfNeed));
+    const uncoveredSendAreas = SEND_AREAS.filter((a) => !coveredAreas.has(a));
 
-  const navTabs =
-    currentUser?.role === "guardian"
-      ? [
-          { id: "guardian_portal", label: "My Child & Home Obs", icon: Home },
-          { id: "one_page_profiles", label: "One Page Profile", icon: UserCheck },
-        ]
-      : [
-          { id: "floor", label: "Floor & Ratios", icon: Baby },
-          { id: "health", label: "Sleep, Accidents & MAR", icon: HeartPulse },
-          { id: "send", label: "Observations & SEND", icon: Sparkles },
-          { id: "provision_maps", label: "Provision Maps", icon: Layers },
-          { id: "one_page_profiles", label: "One Page Profiles", icon: UserCheck },
-          { id: "family", label: "Parents & Billing", icon: MessageSquare },
-          { id: "bank_cover", label: "Bank Cover", icon: Briefcase },
-          { id: "guardian_portal", label: "Parent Portal", icon: Home },
-          { id: "safeguarding", label: "DSL Vault & SCR", icon: Lock },
-          ...(currentUser?.role === "site_owner"
-            ? [{ id: "admin", label: "Site Owner Admin", icon: Shield }]
-            : []),
-        ];
+    const childrenWithProvision = new Set(
+      provisionRecords.map((r) => r.childId)
+    );
+    const activeIlpChildrenIds = new Set(
+      ilpPlans.filter((p) => !p.isArchived).map((p) => p.childId)
+    );
+    const ilpChildrenMissingProvision = activeChildrenRoster.filter(
+      (c) =>
+        activeIlpChildrenIds.has(c.id) && !childrenWithProvision.has(c.id)
+    );
 
-  // ============================================================================
-  // VIEW 1: ZERO-TRUST SIGN-IN SCREEN
-  // ============================================================================
-  if (!currentUser) {
+    return {
+      totalCost,
+      effectivenessPct,
+      uncoveredSendAreas,
+      ilpChildrenMissingProvision,
+    };
+  }, [provisionRecords, ilpPlans, activeChildrenRoster]);
+
+  const selectedOppChild = useMemo(
+    () =>
+      activeChildrenRoster.find(
+        (c) => c.id === (oppChildId || activeChildrenRoster[0]?.id)
+      ) || null,
+    [activeChildrenRoster, oppChildId]
+  );
+
+  const oppVersionsForChild = useMemo(() => {
+    if (!selectedOppChild) return [];
+    return onePageProfiles.filter((p) => p.childId === selectedOppChild.id);
+  }, [onePageProfiles, selectedOppChild]);
+
+  const displayedOppProfile = useMemo(() => {
+    if (viewingOppVersionId) {
+      return (
+        oppVersionsForChild.find((p) => p.id === viewingOppVersionId) ||
+        oppVersionsForChild[0] ||
+        null
+      );
+    }
+    return oppVersionsForChild[0] || null;
+  }, [oppVersionsForChild, viewingOppVersionId]);
+
+  if (!sessionUser) {
     return (
-      <div className="min-h-screen bg-stone-50 flex flex-col items-center justify-center p-4">
-        <div className="w-full max-w-md rounded-3xl border border-stone-200 bg-white p-7 shadow-sm space-y-6">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <div className="h-10 w-10 rounded-2xl bg-amber-700 text-white flex items-center justify-center font-bold">
-                AP
-              </div>
-              <div>
-                <h1 className="text-lg font-bold text-stone-900">AP Care</h1>
-                <p className="text-[11px] text-stone-500">
-                  UK & Ireland Zero-Trust Early Years Suite
-                </p>
-              </div>
+      <div className="min-h-screen bg-stone-100 flex items-center justify-center p-4">
+        <div className="w-full max-w-md rounded-2xl border border-stone-200 bg-white p-6 shadow-sm space-y-5">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h1 className="text-lg font-bold text-stone-900">AP Care</h1>
+              <p className="text-xs text-stone-600">
+                UK &amp; Ireland Zero-Trust Early Years Suite
+              </p>
             </div>
-            <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-[10px] font-bold text-emerald-900">
-              v{APP_VERSION}
+            <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-[10px] font-semibold text-emerald-900">
+              {APP_VERSION}
             </span>
           </div>
 
-          <form onSubmit={handleSignIn} className="space-y-3.5">
+          <form onSubmit={handleSignIn} className="space-y-3">
             <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">
+              <label className="block text-xs font-medium text-stone-700 mb-1">
                 Work / Parent Email
               </label>
               <input
@@ -2893,12 +2317,12 @@ export default function APCareLiveApp() {
                 required
                 value={authEmail}
                 onChange={(e) => setAuthEmail(e.target.value)}
-                placeholder="name@setting.co.uk"
-                className="w-full rounded-xl border border-stone-300 px-3.5 py-2.5 text-sm"
+                className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm text-stone-900"
               />
             </div>
+
             <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">
+              <label className="block text-xs font-medium text-stone-700 mb-1">
                 Password
               </label>
               <input
@@ -2906,758 +2330,1266 @@ export default function APCareLiveApp() {
                 required
                 value={authPassword}
                 onChange={(e) => setAuthPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full rounded-xl border border-stone-300 px-3.5 py-2.5 text-sm"
+                placeholder="Enter your password"
+                className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm text-stone-900"
               />
             </div>
+
             {authError && (
               <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
                 {authError}
               </div>
             )}
+
+            {authNotice && (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
+                {authNotice}
+              </div>
+            )}
+
             <button
               type="submit"
               disabled={isAuthenticating}
-              className="w-full rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-semibold py-2.5 text-sm disabled:opacity-60"
+              className="w-full rounded-xl bg-stone-900 hover:bg-stone-800 disabled:opacity-50 text-white font-semibold py-2.5 text-sm"
             >
-              {isAuthenticating ? "Verifying Zero-Trust Session..." : "Sign In"}
+              {isAuthenticating ? "Signing In..." : "Sign In"}
             </button>
           </form>
 
-          <p className="text-[11px] text-stone-500 text-center">
-            Zero browser storage · PostgreSQL Row-Level Security · UK GDPR Compliant
-          </p>
-        </div>
-      </div>
-    );
-  }
-
-  // ============================================================================
-  // VIEW 2: TENANT ACCESS GATE (NO ACTIVE SETTING ASSIGNED)
-  // ============================================================================
-  if (!activeSetting) {
-    return (
-      <div className="min-h-screen bg-stone-50 p-6">
-        <div className="max-w-3xl mx-auto space-y-6">
-          <div className="flex items-center justify-between bg-white border border-stone-200 rounded-2xl p-4 shadow-sm">
-            <div>
-              <h1 className="text-base font-bold text-stone-900">
-                Tenant Access Gate · {currentUser.name}
-              </h1>
-              <p className="text-xs text-stone-500">
-                Role: <strong>{currentUser.role}</strong> · No active setting selected
-              </p>
-            </div>
+          <div className="flex items-center justify-between text-[11px] text-stone-500 pt-1">
+            <span>Zero browser storage · PostgreSQL RLS</span>
             <button
               type="button"
-              onClick={handleSignOut}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 px-3 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-100"
+              onClick={handlePasswordReset}
+              className="font-semibold text-stone-700 hover:underline"
             >
-              <LogOut className="h-3.5 w-3.5" /> Sign Out
+              Forgot Password?
             </button>
           </div>
-
-          {currentUser.role === "site_owner" && allSettings.length > 0 && (
-            <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3">
-              <h2 className="text-sm font-bold text-stone-900">
-                Switch Into an Existing Childcare Setting
-              </h2>
-              <div className="divide-y divide-stone-100">
-                {allSettings.map((s) => (
-                  <div
-                    key={s.id}
-                    className="py-3 flex items-center justify-between gap-3"
-                  >
-                    <div>
-                      <p className="text-sm font-bold text-stone-900">{s.name}</p>
-                      <p className="text-xs text-stone-500">
-                        {s.territory} · URN: {s.regulator_urn || "PENDING"}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleSwitchSetting(s.id)}
-                      className="rounded-xl bg-stone-900 hover:bg-stone-800 text-white px-4 py-2 text-xs font-semibold"
-                    >
-                      Switch In
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {["setting_manager_dsl", "site_owner"].includes(currentUser.role) && (
-            <form
-              onSubmit={handleCreateIsolatedSetting}
-              className="rounded-2xl border border-amber-200 bg-white p-5 shadow-sm space-y-3"
-            >
-              <h2 className="text-sm font-bold text-stone-900">
-                Create a New Isolated Childcare Setting
-              </h2>
-              <input
-                type="text"
-                required
-                value={newSettingName}
-                onChange={(e) => setNewSettingName(e.target.value)}
-                placeholder="Setting Name (e.g. Meadowbrook Nursery)"
-                className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-              />
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <select
-                  value={newSettingTerritory}
-                  onChange={(e) => setNewSettingTerritory(e.target.value)}
-                  className="rounded-xl border border-stone-300 px-3 py-2 text-xs bg-white"
-                >
-                  {Object.entries(TERRITORY_RULES).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v.label}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="text"
-                  value={newSettingUrn}
-                  onChange={(e) => setNewSettingUrn(e.target.value)}
-                  placeholder="Ofsted / Tusla / CIW URN (optional)"
-                  className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                />
-              </div>
-              <button
-                type="submit"
-                className="rounded-xl bg-amber-700 hover:bg-amber-800 text-white font-semibold px-4 py-2 text-xs"
-              >
-                Create Isolated Setting Workspace
-              </button>
-            </form>
-          )}
         </div>
       </div>
     );
   }
 
-  // ============================================================================
-  // VIEW 3: MAIN LIVE SETTING WORKSPACE
-  // ============================================================================
   return (
-    <div className="min-h-screen bg-stone-50 text-stone-900">
-      {/* Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-stone-200 bg-white/95 backdrop-blur">
-        <div className="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+    <div className="min-h-screen bg-stone-100 text-stone-900">
+      <header className="sticky top-0 z-30 border-b border-stone-200 bg-white px-4 py-3 shadow-sm">
+        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="h-9 w-9 rounded-xl bg-amber-700 text-white flex items-center justify-center font-bold text-sm">
+            <div className="h-9 w-9 rounded-xl bg-emerald-800 text-white flex items-center justify-center font-bold text-sm">
               AP
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="text-sm font-bold text-stone-900">
-                  {activeSetting.name}
-                </h1>
-                <span className="rounded-full bg-stone-100 border border-stone-200 px-2 py-0.5 text-[10px] font-semibold text-stone-600">
-                  v{APP_VERSION}
+                <span className="font-bold text-sm text-stone-900">
+                  {activeSetting ? activeSetting.name : "AP Care Workspace"}
+                </span>
+                <span className="rounded-full bg-stone-100 border border-stone-200 px-2 py-0.5 text-[10px] font-semibold text-stone-700">
+                  {APP_VERSION}
                 </span>
               </div>
-              <p className="text-[11px] text-stone-500">
-                {TERRITORY_RULES[activeSetting.territory]?.label} · URN:{" "}
-                {activeSetting.regulatorUrn} · Signed in as{" "}
-                <strong>{currentUser.name}</strong> ({currentUser.role})
+              <p className="text-[11px] text-stone-600">
+                {territoryInfo.label} · {sessionUser.fullName} (
+                {formatRoleLabel(sessionUser.role)})
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {scrAlertCount > 0 && currentUser.role !== "guardian" && (
-              <button
-                type="button"
-                onClick={() => setActiveTab("safeguarding")}
-                className="inline-flex items-center gap-1 rounded-full bg-rose-100 border border-rose-300 px-2.5 py-1 text-[11px] font-bold text-rose-900 animate-pulse"
+            {settingsList.length > 0 && (
+              <select
+                value={activeSettingId}
+                onChange={(e) => handleSwitchSetting(e.target.value)}
+                className="rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-stone-800"
               >
-                <AlertTriangle className="h-3.5 w-3.5" />
-                {scrAlertCount} SCR Expiry Alert(s)
-              </button>
+                <option value="">Select Setting...</option>
+                {settingsList.map((st) => (
+                  <option key={st.id} value={st.id}>
+                    {st.name}
+                  </option>
+                ))}
+              </select>
             )}
-            {pendingHomeObservations.length > 0 && currentUser.role !== "guardian" && (
-              <button
-                type="button"
-                onClick={() => setActiveTab("send")}
-                className="inline-flex items-center gap-1 rounded-full bg-emerald-100 border border-emerald-300 px-2.5 py-1 text-[11px] font-bold text-emerald-900"
-              >
-                🏡 {pendingHomeObservations.length} Home Obs to Review
-              </button>
-            )}
-            {currentUser.role !== "guardian" && (
-              <button
-                type="button"
-                onClick={handlePrintInspectionReport}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-100"
-              >
-                <Printer className="h-3.5 w-3.5" /> Inspection PDF
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => loadSettingWorkspace(currentUser, activeSetting.id)}
-              className="inline-flex items-center gap-1 rounded-xl border border-stone-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-100"
-              title="Refresh from Supabase"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${isLoadingSettingData ? "animate-spin" : ""}`} />
-            </button>
+
             <button
               type="button"
               onClick={handleSignOut}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white px-3 py-1.5 text-xs font-semibold"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white hover:bg-stone-50 px-3 py-1.5 text-xs font-semibold text-stone-800"
             >
-              <LogOut className="h-3.5 w-3.5" /> Sign Out
+              <LogOut className="w-3.5 h-3.5" />
+              Sign Out
             </button>
           </div>
         </div>
-
-        {/* Navigation Tabs */}
-        <div className="max-w-7xl mx-auto px-4 pb-2 flex items-center gap-1.5 overflow-x-auto">
-          {navTabs.map((tab) => {
-            const Icon = tab.icon;
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-                  active
-                    ? "bg-amber-700 text-white shadow-xs"
-                    : "text-stone-600 hover:bg-stone-100"
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 py-6 space-y-6">
+      <main className="max-w-7xl mx-auto p-4 space-y-5">
         {statusBanner && (
-          <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 flex items-center justify-between text-xs font-medium text-emerald-950">
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs text-emerald-950 flex items-center justify-between gap-2">
             <span>{statusBanner}</span>
             <button
               type="button"
               onClick={() => setStatusBanner("")}
-              className="text-emerald-800 hover:text-emerald-950"
+              className="font-semibold underline"
             >
-              <X className="h-4 w-4" />
+              Dismiss
             </button>
           </div>
         )}
 
-        {/* ================================================================ */}
-        {/* TAB 1: FLOOR & RATIOS, ATTENDANCE, ENROLMENT & QUICK LOGS       */}
-        {/* ================================================================ */}
-        {activeTab === "floor" && (
-          <div className="space-y-6">
-            {/* Top Action Bar */}
-            <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <h2 className="text-base font-bold text-stone-900">
-                  Live Floor Ratios, Attendance &amp; Quick Care Logs
-                </h2>
-                <p className="text-xs text-stone-500 mt-0.5">
-                  Present Children:{" "}
-                  <strong>
-                    {activeChildrenRoster.filter((c) => attendanceMap[c.id]).length}
-                  </strong>{" "}
-                  / {activeChildrenRoster.length} enrolled · Adjust staff on floor to
-                  monitor live ratios.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {canManageCrud && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setShowRoomModal(true)}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-100"
-                    >
-                      <Building2 className="h-3.5 w-3.5" /> Add Room
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowEnrolModal(true)}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-amber-700 hover:bg-amber-800 text-white px-3.5 py-2 text-xs font-semibold"
-                    >
-                      <Plus className="h-3.5 w-3.5" /> Enrol Child
-                    </button>
-                  </>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setShowLeaverArchive((v) => !v)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-stone-50 px-3 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-100"
-                >
-                  <Archive className="h-3.5 w-3.5" />
-                  {showLeaverArchive
-                    ? "Hide Leaver Archive"
-                    : `Leaver Archive (${archivedChildrenRoster.length})`}
-                </button>
-              </div>
+        {!activeSetting && (
+          <form
+            onSubmit={handleCreateIsolatedSetting}
+            className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3 max-w-xl"
+          >
+            <h2 className="text-sm font-bold text-stone-900">
+              Create Isolated Setting Workspace
+            </h2>
+            <input
+              type="text"
+              required
+              value={newSettingName}
+              onChange={(e) => setNewSettingName(e.target.value)}
+              placeholder="Setting Name"
+              className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={newSettingTerritory}
+                onChange={(e) => setNewSettingTerritory(e.target.value)}
+                className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+              >
+                {Object.entries(TERRITORY_CONFIG).map(([key, cfg]) => (
+                  <option key={key} value={key}>
+                    {cfg.label}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="text"
+                value={newSettingUrn}
+                onChange={(e) => setNewSettingUrn(e.target.value)}
+                placeholder="Ofsted URN / Regulator ID"
+                className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
+              />
             </div>
-
-            {/* Room Ratio Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {rooms.map((room) => {
-                const roomChildren = activeChildrenRoster.filter(
-                  (c) => c.roomId === room.id
-                );
-                const presentCount = roomChildren.filter(
-                  (c) => attendanceMap[c.id]
-                ).length;
-                const staffCount = Number(staffOnFloorByRoom[room.id] ?? 2);
-                const ratioLimit = Number(room.targetRatio || 4);
-                const maxCapacity = Math.max(1, staffCount * ratioLimit);
-                const isOverRatio = presentCount > maxCapacity;
-
-                return (
-                  <div
-                    key={room.id}
-                    className={`rounded-2xl border p-4 shadow-sm space-y-3 ${
-                      isOverRatio
-                        ? "border-rose-300 bg-rose-50/70"
-                        : "border-stone-200 bg-white"
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <h3 className="text-sm font-bold text-stone-900">
-                          {room.name}
-                        </h3>
-                        <p className="text-[11px] text-stone-500">
-                          Statutory Ratio: 1:{ratioLimit} · Max Safe Capacity:{" "}
-                          {maxCapacity}
-                        </p>
-                      </div>
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
-                          isOverRatio
-                            ? "bg-rose-700 text-white"
-                            : "bg-emerald-100 text-emerald-900"
-                        }`}
-                      >
-                        {isOverRatio ? "Over Ratio!" : "In Ratio ✓"}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center justify-between text-xs">
-                      <span>
-                        Present: <strong>{presentCount}</strong> /{" "}
-                        {roomChildren.length} in room
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-[11px] text-stone-600">Staff:</span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setStaffOnFloorByRoom((prev) => ({
-                              ...prev,
-                              [room.id]: Math.max(0, (prev[room.id] ?? 2) - 1),
-                            }))
-                          }
-                          className="h-6 w-6 rounded-lg border border-stone-300 bg-white font-bold text-stone-800"
-                        >
-                          -
-                        </button>
-                        <span className="w-5 text-center font-bold">
-                          {staffCount}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setStaffOnFloorByRoom((prev) => ({
-                              ...prev,
-                              [room.id]: (prev[room.id] ?? 2) + 1,
-                            }))
-                          }
-                          className="h-6 w-6 rounded-lg border border-stone-300 bg-white font-bold text-stone-800"
-                        >
-                          +
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Roster & 15-Second Quick Daily Care Log */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              {/* Left 2 Columns: Active Children Attendance Roster */}
-              <div className="lg:col-span-2 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3">
-                <h3 className="text-sm font-bold text-stone-900">
-                  Enrolled Children &amp; PIN-Protected Check-Out (
-                  {activeChildrenRoster.length})
-                </h3>
-                {activeChildrenRoster.length === 0 ? (
-                  <p className="text-xs text-stone-500 py-6 text-center">
-                    No active children enrolled in {activeSetting.name} yet. Click{" "}
-                    <strong>Enrol Child</strong> above to add one.
-                  </p>
-                ) : (
-                  <div className="divide-y divide-stone-100">
-                    {activeChildrenRoster.map((child) => {
-                      const isSignedIn = Boolean(attendanceMap[child.id]);
-                      const roomObj = rooms.find((r) => r.id === child.roomId);
-                      return (
-                        <div
-                          key={child.id}
-                          className="py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
-                        >
-                          <div className="space-y-0.5">
-                            <div className="flex items-center gap-2">
-                              <span className="font-bold text-stone-900">
-                                {child.firstName} {child.lastName}
-                              </span>
-                              <span
-                                className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                                  isSignedIn
-                                    ? "bg-emerald-100 text-emerald-900"
-                                    : "bg-stone-100 text-stone-600"
-                                }`}
-                              >
-                                {isSignedIn ? "Signed In" : "Not In"}
-                              </span>
-                            </div>
-                            <p className="text-[11px] text-stone-500">
-                              Room: <strong>{roomObj?.name || "Unassigned"}</strong> ·
-                              Allergies: <strong>{child.allergies}</strong>
-                              {child.fundingCode ? ` · ${child.fundingCode}` : ""}
-                            </p>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => handleToggleAttendance(child)}
-                              className={`rounded-xl px-3 py-1.5 text-xs font-semibold ${
-                                isSignedIn
-                                  ? "bg-rose-50 border border-rose-200 text-rose-800 hover:bg-rose-100"
-                                  : "bg-emerald-700 text-white hover:bg-emerald-800"
-                              }`}
-                            >
-                              {isSignedIn ? "PIN Check Out" : "Sign In"}
-                            </button>
-                            {canManageCrud && (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => setEditingChild({ ...child })}
-                                  className="rounded-xl border border-stone-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-100"
-                                  title="Edit child"
-                                >
-                                  <Edit3 className="h-3.5 w-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleExportChildSarPack(child)}
-                                  className="rounded-xl border border-stone-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-100"
-                                  title="Export Subject Access Request pack"
-                                >
-                                  <FileDown className="h-3.5 w-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleArchiveLeaver(child)}
-                                  className="rounded-xl border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-950 hover:bg-amber-100"
-                                >
-                                  Archive Leaver
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              {/* Right Column: 15-Second Quick Daily Care Log */}
-              <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3">
-                <div className="flex items-center gap-2">
-                  <FileText className="h-4 w-4 text-amber-700" />
-                  <h3 className="text-sm font-bold text-stone-900">
-                    15-Second Quick Care Log
-                  </h3>
-                </div>
-                <form onSubmit={handleAddDailyLog} className="space-y-2.5">
-                  <select
-                    value={quickLogChildId || activeChildrenRoster[0]?.id || ""}
-                    onChange={(e) => setQuickLogChildId(e.target.value)}
-                    className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
-                  >
-                    {activeChildrenRoster.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.firstName} {c.lastName}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={quickLogType}
-                    onChange={(e) => setQuickLogType(e.target.value)}
-                    className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
-                  >
-                    <option value="Nutrition & Hydration">
-                      Nutrition &amp; Hydration
-                    </option>
-                    <option value="Nappy / Toileting">Nappy / Toileting</option>
-                    <option value="Wellbeing & Play">Wellbeing &amp; Play</option>
-                  </select>
-                  <textarea
-                    rows={2}
-                    required
-                    value={quickLogNote}
-                    onChange={(e) => setQuickLogNote(e.target.value)}
-                    placeholder="Quick note (e.g. Ate full bowl of porridge & drank water)..."
-                    className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
-                  />
-                  <button
-                    type="submit"
-                    className="w-full rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-semibold py-2 text-xs"
-                  >
-                    Save Quick Log
-                  </button>
-                </form>
-
-                <div className="space-y-2 pt-2 max-h-[260px] overflow-y-auto">
-                  {dailyLogs.map((dl) => {
-                    const ch = childrenRoster.find((c) => c.id === dl.childId);
-                    return (
-                      <div
-                        key={dl.id}
-                        className="rounded-xl border border-stone-200 bg-stone-50 p-2.5 text-xs"
-                      >
-                        <div className="flex justify-between font-bold text-stone-900">
-                          <span>
-                            {ch ? `${ch.firstName} ${ch.lastName[0]}.` : "Child"} ·{" "}
-                            {dl.logType}
-                          </span>
-                          <span className="text-[10px] text-stone-500">
-                            {dl.createdAt}
-                          </span>
-                        </div>
-                        <p className="text-stone-700 mt-0.5">{dl.note}</p>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            {/* Statutory Leaver Archive (Age-25 Lock) */}
-            {showLeaverArchive && (
-              <div className="rounded-2xl border border-amber-200 bg-amber-50/50 p-5 shadow-sm space-y-3">
-                <h3 className="text-sm font-bold text-stone-900">
-                  Statutory Leaver Archive (Locked Until Age 25)
-                </h3>
-                {archivedChildrenRoster.length === 0 ? (
-                  <p className="text-xs text-stone-500">No archived leavers.</p>
-                ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                    {archivedChildrenRoster.map((c) => (
-                      <div
-                        key={c.id}
-                        className="rounded-xl border border-amber-200 bg-white p-3 space-y-1"
-                      >
-                        <p className="font-bold text-stone-900">
-                          {c.firstName} {c.lastName}
-                        </p>
-                        <p className="text-stone-600">
-                          Left: {c.leaverDate || "Recorded"} · Locked until:{" "}
-                          <strong>{c.retentionUntilDate || "Age 25"}</strong>
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
+            <button
+              type="submit"
+              className="rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold px-4 py-2 text-xs"
+            >
+              Create Setting Workspace
+            </button>
+          </form>
         )}
 
-        {/* ================================================================ */}
-        {/* TAB 2: SAFER SLEEP 10-MIN TIMERS, INCIDENT LOG & TWO-WITNESS MAR */}
-        {/* ================================================================ */}
-        {activeTab === "health" && (
-          <div className="space-y-6">
-            {/* PUSH 4: Setting-Wide Incident Pattern & Hotspot Dashboard */}
-            <div className="rounded-2xl border border-rose-200 bg-gradient-to-r from-rose-50/70 via-white to-amber-50/40 p-5 shadow-sm space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <AlertTriangle className="h-4 w-4 text-rose-700" />
-                  <h2 className="text-sm font-bold text-stone-900">
-                    Setting-Wide Incident &amp; Accident Pattern Dashboard
-                  </h2>
-                </div>
-                <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                  <span className="rounded-full bg-white border border-stone-200 px-2.5 py-0.5 font-semibold text-stone-800">
-                    Total Logged: <strong>{incidentPatternSummary.totalCount}</strong>
-                  </span>
-                  <span className="rounded-full bg-amber-100 border border-amber-200 px-2.5 py-0.5 font-bold text-amber-950">
-                    Awaiting Parent Sign-Off: {incidentPatternSummary.unsignedCount}
-                  </span>
-                </div>
+        {activeSetting && (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
+              <div className="flex flex-wrap items-center gap-4 text-xs">
+                <span className="font-semibold text-stone-800">
+                  Present: <strong>{totalPresentChildren}</strong>
+                </span>
+                <span className="font-semibold text-stone-800">
+                  Staff on Floor: <strong>{totalStaffOnFloor}</strong>
+                </span>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                    anyRoomOverRatio
+                      ? "bg-rose-100 text-rose-800"
+                      : "bg-emerald-100 text-emerald-900"
+                  }`}
+                >
+                  {anyRoomOverRatio ? "Ratio Alert" : "Ratios Compliant"}
+                </span>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                <div className="rounded-xl border border-rose-200 bg-white p-3.5 space-y-1.5">
-                  <p className="font-bold text-rose-950">
-                    Recurring Location Hotspots (2+ Incidents)
-                  </p>
-                  {incidentPatternSummary.recurringLocations.length === 0 ? (
-                    <p className="text-emerald-700 font-medium">
-                      No recurring location patterns detected (2+ threshold).
-                    </p>
-                  ) : (
-                    <div className="flex flex-wrap gap-1.5">
-                      {incidentPatternSummary.recurringLocations.map((item) => (
-                        <span
-                          key={item.location}
-                          className="rounded-full bg-rose-100 border border-rose-300 px-2.5 py-0.5 text-[11px] font-bold text-rose-950"
-                        >
-                          📍 {item.location}: {item.count} incidents
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <div className="rounded-xl border border-amber-200 bg-white p-3.5 space-y-1.5">
-                  <p className="font-bold text-amber-950">
-                    Recurring Child Patterns for Review (2+ Incidents)
-                  </p>
-                  {incidentPatternSummary.recurringChildren.length === 0 ? (
-                    <p className="text-emerald-700 font-medium">
-                      No recurring child incident clusters detected (2+ threshold).
-                    </p>
-                  ) : (
-                    <div className="flex flex-wrap gap-1.5">
-                      {incidentPatternSummary.recurringChildren.map((item) => (
-                        <span
-                          key={item.childLabel}
-                          className="rounded-full bg-amber-100 border border-amber-300 px-2.5 py-0.5 text-[11px] font-bold text-amber-950"
-                        >
-                          👤 {item.childLabel}: {item.count} logged
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
+              {isLoadingSettingData && (
+                <span className="inline-flex items-center gap-1.5 text-xs text-stone-500">
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  Syncing...
+                </span>
+              )}
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              {/* Safer Sleep */}
-              <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
-                <div className="flex items-center gap-2">
-                  <Moon className="h-4 w-4 text-indigo-700" />
-                  <h2 className="text-sm font-bold text-stone-900">
-                    Safer Sleep 10-Minute Checks & Timers
-                  </h2>
-                </div>
-                <form onSubmit={handleAddSleepCheck} className="space-y-2.5">
-                  <input
-                    type="text"
-                    required
-                    value={newSleepChild}
-                    onChange={(e) => setNewSleepChild(e.target.value)}
-                    placeholder="Child Name"
-                    className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                  />
-                  <input
-                    type="text"
-                    required
-                    value={newSleepCot}
-                    onChange={(e) => setNewSleepCot(e.target.value)}
-                    placeholder="Cot / Sleep Mat ID"
-                    className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                  />
+            <nav className="flex flex-wrap gap-1.5">
+              {[
+                { id: "floor", label: "Floor & Ratios", icon: Users },
+                { id: "health", label: "Sleep, Incidents & MAR", icon: Moon },
+                { id: "send", label: "Observations & SEND", icon: Sparkles },
+                { id: "provision_maps", label: "Provision Maps", icon: Layers },
+                {
+                  id: "one_page_profiles",
+                  label: "One Page Profiles",
+                  icon: UserCheck,
+                },
+                {
+                  id: "family",
+                  label: "Parents & Billing",
+                  icon: MessageSquare,
+                },
+                { id: "scr", label: "SCR Vetting", icon: Shield },
+                { id: "audit", label: "Audit & Inspection", icon: FileText },
+                ...(isManagerOrDsl
+                  ? [
+                      {
+                        id: "safeguarding",
+                        label: "DSL Vault",
+                        icon: ShieldAlert,
+                      },
+                    ]
+                  : []),
+                {
+                  id: "bank_shifts",
+                  label: "Bank Cover",
+                  icon: ClipboardCheck,
+                },
+                ...(isSiteOwner
+                  ? [
+                      {
+                        id: "site_owner",
+                        label: "Site Owner",
+                        icon: Building2,
+                      },
+                    ]
+                  : []),
+              ].map((t) => {
+                const IconComp = t.icon;
+                const active = activeTab === t.id;
+                return (
                   <button
-                    type="submit"
-                    className="w-full rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white font-semibold py-2 text-xs"
+                    key={t.id}
+                    type="button"
+                    onClick={() => setActiveTab(t.id)}
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition ${
+                      active
+                        ? "bg-stone-900 text-white shadow-sm"
+                        : "bg-white border border-stone-200 text-stone-700 hover:bg-stone-50"
+                    }`}
                   >
-                    Record 10-Min Supine Check ✓
+                    <IconComp className="w-3.5 h-3.5" />
+                    {t.label}
                   </button>
-                </form>
-                <div className="space-y-2.5 pt-2">
-                  {sleepLogs.map((s) => {
-                    const timer = getSleepCountdownInfo(s.createdAtMs);
-                    return (
-                      <div
-                        key={s.id}
-                        className={`rounded-xl border p-3 text-xs space-y-1.5 ${
-                          timer.isOverdue
-                            ? "bg-rose-50 border-rose-300"
-                            : "bg-indigo-50/70 border-indigo-100"
-                        }`}
-                      >
-                        <div className="flex justify-between font-semibold text-indigo-950">
-                          <span>{s.childLabel}</span>
-                          <span>{s.checkedAt}</span>
-                        </div>
-                        <div className="flex items-center justify-between gap-2">
-                          <span
-                            className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                              timer.isOverdue
-                                ? "bg-rose-700 text-white animate-pulse"
-                                : "bg-indigo-700 text-white"
-                            }`}
+                );
+              })}
+            </nav>
+
+            {activeTab === "floor" && (
+              <div className="space-y-6">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  {ratioCards.map((rm) => (
+                    <div
+                      key={rm.id}
+                      className={`rounded-2xl border p-4 bg-white shadow-sm space-y-2 ${
+                        rm.overRatio ? "border-rose-300" : "border-stone-200"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <h2 className="text-sm font-bold text-stone-900">
+                          {rm.name}
+                        </h2>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            rm.overRatio
+                              ? "bg-rose-100 text-rose-800"
+                              : "bg-emerald-100 text-emerald-900"
+                          }`}
+                        >
+                          {rm.presentCount} / {rm.maxChildrenAllowed} cap
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-stone-600">
+                        Target ratio 1:{rm.baseRatio} ({rm.ageBand})
+                      </p>
+                      <div className="flex items-center justify-between pt-1">
+                        <span className="text-xs text-stone-700">
+                          Staff on floor:
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setStaffOnFloor((prev) => ({
+                                ...prev,
+                                [rm.id]: Math.max(
+                                  0,
+                                  Number(prev[rm.id] ?? 1) - 1
+                                ),
+                              }))
+                            }
+                            className="h-7 w-7 rounded-lg border border-stone-300 text-xs font-bold"
                           >
-                            {timer.label}
+                            -
+                          </button>
+                          <span className="w-6 text-center text-xs font-bold">
+                            {rm.staffCount}
                           </span>
                           <button
                             type="button"
                             onClick={() =>
-                              logSleepCheckForLabel(s.childLabel, s.cotIdentifier)
+                              setStaffOnFloor((prev) => ({
+                                ...prev,
+                                [rm.id]: Number(prev[rm.id] ?? 1) + 1,
+                              }))
                             }
-                            className="rounded-lg bg-white border border-indigo-300 px-2 py-0.5 text-[10px] font-semibold text-indigo-900 hover:bg-indigo-100"
+                            className="h-7 w-7 rounded-lg border border-stone-300 text-xs font-bold"
                           >
-                            Log Check Now ✓
+                            +
                           </button>
                         </div>
-                        <p className="text-indigo-800 font-medium">{s.sleepPosition}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                  <div className="lg:col-span-2 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h2 className="text-sm font-bold text-stone-900">
+                        Attendance &amp; Children ({visibleChildrenRoster.length})
+                      </h2>
+                      <button
+                        type="button"
+                        onClick={() => setShowLeaverArchive((v) => !v)}
+                        className="text-xs font-semibold text-stone-700 underline"
+                      >
+                        {showLeaverArchive
+                          ? "Hide Leaver Archive"
+                          : `Leaver Archive (${archivedLeaverRoster.length})`}
+                      </button>
+                    </div>
+
+                    <div className="space-y-2">
+                      {visibleChildrenRoster.map((child) => {
+                        const roomObj = rooms.find((r) => r.id === child.roomId);
+                        return (
+                          <div
+                            key={child.id}
+                            className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs space-y-2"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <span className="font-bold text-stone-900">
+                                  {child.firstName} {child.lastName}
+                                </span>
+                                <span className="ml-2 text-stone-600">
+                                  {roomObj?.name || "Room"} · Allergies:{" "}
+                                  {child.allergies} · PIN: {child.pickupPin}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => handleAttendanceAction(child)}
+                                  className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+                                    child.present
+                                      ? "bg-emerald-100 text-emerald-900"
+                                      : "bg-stone-200 text-stone-800"
+                                  }`}
+                                >
+                                  {child.present
+                                    ? "Present (Sign Out)"
+                                    : "Signed Out (Check In)"}
+                                </button>
+                                {isManagerOrDsl && (
+                                  <button
+                                    type="button"
+                                    onClick={() => startEditingChild(child)}
+                                    className="rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-stone-700"
+                                  >
+                                    Edit
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            {editingChildId === child.id && (
+                              <form
+                                onSubmit={(e) => handleSaveChildEdit(e, child.id)}
+                                className="grid grid-cols-1 sm:grid-cols-4 gap-2 pt-2 border-t border-stone-200"
+                              >
+                                <select
+                                  value={editChildRoomId}
+                                  onChange={(e) =>
+                                    setEditChildRoomId(e.target.value)
+                                  }
+                                  className="rounded-lg border border-stone-300 bg-white px-2 py-1 text-xs"
+                                >
+                                  {rooms.map((r) => (
+                                    <option key={r.id} value={r.id}>
+                                      {r.name}
+                                    </option>
+                                  ))}
+                                </select>
+                                <input
+                                  type="text"
+                                  value={editChildAllergies}
+                                  onChange={(e) =>
+                                    setEditChildAllergies(e.target.value)
+                                  }
+                                  placeholder="Allergies"
+                                  className="rounded-lg border border-stone-300 bg-white px-2 py-1 text-xs"
+                                />
+                                <input
+                                  type="text"
+                                  value={editChildPickupPin}
+                                  onChange={(e) =>
+                                    setEditChildPickupPin(e.target.value)
+                                  }
+                                  placeholder="PIN"
+                                  className="rounded-lg border border-stone-300 bg-white px-2 py-1 text-xs"
+                                />
+                                <button
+                                  type="submit"
+                                  className="rounded-lg bg-stone-900 text-white font-semibold px-3 py-1 text-xs"
+                                >
+                                  Save
+                                </button>
+                              </form>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="space-y-4">
+                    <form
+                      onSubmit={handleAddDailyLog}
+                      className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-2.5"
+                    >
+                      <h2 className="text-sm font-bold text-stone-900">
+                        Quick Daily Log
+                      </h2>
+                      <select
+                        value={quickChildId || activeChildrenRoster[0]?.id || ""}
+                        onChange={(e) => setQuickChildId(e.target.value)}
+                        className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                      >
+                        {activeChildrenRoster.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.firstName} {c.lastName}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        value={quickLogType}
+                        onChange={(e) => setQuickLogType(e.target.value)}
+                        className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                      >
+                        <option value="Nutrition & Hydration">
+                          Nutrition &amp; Hydration
+                        </option>
+                        <option value="EYFS Observation">EYFS Observation</option>
+                        <option value="Care & Wellbeing">
+                          Care &amp; Wellbeing
+                        </option>
+                      </select>
+                      <textarea
+                        rows={2}
+                        required
+                        value={quickNote}
+                        onChange={(e) => setQuickNote(e.target.value)}
+                        placeholder="Quick note..."
+                        className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
+                      />
+                      <button
+                        type="submit"
+                        className="w-full rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold py-2 text-xs"
+                      >
+                        Save Log
+                      </button>
+                    </form>
+
+                    {isManagerOrDsl && (
+                      <form
+                        onSubmit={handleEnrolChild}
+                        className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-2.5"
+                      >
+                        <h2 className="text-sm font-bold text-stone-900">
+                          Enrol Child
+                        </h2>
+                        <div className="grid grid-cols-2 gap-2">
+                          <input
+                            type="text"
+                            required
+                            value={newFirstName}
+                            onChange={(e) => setNewFirstName(e.target.value)}
+                            placeholder="First name"
+                            className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                          />
+                          <input
+                            type="text"
+                            required
+                            value={newLastName}
+                            onChange={(e) => setNewLastName(e.target.value)}
+                            placeholder="Last name"
+                            className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                          />
+                        </div>
+                        <input
+                          type="date"
+                          value={newDob}
+                          onChange={(e) => setNewDob(e.target.value)}
+                          className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                        />
+                        <select
+                          value={newChildRoomId}
+                          onChange={(e) => setNewChildRoomId(e.target.value)}
+                          className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                        >
+                          {rooms.map((r) => (
+                            <option key={r.id} value={r.id}>
+                              {r.name}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          type="text"
+                          value={newAllergies}
+                          onChange={(e) => setNewAllergies(e.target.value)}
+                          placeholder="Allergies (e.g. None)"
+                          className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                        />
+                        <input
+                          type="text"
+                          value={newFundingCode}
+                          onChange={(e) => setNewFundingCode(e.target.value)}
+                          placeholder="Funding code (optional)"
+                          className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                        />
+                        <input
+                          type="text"
+                          value={newPickupPin}
+                          onChange={(e) => setNewPickupPin(e.target.value)}
+                          placeholder="4-digit PIN"
+                          className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                        />
+                        <button
+                          type="submit"
+                          className="w-full rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-semibold py-2 text-xs"
+                        >
+                          Add Child
+                        </button>
+                      </form>
+                    )}
+                  </div>
+                </div>
+
+                {showLeaverArchive && isManagerOrDsl && (
+                  <div className="rounded-2xl border border-amber-200 bg-white p-5 shadow-sm space-y-3">
+                    <h3 className="text-sm font-bold text-stone-900">
+                      Statutory Leaver Archive (Age-25 Retention Lock)
+                    </h3>
+                    <form
+                      onSubmit={handleArchiveChildLeaver}
+                      className="flex flex-wrap gap-2"
+                    >
+                      <select
+                        value={leaverTargetChildId}
+                        onChange={(e) => setLeaverTargetChildId(e.target.value)}
+                        className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                      >
+                        {activeChildrenRoster.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.firstName} {c.lastName}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="date"
+                        value={leaverDate}
+                        onChange={(e) => setLeaverDate(e.target.value)}
+                        className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                      />
+                      <button
+                        type="submit"
+                        className="rounded-xl bg-amber-700 text-white font-semibold px-3 py-2 text-xs"
+                      >
+                        Archive Leaver
+                      </button>
+                    </form>
+                    {archivedLeaverRoster.map((lv) => (
+                      <p key={lv.id} className="text-xs text-stone-700">
+                        <strong>
+                          {lv.firstName} {lv.lastName}
+                        </strong>{" "}
+                        · Left {lv.leaverDate || "—"} · Locked until{" "}
+                        {lv.retentionUntilDate || "Age 25"}
+                      </p>
+                    ))}
+                  </div>
+                )}
+
+                {pinModalChildId && (
+                  <div className="fixed inset-0 z-40 bg-black/40 flex items-center justify-center p-4">
+                    <form
+                      onSubmit={handleConfirmPinCheckOut}
+                      className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-lg space-y-3"
+                    >
+                      <h3 className="text-sm font-bold text-stone-900">
+                        Verify Collection PIN
+                      </h3>
+                      <input
+                        type="text"
+                        required
+                        value={pinEntryInput}
+                        onChange={(e) => setPinEntryInput(e.target.value)}
+                        placeholder="Enter 4-digit PIN"
+                        className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm"
+                      />
+                      <input
+                        type="text"
+                        value={pinCollectedBy}
+                        onChange={(e) => setPinCollectedBy(e.target.value)}
+                        placeholder="Collected by (name)"
+                        className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                      />
+                      {pinVerifyError && (
+                        <p className="text-xs text-rose-700">{pinVerifyError}</p>
+                      )}
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setPinModalChildId(null)}
+                          className="rounded-xl border border-stone-300 px-3 py-1.5 text-xs font-semibold"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          className="rounded-xl bg-emerald-700 text-white px-3 py-1.5 text-xs font-semibold"
+                        >
+                          Confirm Sign Out
+                        </button>
+                      </div>
+                    </form>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {activeTab === "health" && (
+              <div className="space-y-6">
+                <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-sm font-bold text-stone-900">
+                      Incident &amp; Accident Pattern Dashboard
+                    </h2>
+                    <p className="text-xs text-stone-600">
+                      Flags recurring locations and child incident patterns (2+
+                      entries).
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {incidentPatterns.recurringLocations.map((loc) => (
+                      <span
+                        key={loc.label}
+                        className="rounded-full bg-rose-100 text-rose-900 px-3 py-1 text-[11px] font-bold"
+                      >
+                        Hotspot: {loc.label} ({loc.count})
+                      </span>
+                    ))}
+                    {incidentPatterns.recurringChildren.map((ch) => (
+                      <span
+                        key={ch.label}
+                        className="rounded-full bg-amber-100 text-amber-900 px-3 py-1 text-[11px] font-bold"
+                      >
+                        Child Pattern: {ch.label} ({ch.count})
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                  <form
+                    onSubmit={handleAddSleepCheck}
+                    className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3"
+                  >
+                    <h3 className="text-sm font-bold text-stone-900">
+                      Safer Sleep 10-Minute Check
+                    </h3>
+                    <input
+                      type="text"
+                      value={sleepChildLabel}
+                      onChange={(e) => setSleepChildLabel(e.target.value)}
+                      placeholder="Child name"
+                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                    />
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={sleepCotId}
+                        onChange={(e) => setSleepCotId(e.target.value)}
+                        placeholder="Cot / Sleep Mat ID"
+                        className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                      />
+                      <select
+                        value={sleepPosition}
+                        onChange={(e) => setSleepPosition(e.target.value)}
+                        className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                      >
+                        <option value="Supine (On Back) ✓">
+                          Supine (On Back) ✓
+                        </option>
+                        <option value="Settled / Checked">
+                          Settled / Checked
+                        </option>
+                      </select>
+                    </div>
+                    <button
+                      type="submit"
+                      className="rounded-xl bg-stone-900 text-white font-semibold px-4 py-2 text-xs"
+                    >
+                      Log Sleep Check
+                    </button>
+
+                    <div className="space-y-2 pt-2">
+                      {sleepLogs.map((sl) => {
+                        const cd = getSleepCountdownInfo(
+                          sl.createdAtRaw,
+                          nowTick
+                        );
+                        return (
+                          <div
+                            key={sl.id}
+                            className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs flex items-center justify-between gap-2"
+                          >
+                            <div>
+                              <strong>{sl.childLabel}</strong> ({sl.cotIdentifier}
+                              ) ·{" "}
+                              <span
+                                className={
+                                  cd.overdue
+                                    ? "text-rose-700 font-bold"
+                                    : "text-emerald-800 font-semibold"
+                                }
+                              >
+                                {cd.label}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleLogSleepCheckNow(sl)}
+                              className="rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-semibold"
+                            >
+                              Check Now
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </form>
+
+                  <form
+                    onSubmit={handleAddMedication}
+                    className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3"
+                  >
+                    <h3 className="text-sm font-bold text-stone-900">
+                      Medication Administration (MAR)
+                    </h3>
+                    <input
+                      type="text"
+                      value={medChildLabel}
+                      onChange={(e) => setMedChildLabel(e.target.value)}
+                      placeholder="Child name"
+                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                    />
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        required
+                        value={medName}
+                        onChange={(e) => setMedName(e.target.value)}
+                        placeholder="Medication name"
+                        className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                      />
+                      <input
+                        type="text"
+                        required
+                        value={medDosage}
+                        onChange={(e) => setMedDosage(e.target.value)}
+                        placeholder="Dosage"
+                        className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={medAdminBy}
+                        onChange={(e) => setMedAdminBy(e.target.value)}
+                        placeholder="Administered by"
+                        className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                      />
+                      <input
+                        type="text"
+                        value={medWitnessBy}
+                        onChange={(e) => setMedWitnessBy(e.target.value)}
+                        placeholder="Witnessed by"
+                        className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      className="rounded-xl bg-emerald-700 text-white font-semibold px-4 py-2 text-xs"
+                    >
+                      Record MAR Entry
+                    </button>
+                    <div className="space-y-2 pt-2">
+                      {medicationLogs.map((m) => (
+                        <div
+                          key={m.id}
+                          className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs"
+                        >
+                          <strong>{m.childLabel}</strong> · {m.medicationName} (
+                          {m.dosage}) · Admin: {m.administeredBy} · Witness:{" "}
+                          {m.witnessedBy}
+                        </div>
+                      ))}
+                    </div>
+                  </form>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                  <form
+                    onSubmit={handleAddAccident}
+                    className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-2.5"
+                  >
+                    <h3 className="text-sm font-bold text-stone-900">
+                      Log Incident / Accident
+                    </h3>
+                    <select
+                      value={incidentType}
+                      onChange={(e) => setIncidentType(e.target.value)}
+                      className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                    >
+                      {INCIDENT_TYPES.map((t) => (
+                        <option key={t} value={t}>
+                          {t}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={incidentChildId}
+                      onChange={(e) => setIncidentChildId(e.target.value)}
+                      className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                    >
+                      {activeChildrenRoster.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.firstName} {c.lastName}
+                        </option>
+                      ))}
+                    </select>
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={incidentLocation}
+                        onChange={(e) => setIncidentLocation(e.target.value)}
+                        placeholder="Location"
+                        className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                      />
+                      <input
+                        type="date"
+                        value={incidentDate}
+                        onChange={(e) => setIncidentDate(e.target.value)}
+                        className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                      />
+                    </div>
+                    <input
+                      type="text"
+                      value={accInjury}
+                      onChange={(e) => setAccInjury(e.target.value)}
+                      placeholder="Injury / incident summary"
+                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={accFirstAid}
+                      onChange={(e) => setAccFirstAid(e.target.value)}
+                      placeholder="First aid given"
+                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={incidentStaffInvolved}
+                      onChange={(e) =>
+                        setIncidentStaffInvolved(e.target.value)
+                      }
+                      placeholder="Staff involved"
+                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={incidentWitnesses}
+                      onChange={(e) => setIncidentWitnesses(e.target.value)}
+                      placeholder="Witnesses"
+                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={incidentParentNotified}
+                      onChange={(e) =>
+                        setIncidentParentNotified(e.target.value)
+                      }
+                      placeholder="Parent notification details"
+                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={incidentFollowUp}
+                      onChange={(e) => setIncidentFollowUp(e.target.value)}
+                      placeholder="Follow-up action"
+                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={incidentReviewNotes}
+                      onChange={(e) => setIncidentReviewNotes(e.target.value)}
+                      placeholder="Review notes"
+                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={incidentPhotoLabel}
+                      onChange={(e) => setIncidentPhotoLabel(e.target.value)}
+                      placeholder="Photo evidence label (optional)"
+                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                    />
+                    <button
+                      type="submit"
+                      className="w-full rounded-xl bg-rose-700 hover:bg-rose-800 text-white font-semibold py-2 text-xs"
+                    >
+                      Save Incident Report
+                    </button>
+                  </form>
+
+                  <div className="lg:col-span-2 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-sm font-bold text-stone-900">
+                        Incident &amp; Accident Log (
+                        {filteredAccidentReports.length})
+                      </h3>
+                      <select
+                        value={incidentFilterType}
+                        onChange={(e) => setIncidentFilterType(e.target.value)}
+                        className="rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs"
+                      >
+                        <option value="ALL">All Incident Types</option>
+                        {INCIDENT_TYPES.map((t) => (
+                          <option key={t} value={t}>
+                            {t}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      {filteredAccidentReports.map((inc) => (
+                        <div
+                          key={inc.id}
+                          className="rounded-xl border border-stone-200 bg-stone-50 p-3.5 text-xs space-y-1.5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <strong>{inc.childLabel}</strong> ·{" "}
+                              <span className="font-semibold text-rose-800">
+                                {inc.incidentType}
+                              </span>{" "}
+                              · {inc.location} ({inc.incidentDate})
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handlePrintIncidentReport(inc)}
+                                className="rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-semibold"
+                              >
+                                Report PDF
+                              </button>
+                              {!inc.guardianSigned ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleSignAccident(inc.id)}
+                                  className="rounded-lg bg-stone-900 text-white px-2.5 py-1 text-[11px] font-semibold"
+                                >
+                                  Sign Off
+                                </button>
+                              ) : (
+                                <span className="text-emerald-800 font-semibold">
+                                  Signed ({inc.signedByName})
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <p className="text-stone-700">{inc.injurySummary}</p>
+                          <p className="text-stone-600">
+                            First aid: {inc.firstAidGiven}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === "send" && (
+              <div className="space-y-6">
+                <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-bold text-stone-900">
+                    Framework:
+                  </span>
+                  <select
+                    value={frameworkMode}
+                    onChange={(e) => setFrameworkMode(e.target.value)}
+                    className="rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs"
+                  >
+                    <option value="birth_to_5_matters">
+                      Birth to 5 Matters
+                    </option>
+                    <option value="development_matters">
+                      Development Matters
+                    </option>
+                    <option value="custom_setting_doc">
+                      Custom Setting Framework
+                    </option>
+                  </select>
+                  {frameworkMode === "custom_setting_doc" && (
+                    <input
+                      type="text"
+                      value={customFrameworkTitle}
+                      onChange={(e) => setCustomFrameworkTitle(e.target.value)}
+                      placeholder="Custom framework name"
+                      className="rounded-xl border border-stone-300 px-3 py-1.5 text-xs"
+                    />
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                  <form
+                    onSubmit={handleAddObservation}
+                    className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3"
+                  >
+                    <h3 className="text-sm font-bold text-stone-900">
+                      Practitioner Observation
+                    </h3>
+                    <select
+                      value={obsChildId}
+                      onChange={(e) => setObsChildId(e.target.value)}
+                      className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                    >
+                      {activeChildrenRoster.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.firstName} {c.lastName}
+                        </option>
+                      ))}
+                    </select>
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={obsArea}
+                        onChange={(e) => setObsArea(e.target.value)}
+                        placeholder="Developmental area"
+                        className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                      />
+                      <select
+                        value={obsSendArea}
+                        onChange={(e) => setObsSendArea(e.target.value)}
+                        className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                      >
+                        {SEND_AREAS.map((a) => (
+                          <option key={a} value={a}>
+                            {a}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {COETL_GROUPS.map((tag) => {
+                        const sel = obsCoetlTags.includes(tag);
+                        return (
+                          <button
+                            key={tag}
+                            type="button"
+                            onClick={() => toggleCoetlTag(tag)}
+                            className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                              sel
+                                ? "bg-emerald-700 text-white"
+                                : "bg-stone-100 text-stone-700"
+                            }`}
+                          >
+                            {tag}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <textarea
+                      rows={2}
+                      required
+                      value={obsWhatCanDo}
+                      onChange={(e) => setObsWhatCanDo(e.target.value)}
+                      placeholder="What the child can do / strengths..."
+                      className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
+                    />
+                    <input
+                      type="text"
+                      required
+                      value={obsNextSteps}
+                      onChange={(e) => setObsNextSteps(e.target.value)}
+                      placeholder="Next steps..."
+                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                    />
+                    <button
+                      type="submit"
+                      className="rounded-xl bg-emerald-700 text-white font-semibold px-4 py-2 text-xs"
+                    >
+                      Save Observation
+                    </button>
+                  </form>
+
+                  <form
+                    onSubmit={handleSubmitParentHomeObservation}
+                    className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3"
+                  >
+                    <h3 className="text-sm font-bold text-stone-900">
+                      Parent Home Observation Submission
+                    </h3>
+                    <select
+                      value={homeObsChildId}
+                      onChange={(e) => setHomeObsChildId(e.target.value)}
+                      className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                    >
+                      {visibleChildrenRoster.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.firstName} {c.lastName}
+                        </option>
+                      ))}
+                    </select>
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="date"
+                        value={homeObsDate}
+                        onChange={(e) => setHomeObsDate(e.target.value)}
+                        className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                      />
+                      <input
+                        type="text"
+                        value={homeObsArea}
+                        onChange={(e) => setHomeObsArea(e.target.value)}
+                        placeholder="Area"
+                        className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                      />
+                    </div>
+                    <textarea
+                      rows={2}
+                      required
+                      value={homeObsMilestone}
+                      onChange={(e) => setHomeObsMilestone(e.target.value)}
+                      placeholder="Home milestone / what you noticed..."
+                      className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={homeObsIlpNote}
+                      onChange={(e) => setHomeObsIlpNote(e.target.value)}
+                      placeholder="Optional note for ILP / key person"
+                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                    />
+                    <button
+                      type="submit"
+                      className="rounded-xl bg-stone-900 text-white font-semibold px-4 py-2 text-xs"
+                    >
+                      Submit Home Observation
+                    </button>
+                  </form>
+                </div>
+
+                <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-2.5">
+                  <h3 className="text-sm font-bold text-stone-900">
+                    Observations &amp; Approval Queue ({observations.length})
+                  </h3>
+                  {observations.map((obs) => {
+                    const ch = childrenRoster.find((c) => c.id === obs.childId);
+                    return (
+                      <div
+                        key={obs.id}
+                        className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs space-y-1"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <strong>
+                              {ch ? `${ch.firstName} ${ch.lastName}` : "Child"}
+                            </strong>{" "}
+                            · {obs.frameworkUsed} · {obs.developmentalArea}
+                            {obs.sourceType === "parent_home" && (
+                              <span className="ml-2 rounded-full bg-indigo-100 text-indigo-900 px-2 py-0.5 text-[10px] font-bold">
+                                Home Observation (Parent Contribution)
+                              </span>
+                            )}
+                          </div>
+                          {obs.approvalStatus === "pending_approval" &&
+                            isManagerOrDsl && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleApproveHomeObservation(obs.id)
+                                }
+                                className="rounded-lg bg-emerald-700 text-white px-2.5 py-1 text-[11px] font-semibold"
+                              >
+                                Approve
+                              </button>
+                            )}
+                        </div>
+                        <p className="text-stone-700">{obs.whatChildCanDo}</p>
+                        <p className="text-stone-600">
+                          Next steps: {obs.nextSteps}
+                        </p>
                       </div>
                     );
                   })}
                 </div>
-              </div>
 
-              {/* PUSH 4: Dedicated Incident & Accident Log */}
-              <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <AlertTriangle className="h-4 w-4 text-rose-700" />
-                    <h2 className="text-sm font-bold text-stone-900">
-                      Incident &amp; Accident Log
-                    </h2>
-                  </div>
-                  <select
-                    value={incidentFilterType}
-                    onChange={(e) => setIncidentFilterType(e.target.value)}
-                    className="rounded-lg border border-stone-300 bg-white px-2 py-1 text-[10px] font-semibold text-stone-700"
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                  <form
+                    onSubmit={handleAddIlp}
+                    className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-2.5"
                   >
-                    <option value="ALL">All Types</option>
-                    {INCIDENT_TYPES.map((it) => (
-                      <option key={it} value={it}>
-                        {it}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-sm font-bold text-stone-900">
+                        Individual Learning Plan (APDR)
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={handleGenerateAiSencoDraft}
+                        disabled={isGeneratingAiSenco}
+                        className="rounded-lg border border-stone-300 bg-stone-50 px-2.5 py-1 text-[11px] font-semibold"
+                      >
+                        {isGeneratingAiSenco
+                          ? "Drafting..."
+                          : "AI SENCO Co-Pilot Draft"}
+                      </button>
+                    </div>
 
-                <form onSubmit={handleAddAccident} className="space-y-2">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {aiSencoDraft && (
+                      <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3 text-xs space-y-1.5">
+                        <p className="font-bold text-indigo-950">
+                          Draft for {aiSencoDraft.childLabel}
+                        </p>
+                        <p className="text-indigo-900">
+                          Target: {aiSencoDraft.targets}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={handleApplyAiSencoDraft}
+                          className="rounded-lg bg-indigo-700 text-white px-2.5 py-1 text-[11px] font-semibold"
+                        >
+                          Apply Draft
+                        </button>
+                      </div>
+                    )}
+
                     <select
-                      value={newAccidentChildId}
-                      onChange={(e) => setNewAccidentChildId(e.target.value)}
-                      className="rounded-xl border border-stone-300 px-2.5 py-2 text-xs bg-white"
+                      value={ilpChildId}
+                      onChange={(e) => setIlpChildId(e.target.value)}
+                      className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
                     >
                       {activeChildrenRoster.map((c) => (
                         <option key={c.id} value={c.id}>
@@ -3666,1136 +3598,920 @@ export default function APCareLiveApp() {
                       ))}
                     </select>
                     <select
-                      value={newAccidentType}
-                      onChange={(e) => setNewAccidentType(e.target.value)}
-                      className="rounded-xl border border-stone-300 px-2.5 py-2 text-xs bg-white"
+                      value={ilpArea}
+                      onChange={(e) => setIlpArea(e.target.value)}
+                      className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
                     >
-                      {INCIDENT_TYPES.map((it) => (
-                        <option key={it} value={it}>
-                          {it}
+                      {SEND_AREAS.map((a) => (
+                        <option key={a} value={a}>
+                          {a}
                         </option>
                       ))}
                     </select>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <input
-                      type="datetime-local"
-                      value={newAccidentDateTime}
-                      onChange={(e) => setNewAccidentDateTime(e.target.value)}
-                      className="rounded-xl border border-stone-300 px-2.5 py-1.5 text-xs"
-                    />
                     <input
                       type="text"
-                      required
-                      value={newAccidentLocation}
-                      onChange={(e) => setNewAccidentLocation(e.target.value)}
-                      placeholder="Location (e.g. Garden Slide)"
-                      className="rounded-xl border border-stone-300 px-2.5 py-1.5 text-xs"
-                    />
-                  </div>
-
-                  <textarea
-                    rows={2}
-                    required
-                    value={newAccidentInjury}
-                    onChange={(e) => setNewAccidentInjury(e.target.value)}
-                    placeholder="What happened / incident description..."
-                    className="w-full rounded-xl border border-stone-300 p-2 text-xs"
-                  />
-                  <input
-                    type="text"
-                    required
-                    value={newAccidentFirstAid}
-                    onChange={(e) => setNewAccidentFirstAid(e.target.value)}
-                    placeholder="Action taken / paediatric first aid..."
-                    className="w-full rounded-xl border border-stone-300 px-2.5 py-1.5 text-xs"
-                  />
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <input
-                      type="text"
-                      value={newAccidentStaffInvolved}
-                      onChange={(e) =>
-                        setNewAccidentStaffInvolved(e.target.value)
-                      }
-                      placeholder="Staff involved / adults present"
-                      className="rounded-xl border border-stone-300 px-2.5 py-1.5 text-xs"
-                    />
-                    <input
-                      type="text"
-                      value={newAccidentWitnesses}
-                      onChange={(e) => setNewAccidentWitnesses(e.target.value)}
-                      placeholder="Witnesses (optional)"
-                      className="rounded-xl border border-stone-300 px-2.5 py-1.5 text-xs"
-                    />
-                  </div>
-
-                  <input
-                    type="text"
-                    value={newAccidentParentNotified}
-                    onChange={(e) =>
-                      setNewAccidentParentNotified(e.target.value)
-                    }
-                    placeholder="Parent notification (when & how informed)"
-                    className="w-full rounded-xl border border-stone-300 px-2.5 py-1.5 text-xs"
-                  />
-                  <input
-                    type="text"
-                    value={newAccidentFollowUp}
-                    onChange={(e) => setNewAccidentFollowUp(e.target.value)}
-                    placeholder="Follow-up action required"
-                    className="w-full rounded-xl border border-stone-300 px-2.5 py-1.5 text-xs"
-                  />
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <input
-                      type="text"
-                      value={newAccidentReviewNotes}
-                      onChange={(e) => setNewAccidentReviewNotes(e.target.value)}
-                      placeholder="Review / pattern notes"
-                      className="rounded-xl border border-stone-300 px-2.5 py-1.5 text-xs"
-                    />
-                    <input
-                      type="text"
-                      value={newAccidentPhotoLabel}
-                      onChange={(e) => setNewAccidentPhotoLabel(e.target.value)}
-                      placeholder="Photo ref (e.g. graze_01.jpg)"
-                      className="rounded-xl border border-stone-300 px-2.5 py-1.5 text-xs"
-                    />
-                  </div>
-
-                  <button
-                    type="submit"
-                    className="w-full rounded-xl bg-rose-700 hover:bg-rose-800 text-white font-semibold py-2 text-xs"
-                  >
-                    Save Confidential Incident Record
-                  </button>
-                </form>
-
-                <div className="space-y-2.5 pt-2 max-h-[460px] overflow-y-auto">
-                  {filteredAccidentReports.map((a) => (
-                    <div
-                      key={a.id}
-                      className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs space-y-1.5"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-1">
-                        <span className="font-bold text-stone-900">
-                          {a.childLabel}
-                        </span>
-                        <span className="rounded-full bg-rose-100 text-rose-900 px-2 py-0.5 text-[10px] font-bold">
-                          {a.incidentType}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-stone-500">
-                        📍 <strong>{a.location}</strong> · {a.incidentDate || a.time}
-                      </p>
-                      <p className="text-stone-800">{a.injurySummary}</p>
-                      <p className="text-stone-600">
-                        <strong>First Aid / Action:</strong> {a.firstAidGiven}
-                      </p>
-                      {a.staffInvolved && (
-                        <p className="text-[11px] text-stone-600">
-                          <strong>Staff:</strong> {a.staffInvolved}
-                          {a.witnesses ? ` · Witnesses: ${a.witnesses}` : ""}
-                        </p>
-                      )}
-                      {a.parentNotifiedDetails && (
-                        <p className="text-[11px] text-stone-600">
-                          <strong>Parent Notified:</strong>{" "}
-                          {a.parentNotifiedDetails}
-                        </p>
-                      )}
-                      {a.followUpAction && (
-                        <p className="text-[11px] text-indigo-900">
-                          <strong>Follow-Up:</strong> {a.followUpAction}
-                        </p>
-                      )}
-                      {a.photoEvidenceLabel && (
-                        <p className="text-[11px] text-stone-600">
-                          📷 {a.photoEvidenceLabel}
-                        </p>
-                      )}
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-stone-200">
-                        {a.guardianSigned ? (
-                          <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold text-[11px]">
-                            <CheckCircle2 className="h-3.5 w-3.5" /> Signed by{" "}
-                            {a.signedByName}
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => handleSignAccident(a.id)}
-                            className="rounded-lg bg-amber-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-800"
-                          >
-                            Parent Digital Sign-Off
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => handlePrintIncidentReport(a)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-stone-700 hover:bg-stone-100"
-                        >
-                          <Printer className="h-3 w-3" /> Report PDF
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Two-Witness MAR */}
-              <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
-                <h3 className="text-sm font-bold text-stone-900">
-                  Transparent Funded & TFC Invoicing
-                </h3>
-                {canManageCrud && (
-                  <form onSubmit={handleCreateInvoice} className="space-y-2.5">
-                    <input
-                      type="text"
-                      required
-                      value={newInvFamily}
-                      onChange={(e) => setNewInvFamily(e.target.value)}
-                      placeholder="Family Label (e.g. Pendleton Family)"
+                      value={ilpStrengths}
+                      onChange={(e) => setIlpStrengths(e.target.value)}
+                      placeholder="Strengths"
                       className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
                     />
-                    <div className="grid grid-cols-3 gap-2">
-                      <input
-                        type="number"
-                        value={newInvGross}
-                        onChange={(e) => setNewInvGross(e.target.value)}
-                        placeholder="Gross"
-                        className="rounded-xl border border-stone-300 px-2.5 py-2 text-xs"
-                      />
-                      <input
-                        type="number"
-                        value={newInvFunded}
-                        onChange={(e) => setNewInvFunded(e.target.value)}
-                        placeholder="Funded"
-                        className="rounded-xl border border-stone-300 px-2.5 py-2 text-xs"
-                      />
-                      <input
-                        type="number"
-                        value={newInvTfc}
-                        onChange={(e) => setNewInvTfc(e.target.value)}
-                        placeholder="TFC Credit"
-                        className="rounded-xl border border-stone-300 px-2.5 py-2 text-xs"
-                      />
-                    </div>
+                    <input
+                      type="text"
+                      required
+                      value={ilpTargets}
+                      onChange={(e) => setIlpTargets(e.target.value)}
+                      placeholder="SMART targets"
+                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={ilpStrategies}
+                      onChange={(e) => setIlpStrategies(e.target.value)}
+                      placeholder="Strategies"
+                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={ilpProvision}
+                      onChange={(e) => setIlpProvision(e.target.value)}
+                      placeholder="Provision summary"
+                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                    />
                     <button
                       type="submit"
-                      className="w-full rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-semibold py-2 text-xs"
+                      className="rounded-xl bg-emerald-700 text-white font-semibold px-4 py-2 text-xs"
                     >
-                      Issue Transparent Invoice
+                      Save ILP
                     </button>
                   </form>
-                )}
-                <div className="space-y-2.5">
-                  {invoices.map((inv) => (
-                    <div
-                      key={inv.id}
-                      className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs space-y-1"
-                    >
-                      <div className="flex justify-between font-bold text-stone-900">
-                        <span>
-                          {inv.invoiceNumber} · {inv.familyLabel}
-                        </span>
-                        <span className="text-emerald-800">
-                          Net {currency}
-                          {inv.netDue.toFixed(2)}
-                        </span>
-                      </div>
-                      <p className="text-stone-500">
-                        Gross {currency}
-                        {inv.grossFee.toFixed(2)} − Funded {currency}
-                        {inv.fundedDeduction.toFixed(2)} − TFC {currency}
-                        {inv.tfcCredit.toFixed(2)} · Status: {inv.status}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              </div>
 
-              {/* Two-Way Direct Messaging */}
-              <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm flex flex-col justify-between space-y-4">
-                <div className="space-y-3">
-                  <h3 className="text-sm font-bold text-stone-900">
-                    Two-Way Parent ↔ Room Direct Messaging
-                  </h3>
-                  <div className="space-y-2 max-h-[280px] overflow-y-auto">
-                    {messages.map((m) => (
-                      <div
-                        key={m.id}
-                        className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs"
-                      >
-                        <div className="flex justify-between font-semibold text-stone-900">
-                          <span>{m.senderName}</span>
-                          <span className="text-[10px] text-stone-500">{m.time}</span>
-                        </div>
-                        <p className="text-stone-700 mt-1">{m.messageText}</p>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-                <form onSubmit={handleSendMessage} className="flex gap-2">
-                  <input
-                    type="text"
-                    value={newMessageText}
-                    onChange={(e) => setNewMessageText(e.target.value)}
-                    placeholder="Send a room update or reply to parents..."
-                    className="flex-1 rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                  />
-                  <button
-                    type="submit"
-                    className="inline-flex items-center gap-1 rounded-xl bg-amber-700 hover:bg-amber-800 text-white font-semibold px-3.5 py-2 text-xs"
-                  >
-                    <Send className="h-3.5 w-3.5" /> Send
-                  </button>
-                </form>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* ================================================================ */}
-        {/* TAB 4B: BANK STAFF COVER MARKETPLACE                              */}
-        {/* ================================================================ */}
-        {activeTab === "bank_cover" && (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {canManageCrud && (
-              <form
-                onSubmit={handlePostBankShift}
-                className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3"
-              >
-                <h2 className="text-sm font-bold text-stone-900">
-                  Post Urgent Ratio Cover Shift
-                </h2>
-                <input
-                  type="text"
-                  required
-                  value={newShiftRoom}
-                  onChange={(e) => setNewShiftRoom(e.target.value)}
-                  placeholder="Room Name"
-                  className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                />
-                <input
-                  type="text"
-                  required
-                  value={newShiftWindow}
-                  onChange={(e) => setNewShiftWindow(e.target.value)}
-                  placeholder="Date & Time Window"
-                  className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                />
-                <input
-                  type="number"
-                  step="0.5"
-                  required
-                  value={newShiftRate}
-                  onChange={(e) => setNewShiftRate(e.target.value)}
-                  placeholder="Hourly Rate"
-                  className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                />
-                <button
-                  type="submit"
-                  className="w-full rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-semibold py-2 text-xs"
-                >
-                  Publish to Vetted Bank Staff
-                </button>
-              </form>
-            )}
-            <div className="lg:col-span-2 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3">
-              <h2 className="text-sm font-bold text-stone-900">
-                Open & Accepted Bank Cover Shifts ({bankShifts.length})
-              </h2>
-              {bankShifts.length === 0 ? (
-                <p className="text-xs text-stone-500">No bank cover shifts posted.</p>
-              ) : (
-                <div className="space-y-2.5">
-                  {bankShifts.map((bs) => (
-                    <div
-                      key={bs.id}
-                      className="rounded-xl border border-stone-200 bg-stone-50 p-3 flex items-center justify-between gap-3 text-xs"
-                    >
-                      <div>
-                        <p className="font-bold text-stone-900">
-                          {bs.roomName} · {bs.shiftWindow}
-                        </p>
-                        <p className="text-stone-600">
-                          Rate: {currency}
-                          {bs.hourlyRate.toFixed(2)}/hr · Status:{" "}
-                          <strong>{bs.status}</strong>
-                        </p>
-                      </div>
-                      {bs.status === "Open" &&
-                        ["candidate", "site_owner"].includes(currentUser.role) && (
-                          <button
-                            type="button"
-                            onClick={() => handleAcceptBankShift(bs.id)}
-                            className="rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold px-3 py-1.5 text-xs"
-                          >
-                            Accept Shift ✓
-                          </button>
-                        )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* ================================================================ */}
-        {/* TAB 4C: DEDICATED PARENT / GUARDIAN PORTAL + HOME OBSERVATIONS    */}
-        {/* ================================================================ */}
-        {activeTab === "guardian_portal" && (
-          <div className="space-y-6">
-            <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-5 flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <span className="inline-block rounded-full bg-amber-200/80 px-2.5 py-0.5 text-[10px] font-bold uppercase text-amber-950">
-                  Parent & Guardian Home View
-                </span>
-                <h2 className="text-base font-bold text-stone-900 mt-1">
-                  Welcome, {currentUser.name} · {activeSetting.name}
-                </h2>
-                <p className="text-xs text-stone-600">
-                  Share home observations & photos, view your child&apos;s daily care
-                  updates, manage your 4-digit Collection PIN, and digitally sign
-                  accident forms.
-                </p>
-              </div>
-            </div>
-
-            {guardianChildren.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-stone-300 bg-white p-8 text-center text-xs text-stone-500">
-                No child profile is linked to your guardian account yet. Please
-                enrol a child on the Floor tab first.
-              </div>
-            ) : (
-              <div className="space-y-6">
-                {/* PUSH 1: Parent Home Observation Submission Form */}
-                <form
-                  onSubmit={handleSubmitParentHomeObservation}
-                  className="rounded-2xl border border-emerald-200 bg-gradient-to-r from-emerald-50/70 via-white to-amber-50/50 p-5 shadow-sm space-y-3"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <Camera className="h-4 w-4 text-emerald-700" />
+                  <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-2.5">
+                    <div className="flex items-center justify-between">
                       <h3 className="text-sm font-bold text-stone-900">
-                        Share a Home Observation with Key Person
+                        Active ILPs (
+                        {ilpPlans.filter((p) => !p.isArchived).length})
                       </h3>
+                      <button
+                        type="button"
+                        onClick={() => setShowArchivedIlps((v) => !v)}
+                        className="text-xs underline text-stone-600"
+                      >
+                        {showArchivedIlps ? "Hide Archived" : "Show Archived"}
+                      </button>
                     </div>
-                    <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold text-emerald-900">
-                      Tagged as Home Observation · Reviewed by Key Person
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                    <select
-                      value={homeObsChildId || guardianChildren[0]?.id || ""}
-                      onChange={(e) => setHomeObsChildId(e.target.value)}
-                      className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
-                    >
-                      {guardianChildren.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          Child: {c.firstName} {c.lastName}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="date"
-                      value={homeObsDate}
-                      onChange={(e) => setHomeObsDate(e.target.value)}
-                      className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
-                    />
-                    <select
-                      value={homeObsDevArea}
-                      onChange={(e) => setHomeObsDevArea(e.target.value)}
-                      className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
-                    >
-                      {DEVELOPMENTAL_AREAS.map((area) => (
-                        <option key={area} value={area}>
-                          {area}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <textarea
-                    rows={2}
-                    required
-                    value={homeObsText}
-                    onChange={(e) => setHomeObsText(e.target.value)}
-                    placeholder="What has your child been doing at home? (e.g. Started putting their shoes on independently...)"
-                    className="w-full rounded-xl border border-stone-300 bg-white p-2.5 text-xs"
-                  />
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <input
-                      type="text"
-                      value={homeObsIlpNote}
-                      onChange={(e) => setHomeObsIlpNote(e.target.value)}
-                      placeholder="Optional note for ILP review / next steps..."
-                      className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
-                    />
-                    <input
-                      type="text"
-                      value={homeObsPhotoLabel}
-                      onChange={(e) => setHomeObsPhotoLabel(e.target.value)}
-                      placeholder="Photograph / video label (e.g. shoes_photo.jpg)"
-                      className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
-                    />
-                  </div>
-                  <div className="flex justify-end">
-                    <button
-                      type="submit"
-                      className="rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold px-4 py-2 text-xs"
-                    >
-                      Submit Home Observation
-                    </button>
-                  </div>
-
-                  {guardianHomeObservations.length > 0 && (
-                    <div className="border-t border-emerald-200 pt-3 space-y-2">
-                      <p className="text-[11px] font-bold text-emerald-950">
-                        Your Recent Home Observations
-                      </p>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        {guardianHomeObservations.slice(0, 4).map((ho) => (
+                    {ilpPlans
+                      .filter((p) => (showArchivedIlps ? true : !p.isArchived))
+                      .map((plan) => {
+                        const ch = childrenRoster.find(
+                          (c) => c.id === plan.childId
+                        );
+                        return (
                           <div
-                            key={ho.id}
-                            className="rounded-xl border border-emerald-200 bg-white p-2.5 text-xs space-y-1"
+                            key={plan.id}
+                            className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs space-y-1.5"
                           >
                             <div className="flex items-center justify-between gap-2">
-                              <span className="font-semibold text-stone-900">
-                                {ho.developmentalArea}
-                              </span>
-                              <span
-                                className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                                  ho.approvalStatus === "approved"
-                                    ? "bg-emerald-100 text-emerald-900"
-                                    : "bg-amber-100 text-amber-900"
-                                }`}
-                              >
-                                {ho.approvalStatus === "approved"
-                                  ? "Added to Learning Journey ✓"
-                                  : "Awaiting Key Person Review"}
+                              <strong>
+                                {ch
+                                  ? `${ch.firstName} ${ch.lastName}`
+                                  : "Child"}{" "}
+                                · {plan.areaOfNeed}
+                              </strong>
+                              <span className="rounded-full bg-stone-200 px-2 py-0.5 text-[10px] font-bold">
+                                Stage: {plan.apdrStage}
                               </span>
                             </div>
-                            <p className="text-stone-700">{ho.whatChildCanDo}</p>
-                            <p className="text-[10px] text-stone-500">
-                              {ho.observationDate} · {ho.frameworkUsed}
+                            <p className="text-stone-700">{plan.targets}</p>
+                            <div className="flex flex-wrap gap-2 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => handleAdvanceApdrStage(plan)}
+                                className="rounded-lg bg-stone-900 text-white px-2.5 py-1 text-[11px] font-semibold"
+                              >
+                                Advance APDR
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleToggleArchiveIlp(plan)}
+                                className="rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-semibold"
+                              >
+                                {plan.isArchived ? "Unarchive" : "Archive"}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === "provision_maps" && (
+              <div className="space-y-6">
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setProvisionSubTab("individual")}
+                    className={`rounded-xl px-3.5 py-2 text-xs font-semibold ${
+                      provisionSubTab === "individual"
+                        ? "bg-stone-900 text-white"
+                        : "bg-white border border-stone-200 text-stone-700"
+                    }`}
+                  >
+                    Individual Child Map
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setProvisionSubTab("overview")}
+                    className={`rounded-xl px-3.5 py-2 text-xs font-semibold ${
+                      provisionSubTab === "overview"
+                        ? "bg-stone-900 text-white"
+                        : "bg-white border border-stone-200 text-stone-700"
+                    }`}
+                  >
+                    Setting-Wide Overview &amp; Gaps
+                  </button>
+                </div>
+
+                {provisionSubTab === "individual" ? (
+                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    <form
+                      onSubmit={handleAddProvisionRecord}
+                      className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-2.5"
+                    >
+                      <h2 className="text-sm font-bold text-stone-900">
+                        Add Provision Intervention
+                      </h2>
+                      <select
+                        value={provChildId}
+                        onChange={(e) => setProvChildId(e.target.value)}
+                        className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                      >
+                        {activeChildrenRoster.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.firstName} {c.lastName}
+                          </option>
+                        ))}
+                      </select>
+                      <div className="grid grid-cols-2 gap-2">
+                        <select
+                          value={provAreaOfNeed}
+                          onChange={(e) => setProvAreaOfNeed(e.target.value)}
+                          className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                        >
+                          {SEND_AREAS.map((a) => (
+                            <option key={a} value={a}>
+                              {a}
+                            </option>
+                          ))}
+                        </select>
+                        <select
+                          value={provTier}
+                          onChange={(e) => setProvTier(e.target.value)}
+                          className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                        >
+                          {PROVISION_TIERS.map((t) => (
+                            <option key={t} value={t}>
+                              {t}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <input
+                        type="text"
+                        required
+                        value={provDesc}
+                        onChange={(e) => setProvDesc(e.target.value)}
+                        placeholder="Intervention / support description"
+                        className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                      />
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          value={provFreq}
+                          onChange={(e) => setProvFreq(e.target.value)}
+                          placeholder="Frequency"
+                          className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                        />
+                        <input
+                          type="text"
+                          value={provDuration}
+                          onChange={(e) => setProvDuration(e.target.value)}
+                          placeholder="Duration"
+                          className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          value={provCost}
+                          onChange={(e) => setProvCost(e.target.value)}
+                          placeholder={`Cost (${currency})`}
+                          className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                        />
+                        <select
+                          value={provImpact}
+                          onChange={(e) => setProvImpact(e.target.value)}
+                          className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                        >
+                          {IMPACT_STATUSES.map((st) => (
+                            <option key={st} value={st}>
+                              {st}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <input
+                        type="text"
+                        value={provImpactEvidence}
+                        onChange={(e) => setProvImpactEvidence(e.target.value)}
+                        placeholder="Evidence of impact"
+                        className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                      />
+                      <button
+                        type="submit"
+                        className="w-full rounded-xl bg-emerald-700 text-white font-semibold py-2 text-xs"
+                      >
+                        Save Provision Record
+                      </button>
+                    </form>
+
+                    <div className="lg:col-span-2 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-2.5">
+                      <h2 className="text-sm font-bold text-stone-900">
+                        Provision Records ({provisionRecords.length})
+                      </h2>
+                      {provisionRecords.map((rec) => {
+                        const ch = childrenRoster.find(
+                          (c) => c.id === rec.childId
+                        );
+                        return (
+                          <div
+                            key={rec.id}
+                            className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs space-y-1.5"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <strong>
+                                  {ch
+                                    ? `${ch.firstName} ${ch.lastName}`
+                                    : "Child"}
+                                </strong>{" "}
+                                · {rec.provisionTier} · {rec.areaOfNeed}
+                              </div>
+                              <select
+                                value={rec.impactStatus}
+                                onChange={(e) =>
+                                  handleUpdateProvisionImpact(
+                                    rec.id,
+                                    e.target.value
+                                  )
+                                }
+                                className="rounded-lg border border-stone-300 bg-white px-2 py-1 text-[11px]"
+                              >
+                                {IMPACT_STATUSES.map((st) => (
+                                  <option key={st} value={st}>
+                                    {st}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <p className="text-stone-700">
+                              {rec.supportDescription} ({rec.frequency},{" "}
+                              {rec.duration}) · {currency}
+                              {Number(rec.costAmount || 0).toFixed(2)}
                             </p>
                           </div>
-                        ))}
-                      </div>
+                        );
+                      })}
                     </div>
-                  )}
-                </form>
-
-                {/* Guardian Child Cards, Daily Care & Invoices */}
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                  </div>
+                ) : (
                   <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
-                    <div className="flex items-center gap-2">
-                      <KeyRound className="h-4 w-4 text-amber-700" />
-                      <h3 className="text-sm font-bold text-stone-900">
-                        My Child & Collection PIN
-                      </h3>
-                    </div>
-                    {guardianChildren.map((child) => (
-                      <div
-                        key={child.id}
-                        className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs space-y-2"
-                      >
-                        <p className="font-bold text-stone-900">
-                          {child.firstName} {child.lastName}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                      <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
+                        <p className="text-[11px] text-stone-500 uppercase">
+                          Total Provision Cost
                         </p>
-                        <p className="text-stone-600">
-                          Current Collection PIN: <strong>{child.pickupPin}</strong>
+                        <p className="text-xl font-bold text-stone-900">
+                          {currency}
+                          {settingWideProvisionSummary.totalCost.toFixed(2)}
                         </p>
-                        <div className="flex gap-1.5">
-                          <input
-                            type="text"
-                            maxLength={4}
-                            value={guardianPinEdits[child.id] || ""}
-                            onChange={(e) =>
-                              setGuardianPinEdits((prev) => ({
-                                ...prev,
-                                [child.id]: e.target.value,
-                              }))
-                            }
-                            placeholder="New 4-digit PIN"
-                            className="flex-1 rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-xs"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => handleUpdateGuardianPin(child.id)}
-                            className="rounded-lg bg-stone-900 text-white px-2.5 py-1 text-[11px] font-semibold"
-                          >
-                            Update
-                          </button>
-                        </div>
                       </div>
-                    ))}
+                      <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
+                        <p className="text-[11px] text-stone-500 uppercase">
+                          Impact Effectiveness
+                        </p>
+                        <p className="text-xl font-bold text-emerald-900">
+                          {settingWideProvisionSummary.effectivenessPct}%
+                        </p>
+                      </div>
+                      <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
+                        <p className="text-[11px] text-stone-500 uppercase">
+                          Uncovered SEND Areas
+                        </p>
+                        <p className="text-xl font-bold text-amber-900">
+                          {settingWideProvisionSummary.uncoveredSendAreas.length}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1 text-xs">
+                      <p className="font-bold text-stone-900">
+                        SENCO Gap Analysis
+                      </p>
+                      {settingWideProvisionSummary.uncoveredSendAreas.map(
+                        (area) => (
+                          <p key={area} className="text-amber-900">
+                            • No provision logged yet for SEND area: {area}
+                          </p>
+                        )
+                      )}
+                      {settingWideProvisionSummary.ilpChildrenMissingProvision.map(
+                        (c) => (
+                          <p key={c.id} className="text-rose-800">
+                            • Active ILP child missing provision record:{" "}
+                            {c.firstName} {c.lastName}
+                          </p>
+                        )
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {activeTab === "one_page_profiles" && (
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <form
+                  onSubmit={(e) => handleSaveOnePageProfile(e, false)}
+                  className="lg:col-span-2 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-sm font-bold text-stone-900">
+                      One Page Profile (All About Me)
+                    </h2>
+                    <select
+                      value={oppChildId || activeChildrenRoster[0]?.id || ""}
+                      onChange={(e) => {
+                        setOppChildId(e.target.value);
+                        setViewingOppVersionId(null);
+                      }}
+                      className="rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs"
+                    >
+                      {visibleChildrenRoster.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.firstName} {c.lastName}
+                        </option>
+                      ))}
+                    </select>
                   </div>
 
-                  <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3">
-                    <h3 className="text-sm font-bold text-stone-900">
-                      Daily Care & Accident Sign-Offs
-                    </h3>
-                    {accidentReports.slice(0, 3).map((a) => (
-                      <div
-                        key={a.id}
-                        className="rounded-xl border border-rose-200 bg-rose-50/50 p-3 text-xs space-y-1"
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={oppPreferredName}
+                      onChange={(e) => setOppPreferredName(e.target.value)}
+                      placeholder="Preferred name / nickname"
+                      className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={oppPhotoLabel}
+                      onChange={(e) => setOppPhotoLabel(e.target.value)}
+                      placeholder="Photo / avatar label"
+                      className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                    />
+                  </div>
+
+                  <textarea
+                    rows={2}
+                    value={oppAdmired}
+                    onChange={(e) => setOppAdmired(e.target.value)}
+                    placeholder="What people like & admire about me..."
+                    className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
+                  />
+                  <textarea
+                    rows={2}
+                    value={oppImportant}
+                    onChange={(e) => setOppImportant(e.target.value)}
+                    placeholder="What is important to me..."
+                    className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
+                  />
+                  <textarea
+                    rows={2}
+                    value={oppCommunicate}
+                    onChange={(e) => setOppCommunicate(e.target.value)}
+                    placeholder="How I communicate..."
+                    className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
+                  />
+                  <textarea
+                    rows={2}
+                    value={oppSupport}
+                    onChange={(e) => setOppSupport(e.target.value)}
+                    placeholder="How best to support me..."
+                    className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={oppDifficult}
+                      onChange={(e) => setOppDifficult(e.target.value)}
+                      placeholder="Things I may find difficult"
+                      className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={oppCalming}
+                      onChange={(e) => setOppCalming(e.target.value)}
+                      placeholder="What helps when upset / overwhelmed"
+                      className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <input
+                    type="text"
+                    value={oppFamilyViews}
+                    onChange={(e) => setOppFamilyViews(e.target.value)}
+                    placeholder="My views & my family's views"
+                    className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                  />
+
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      type="submit"
+                      className="rounded-xl bg-emerald-700 text-white font-semibold px-4 py-2 text-xs"
+                    >
+                      Save Profile
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => handleSaveOnePageProfile(e, true)}
+                      className="rounded-xl bg-stone-900 text-white font-semibold px-4 py-2 text-xs"
+                    >
+                      Save New Version
+                    </button>
+                    {displayedOppProfile && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handlePrintOnePageProfile(
+                            displayedOppProfile,
+                            selectedOppChild
+                          )
+                        }
+                        className="rounded-xl border border-stone-300 bg-white px-4 py-2 text-xs font-semibold"
                       >
-                        <p className="font-bold text-stone-900">
-                          {a.childLabel} · {a.time}
-                        </p>
-                        <p className="text-stone-700">{a.injurySummary}</p>
-                        {!a.guardianSigned ? (
+                        Print / Export PDF
+                      </button>
+                    )}
+                  </div>
+                </form>
+
+                <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3">
+                  <h3 className="text-sm font-bold text-stone-900">
+                    Retained Version History ({oppVersionsForChild.length})
+                  </h3>
+                  {oppVersionsForChild.map((v) => (
+                    <button
+                      key={v.id}
+                      type="button"
+                      onClick={() => setViewingOppVersionId(v.id)}
+                      className={`w-full text-left rounded-xl border p-3 text-xs ${
+                        displayedOppProfile?.id === v.id
+                          ? "border-emerald-600 bg-emerald-50/50"
+                          : "border-stone-200 bg-stone-50"
+                      }`}
+                    >
+                      <p className="font-bold text-stone-900">
+                        Version {v.versionNumber} · {v.createdAt}
+                      </p>
+                      <p className="text-stone-600">By {v.updatedBy}</p>
+                    </button>
+                  ))}
+                  {displayedOppProfile && (
+                    <div className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs space-y-1">
+                      <p className="font-bold text-stone-900">
+                        Preview (v{displayedOppProfile.versionNumber})
+                      </p>
+                      <p>{displayedOppProfile.admiredQualities}</p>
+                      <p>{displayedOppProfile.howBestToSupport}</p>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {activeTab === "family" && (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div className="space-y-4">
+                  <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3">
+                    <h2 className="text-sm font-bold text-stone-900">
+                      Invoices ({invoices.length})
+                    </h2>
+                    {invoices.map((inv) => (
+                      <div
+                        key={inv.id}
+                        className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs flex items-center justify-between"
+                      >
+                        <div>
+                          <strong>{inv.invoiceNumber}</strong> ·{" "}
+                          {inv.familyLabel} · Net Due: {currency}
+                          {Number(inv.netDue).toFixed(2)} ({inv.status})
+                        </div>
+                        {inv.status !== "Paid" && (
                           <button
                             type="button"
-                            onClick={() => handleSignAccident(a.id)}
-                            className="rounded-lg bg-amber-700 text-white px-2.5 py-1 text-[11px] font-semibold"
+                            onClick={() => handleMarkInvoicePaid(inv.id)}
+                            className="rounded-lg bg-emerald-700 text-white px-2.5 py-1 text-[11px] font-semibold"
                           >
-                            Sign Digitally ✓
+                            Mark Paid ✓
                           </button>
-                        ) : (
-                          <span className="text-emerald-700 font-semibold">
-                            Signed ✓
-                          </span>
                         )}
                       </div>
                     ))}
-                    {dailyLogs.slice(0, 4).map((dl) => (
-                      <div
-                        key={dl.id}
-                        className="rounded-xl border border-stone-200 bg-stone-50 p-2.5 text-xs"
-                      >
-                        <p className="font-semibold text-stone-900">
-                          {dl.logType} · {dl.createdAt}
-                        </p>
-                        <p className="text-stone-600">{dl.note}</p>
-                      </div>
-                    ))}
                   </div>
 
-                  <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3">
+                  <form
+                    onSubmit={handleRequestExtraSession}
+                    className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-2.5"
+                  >
                     <h3 className="text-sm font-bold text-stone-900">
-                      Family Invoices
+                      Extra Session Request
                     </h3>
-                    {invoices.length === 0 ? (
-                      <p className="text-xs text-stone-500">No invoices issued yet.</p>
-                    ) : (
-                      invoices.map((inv) => (
+                    <select
+                      value={reqChildId}
+                      onChange={(e) => setReqChildId(e.target.value)}
+                      className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                    >
+                      {visibleChildrenRoster.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.firstName} {c.lastName}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      value={reqSessionText}
+                      onChange={(e) => setReqSessionText(e.target.value)}
+                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                    />
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={reqFee}
+                      onChange={(e) => setReqFee(e.target.value)}
+                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                    />
+                    <button
+                      type="submit"
+                      className="rounded-xl bg-stone-900 text-white font-semibold px-4 py-2 text-xs"
+                    >
+                      Request Session
+                    </button>
+                    {extraRequests.map((ex) => (
+                      <div
+                        key={ex.id}
+                        className="rounded-xl border border-stone-200 bg-stone-50 p-2.5 text-xs flex items-center justify-between"
+                      >
+                        <span>
+                          {ex.requestedSession} ({currency}
+                          {ex.fee.toFixed(2)}) · {ex.status}
+                        </span>
+                        {isManagerOrDsl && ex.status === "Pending" && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleUpdateExtraSessionStatus(
+                                ex.id,
+                                "Approved & Billed"
+                              )
+                            }
+                            className="rounded-lg bg-emerald-700 text-white px-2 py-0.5 text-[10px] font-semibold"
+                          >
+                            Approve
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </form>
+                </div>
+
+                <div className="space-y-4">
+                  <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3">
+                    <h2 className="text-sm font-bold text-stone-900">
+                      Direct Messages ({messages.length})
+                    </h2>
+                    <div className="space-y-2 max-h-60 overflow-y-auto">
+                      {messages.map((m) => (
                         <div
-                          key={inv.id}
-                          className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs space-y-1"
+                          key={m.id}
+                          className="rounded-xl border border-stone-200 bg-stone-50 p-2.5 text-xs"
                         >
-                          <div className="flex justify-between font-bold text-stone-900">
-                            <span>{inv.invoiceNumber}</span>
-                            <span>
-                              {currency}
-                              {inv.netDue.toFixed(2)}
-                            </span>
-                          </div>
-                          <p className="text-stone-500">Status: {inv.status}</p>
+                          <strong>{m.senderName}</strong> ({m.createdAt}):{" "}
+                          {m.text}
                         </div>
-                      ))
+                      ))}
+                    </div>
+                    <form onSubmit={handleSendMessage} className="flex gap-2">
+                      <input
+                        type="text"
+                        value={newMessageText}
+                        onChange={(e) => setNewMessageText(e.target.value)}
+                        placeholder="Write a message..."
+                        className="flex-1 rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                      />
+                      <button
+                        type="submit"
+                        className="rounded-xl bg-emerald-700 text-white font-semibold px-4 py-2 text-xs"
+                      >
+                        Send
+                      </button>
+                    </form>
+                  </div>
+
+                  <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-2.5">
+                    <h3 className="text-sm font-bold text-stone-900">
+                      Friday Family Digest
+                    </h3>
+                    <div className="flex gap-2">
+                      <select
+                        value={digestChildId}
+                        onChange={(e) => setDigestChildId(e.target.value)}
+                        className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                      >
+                        {activeChildrenRoster.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.firstName} {c.lastName}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="text"
+                        value={digestLanguage}
+                        onChange={(e) => setDigestLanguage(e.target.value)}
+                        className="rounded-xl border border-stone-300 px-3 py-2 text-xs w-28"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleGenerateFridayDigest}
+                        className="rounded-xl bg-stone-900 text-white font-semibold px-3 py-2 text-xs"
+                      >
+                        Generate
+                      </button>
+                    </div>
+                    {generatedDigest && (
+                      <p className="rounded-xl bg-stone-50 border border-stone-200 p-3 text-xs text-stone-800">
+                        {generatedDigest}
+                      </p>
                     )}
                   </div>
                 </div>
               </div>
             )}
-          </div>
-        )}
 
-        {/* ================================================================ */}
-        {/* TAB 5: DSL SAFEGUARDING VAULT, SCR TRAFFIC LIGHTS & AUDIT TRAIL   */}
-        {/* ================================================================ */}
-        {activeTab === "safeguarding" && (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* DSL Safeguarding Vault */}
-            <div className="rounded-2xl border border-rose-200 bg-white p-5 shadow-sm space-y-4">
-              <div className="flex items-center gap-2">
-                <Lock className="h-4 w-4 text-rose-700" />
-                <h2 className="text-sm font-bold text-stone-900">
-                  Restricted DSL Safeguarding Vault
-                </h2>
-              </div>
-              {!canManageCrud ? (
-                <p className="text-xs text-rose-800 bg-rose-50 rounded-xl p-3">
-                  Access restricted to Designated Safeguarding Lead (DSL) and Site
-                  Owner accounts at PostgreSQL RLS level.
-                </p>
-              ) : (
-                <>
-                  <form onSubmit={handleAddSafeguarding} className="space-y-2.5">
-                    <input
-                      type="text"
-                      required
-                      maxLength={4}
-                      value={newSgInitials}
-                      onChange={(e) => setNewSgInitials(e.target.value)}
-                      placeholder="Child Initials (e.g. A.P.)"
-                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                    />
-                    <input
-                      type="text"
-                      value={newSgZone}
-                      onChange={(e) => setNewSgZone(e.target.value)}
-                      placeholder="Body Map Zone / Concern Category"
-                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                    />
-                    <textarea
-                      rows={3}
-                      required
-                      value={newSgNote}
-                      onChange={(e) => setNewSgNote(e.target.value)}
-                      placeholder="Factual chronology note..."
-                      className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
-                    />
-                    <button
-                      type="submit"
-                      className="w-full rounded-xl bg-rose-700 hover:bg-rose-800 text-white font-semibold py-2 text-xs"
-                    >
-                      Seal DSL Chronology Entry
-                    </button>
-                  </form>
-                  <div className="space-y-2 pt-2">
-                    {safeguardingRecords.map((sg) => (
-                      <div
-                        key={sg.id}
-                        className="rounded-xl border border-rose-200 bg-rose-50/50 p-3 text-xs space-y-1"
-                      >
-                        <div className="flex justify-between font-bold text-rose-950">
-                          <span>Child: {sg.childInitials}</span>
-                          <span className="text-[10px]">{sg.createdAt}</span>
-                        </div>
-                        <p className="font-semibold text-stone-800">
-                          {sg.anatomicalZone}
-                        </p>
-                        <p className="text-stone-700">{sg.chronologyNote}</p>
-                      </div>
-                    ))}
-                  </div>
-                </>
-              )}
-            </div>
-
-            {/* Single Central Record (SCR) with Traffic-Light Alerts */}
-            <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
-              <div className="flex items-center gap-2">
-                <Users className="h-4 w-4 text-emerald-700" />
-                <h2 className="text-sm font-bold text-stone-900">
-                  Single Central Record (SCR) & Expiry Alerts
-                </h2>
-              </div>
-              {canManageCrud && (
-                <form onSubmit={handleAddScrEntry} className="space-y-2.5">
+            {activeTab === "scr" && (
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <form
+                  onSubmit={handleAddScrEntry}
+                  className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-2.5"
+                >
+                  <h2 className="text-sm font-bold text-stone-900">
+                    Single Central Record (SCR) Entry
+                  </h2>
                   <input
                     type="text"
                     required
-                    value={newScrName}
-                    onChange={(e) => setNewScrName(e.target.value)}
-                    placeholder="Staff Full Name"
+                    value={scrStaffName}
+                    onChange={(e) => setScrStaffName(e.target.value)}
+                    placeholder="Staff full name"
+                    className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                  />
+                  <input
+                    type="text"
+                    value={scrStaffRole}
+                    onChange={(e) => setScrStaffRole(e.target.value)}
+                    placeholder="Role"
+                    className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                  />
+                  <input
+                    type="text"
+                    required
+                    value={scrVettingRef}
+                    onChange={(e) => setScrVettingRef(e.target.value)}
+                    placeholder="DBS / PVG / Garda vetting ref"
                     className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
                   />
                   <div className="grid grid-cols-2 gap-2">
                     <input
                       type="text"
-                      value={newScrRole}
-                      onChange={(e) => setNewScrRole(e.target.value)}
-                      placeholder="Role"
-                      className="rounded-xl border border-stone-300 px-2.5 py-2 text-xs"
+                      value={scrPfaExpiry}
+                      onChange={(e) => setScrPfaExpiry(e.target.value)}
+                      placeholder="PFA expiry"
+                      className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
                     />
                     <input
                       type="text"
-                      required
-                      value={newScrRef}
-                      onChange={(e) => setNewScrRef(e.target.value)}
-                      placeholder="DBS / PVG / Garda Ref"
-                      className="rounded-xl border border-stone-300 px-2.5 py-2 text-xs"
+                      value={scrSgExpiry}
+                      onChange={(e) => setScrSgExpiry(e.target.value)}
+                      placeholder="Safeguarding expiry"
+                      className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
                     />
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 text-[11px] text-stone-600">
-                    <div>
-                      <label>PFA Expiry</label>
-                      <input
-                        type="date"
-                        value={newScrPfa}
-                        onChange={(e) => setNewScrPfa(e.target.value)}
-                        className="w-full rounded-xl border border-stone-300 px-2 py-1.5 text-xs text-stone-900"
-                      />
-                    </div>
-                    <div>
-                      <label>Safeguarding Expiry</label>
-                      <input
-                        type="date"
-                        value={newScrSg}
-                        onChange={(e) => setNewScrSg(e.target.value)}
-                        className="w-full rounded-xl border border-stone-300 px-2 py-1.5 text-xs text-stone-900"
-                      />
-                    </div>
                   </div>
                   <button
                     type="submit"
-                    className="w-full rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold py-2 text-xs"
+                    className="w-full rounded-xl bg-emerald-700 text-white font-semibold py-2 text-xs"
                   >
-                    Add Vetted Staff to SCR
+                    Add SCR Entry
                   </button>
                 </form>
-              )}
-              <div className="space-y-2.5 pt-2">
-                {scrEntries.map((s) => {
-                  const pfaLight = getExpiryTrafficLight(s.pfaExpiry);
-                  const sgLight = getExpiryTrafficLight(s.sgExpiry);
-                  return (
+
+                <div className="lg:col-span-2 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-2.5">
+                  <h2 className="text-sm font-bold text-stone-900">
+                    Vetted Staff Register ({scrEntries.length})
+                  </h2>
+                  {scrEntries.map((s) => (
                     <div
                       key={s.id}
-                      className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs space-y-1.5"
+                      className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs"
                     >
-                      <p className="font-bold text-stone-900">
-                        {s.staffName}{" "}
-                        <span className="font-normal text-stone-500">
-                          · {s.staffRole}
-                        </span>
-                      </p>
-                      <p className="text-stone-600">Ref: {s.vettingRef}</p>
-                      <div className="flex flex-wrap gap-1.5">
-                        <span
-                          className={`rounded-full border px-2 py-0.5 text-[10px] ${pfaLight.badgeClass}`}
-                        >
-                          PFA: {pfaLight.label}
-                        </span>
-                        <span
-                          className={`rounded-full border px-2 py-0.5 text-[10px] ${sgLight.badgeClass}`}
-                        >
-                          SG: {sgLight.label}
-                        </span>
-                      </div>
+                      <strong>{s.staffName}</strong> · {s.staffRole} · Ref:{" "}
+                      {s.vettingRef} · PFA: {s.pfaExpiry} · SG: {s.sgExpiry}
                     </div>
-                  );
-                })}
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
 
-            {/* Immutable Audit Trail */}
-            <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3">
-              <div className="flex items-center gap-2">
-                <Shield className="h-4 w-4 text-amber-700" />
-                <h2 className="text-sm font-bold text-stone-900">
-                  Tamper-Evident Audit Trail
-                </h2>
-              </div>
-              <div className="space-y-2 max-h-[420px] overflow-y-auto">
-                {auditLogs.map((a) => (
-                  <div
-                    key={a.id}
-                    className="rounded-xl border border-stone-200 bg-stone-50 p-2.5 text-xs space-y-0.5"
-                  >
-                    <div className="flex justify-between font-bold text-stone-900">
-                      <span>{a.category}</span>
-                      <span className="text-[10px] text-stone-500">
-                        {a.createdAt}
-                      </span>
-                    </div>
-                    <p className="text-stone-700">{a.actionDescription}</p>
-                    <p className="text-[10px] text-stone-500">
-                      {a.actorName} · {a.integrityHash}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* ================================================================ */}
-        {/* TAB 6: SITE OWNER ADMIN (MULTI-SETTING SWITCHER)                  */}
-        {/* ================================================================ */}
-        {activeTab === "admin" && currentUser.role === "site_owner" && (
-          <div className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold text-stone-900">
-                All Childcare Settings
-              </h2>
-              <button
-                type="button"
-                onClick={() => handleSwitchSetting(null)}
-                className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-1.5 text-xs font-semibold text-amber-950 hover:bg-amber-100"
-              >
-                Unlink Active Setting
-              </button>
-            </div>
-            <div className="divide-y divide-stone-100">
-              {allSettings.map((s) => {
-                const isCurrent = s.id === activeSetting.id;
-                return (
-                  <div
-                    key={s.id}
-                    className="py-3 flex items-center justify-between gap-3"
-                  >
-                    <div>
-                      <p className="text-sm font-bold text-stone-900">{s.name}</p>
-                      <p className="text-xs text-stone-500">
-                        {s.territory} · URN: {s.regulator_urn || "PENDING"}
-                      </p>
-                    </div>
+            {activeTab === "audit" && (
+              <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-sm font-bold text-stone-900">
+                    Immutable Audit Trail &amp; Inspection Export (
+                    {auditLogs.length})
+                  </h2>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={auditSearch}
+                      onChange={(e) => setAuditSearch(e.target.value)}
+                      placeholder="Filter audit logs..."
+                      className="rounded-xl border border-stone-300 px-3 py-1.5 text-xs"
+                    />
                     <button
                       type="button"
-                      disabled={isCurrent}
-                      onClick={() => handleSwitchSetting(s.id)}
-                      className={`rounded-xl px-4 py-1.5 text-xs font-semibold ${
-                        isCurrent
-                          ? "bg-stone-900 text-white opacity-90"
-                          : "bg-stone-900 hover:bg-stone-800 text-white"
-                      }`}
+                      onClick={handleExportInspectionJson}
+                      className="inline-flex items-center gap-1 rounded-xl bg-stone-900 text-white px-3 py-1.5 text-xs font-semibold"
                     >
-                      {isCurrent ? "Active ✓" : "Switch In"}
+                      <Download className="w-3.5 h-3.5" />
+                      Export JSON
                     </button>
                   </div>
-                );
-              })}
-            </div>
-          </div>
+                </div>
+                <div className="space-y-2">
+                  {auditLogs
+                    .filter((a) =>
+                      !auditSearch.trim()
+                        ? true
+                        : `${a.category} ${a.actionDescription} ${a.actorName}`
+                            .toLowerCase()
+                            .includes(auditSearch.toLowerCase())
+                    )
+                    .map((log) => (
+                      <div
+                        key={log.id}
+                        className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs flex flex-wrap items-center justify-between gap-2"
+                      >
+                        <div>
+                          <strong>{log.category}</strong> ·{" "}
+                          {log.actionDescription} ·{" "}
+                          <span className="text-stone-600">
+                            {log.actorName} ({log.createdAt})
+                          </span>
+                        </div>
+                        <span className="font-mono text-[10px] text-stone-500">
+                          {log.integrityHash}
+                        </span>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            )}
+
+            {activeTab === "safeguarding" && isManagerOrDsl && (
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <form
+                  onSubmit={handleAddSafeguardingRecord}
+                  className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-2.5"
+                >
+                  <h2 className="text-sm font-bold text-stone-900">
+                    Restricted DSL Chronology Entry
+                  </h2>
+                  <input
+                    type="text"
+                    required
+                    value={sgInitials}
+                    onChange={(e) => setSgInitials(e.target.value)}
+                    placeholder="Child initials (e.g. A.P.)"
+                    className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                  />
+                  <input
+                    type="text"
+                    value={sgZone}
+                    onChange={(e) => setSgZone(e.target.value)}
+                    placeholder="Observation / anatomical zone"
+                    className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                  />
+                  <textarea
+                    rows={3}
+                    required
+                    value={sgNote}
+                    onChange={(e) => setSgNote(e.target.value)}
+                    placeholder="Chronology note..."
+                    className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
+                  />
+                  <button
+                    type="submit"
+                    className="w-full rounded-xl bg-rose-800 text-white font-semibold py-2 text-xs"
+                  >
+                    Save DSL Note
+                  </button>
+                </form>
+
+                <div className="lg:col-span-2 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-2.5">
+                  <h2 className="text-sm font-bold text-stone-900">
+                    DSL Chronology Vault ({safeguardingRecords.length})
+                  </h2>
+                  {safeguardingRecords.map((rec) => (
+                    <div
+                      key={rec.id}
+                      className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs space-y-1"
+                    >
+                      <div className="flex justify-between">
+                        <strong>
+                          {rec.childInitials} · {rec.anatomicalZone}
+                        </strong>
+                        <span className="text-stone-500">{rec.createdAt}</span>
+                      </div>
+                      <p className="text-stone-700">{rec.chronologyNote}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {activeTab === "bank_shifts" && (
+              <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3">
+                <h2 className="text-sm font-bold text-stone-900">
+                  Bank Cover Shifts ({bankShifts.length})
+                </h2>
+                {bankShifts.length === 0 ? (
+                  <p className="text-xs text-stone-500">
+                    No bank cover shifts posted for this setting yet.
+                  </p>
+                ) : (
+                  bankShifts.map((bs) => (
+                    <div
+                      key={bs.id}
+                      className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs flex justify-between"
+                    >
+                      <span>
+                        <strong>{bs.roomName}</strong> · {bs.shiftWindow} ·{" "}
+                        {currency}
+                        {bs.hourlyRate.toFixed(2)}/hr
+                      </span>
+                      <span className="font-semibold">{bs.status}</span>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+
+            {activeTab === "site_owner" && isSiteOwner && (
+              <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
+                <h2 className="text-sm font-bold text-stone-900">
+                  Site Owner — User Profiles
+                </h2>
+                <div className="space-y-2 text-xs">
+                  {allProfiles.map((p) => (
+                    <div
+                      key={p.id}
+                      className="rounded-xl border border-stone-200 bg-stone-50 p-3 flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <span>
+                        <strong>{p.full_name}</strong> ({p.email})
+                      </span>
+                      <span className="rounded-full bg-stone-200 px-2.5 py-0.5 text-[10px] font-bold">
+                        {formatRoleLabel(p.role)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </>
         )}
       </main>
-
-      {/* ================================================================ */}
-      {/* MODALS: ENROL CHILD, EDIT CHILD, MANAGE ROOMS, PIN CHECK-OUT      */}
-      {/* ================================================================ */}
-      {showEnrolModal && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <form
-            onSubmit={handleEnrolChild}
-            className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl space-y-3"
-          >
-            <div className="flex justify-between items-center">
-              <h3 className="text-sm font-bold text-stone-900">Enrol New Child</h3>
-              <button type="button" onClick={() => setShowEnrolModal(false)}>
-                <X className="h-4 w-4 text-stone-500" />
-              </button>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                type="text"
-                required
-                value={newChildFirst}
-                onChange={(e) => setNewChildFirst(e.target.value)}
-                placeholder="First Name"
-                className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
-              />
-              <input
-                type="text"
-                required
-                value={newChildLast}
-                onChange={(e) => setNewChildLast(e.target.value)}
-                placeholder="Last Name"
-                className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                type="date"
-                required
-                value={newChildDob}
-                onChange={(e) => setNewChildDob(e.target.value)}
-                className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
-              />
-              <select
-                value={newChildRoomId}
-                onChange={(e) => setNewChildRoomId(e.target.value)}
-                className="rounded-xl border border-stone-300 px-3 py-2 text-xs bg-white"
-              >
-                {rooms.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <input
-              type="text"
-              value={newChildAllergies}
-              onChange={(e) => setNewChildAllergies(e.target.value)}
-              placeholder="Allergies / Dietary Notes"
-              className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-            />
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                type="text"
-                value={newChildFunding}
-                onChange={(e) => setNewChildFunding(e.target.value)}
-                placeholder="Funding Code (optional)"
-                className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
-              />
-              <input
-                type="text"
-                maxLength={4}
-                value={newChildPin}
-                onChange={(e) => setNewChildPin(e.target.value)}
-                placeholder="4-digit Collection PIN"
-                className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
-              />
-            </div>
-            <button
-              type="submit"
-              className="w-full rounded-xl bg-amber-700 hover:bg-amber-800 text-white font-semibold py-2 text-xs"
-            >
-              Confirm Enrolment
-            </button>
-          </form>
-        </div>
-      )}
-
-      {editingChild && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <form
-            onSubmit={handleSaveEditedChild}
-            className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl space-y-3"
-          >
-            <div className="flex justify-between items-center">
-              <h3 className="text-sm font-bold text-stone-900">
-                Edit {editingChild.firstName} {editingChild.lastName}
-              </h3>
-              <button type="button" onClick={() => setEditingChild(null)}>
-                <X className="h-4 w-4 text-stone-500" />
-              </button>
-            </div>
-            <select
-              value={editingChild.roomId}
-              onChange={(e) =>
-                setEditingChild({ ...editingChild, roomId: e.target.value })
-              }
-              className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs bg-white"
-            >
-              {rooms.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name}
-                </option>
-              ))}
-            </select>
-            <input
-              type="text"
-              value={editingChild.allergies}
-              onChange={(e) =>
-                setEditingChild({ ...editingChild, allergies: e.target.value })
-              }
-              placeholder="Allergies"
-              className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-            />
-            <input
-              type="text"
-              maxLength={4}
-              value={editingChild.pickupPin}
-              onChange={(e) =>
-                setEditingChild({ ...editingChild, pickupPin: e.target.value })
-              }
-              placeholder="4-digit Collection PIN"
-              className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-            />
-            <button
-              type="submit"
-              className="w-full rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-semibold py-2 text-xs"
-            >
-              Save Changes
-            </button>
-          </form>
-        </div>
-      )}
-
-      {showRoomModal && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <form
-            onSubmit={handleAddRoom}
-            className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl space-y-3"
-          >
-            <div className="flex justify-between items-center">
-              <h3 className="text-sm font-bold text-stone-900">Add Custom Room</h3>
-              <button type="button" onClick={() => setShowRoomModal(false)}>
-                <X className="h-4 w-4 text-stone-500" />
-              </button>
-            </div>
-            <input
-              type="text"
-              required
-              value={newRoomName}
-              onChange={(e) => setNewRoomName(e.target.value)}
-              placeholder="Room Name (e.g. Sunbeams)"
-              className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-            />
-            <div className="grid grid-cols-2 gap-2">
-              <select
-                value={newRoomAgeBand}
-                onChange={(e) => setNewRoomAgeBand(e.target.value)}
-                className="rounded-xl border border-stone-300 px-3 py-2 text-xs bg-white"
-              >
-                <option value="under2">Under 2</option>
-                <option value="age2">Age 2</option>
-                <option value="age3plus">Age 3+</option>
-              </select>
-              <input
-                type="number"
-                min={1}
-                max={13}
-                value={newRoomRatio}
-                onChange={(e) => setNewRoomRatio(e.target.value)}
-                className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
-              />
-            </div>
-            <button
-              type="submit"
-              className="w-full rounded-xl bg-amber-700 hover:bg-amber-800 text-white font-semibold py-2 text-xs"
-            >
-              Add Room
-            </button>
-          </form>
-        </div>
-      )}
-
-      {checkoutChildTarget && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <form
-            onSubmit={handleConfirmPinCheckout}
-            className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl space-y-3"
-          >
-            <div className="flex justify-between items-center">
-              <h3 className="text-sm font-bold text-stone-900">
-                Verify Collection PIN · {checkoutChildTarget.firstName}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setCheckoutChildTarget(null)}
-              >
-                <X className="h-4 w-4 text-stone-500" />
-              </button>
-            </div>
-            <input
-              type="text"
-              maxLength={4}
-              required
-              value={checkoutPinInput}
-              onChange={(e) => setCheckoutPinInput(e.target.value)}
-              placeholder="Enter 4-digit Collection PIN"
-              className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-            />
-            <input
-              type="text"
-              value={checkoutCollectorName}
-              onChange={(e) => setCheckoutCollectorName(e.target.value)}
-              placeholder="Collector Name (e.g. Mum / Dad)"
-              className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-            />
-            {checkoutPinError && (
-              <p className="text-xs text-rose-700 font-semibold">
-                {checkoutPinError}
-              </p>
-            )}
-            <button
-              type="submit"
-              className="w-full rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold py-2 text-xs"
-            >
-              Verify & Check Out ✓
-            </button>
-          </form>
-        </div>
-      )}
     </div>
   );
 }
