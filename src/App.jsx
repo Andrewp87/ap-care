@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   Building2,
   ClipboardCheck,
+  Coins,
   Download,
   FileText,
   Layers,
@@ -16,7 +17,7 @@ import {
   Users,
 } from "lucide-react";
 
-const APP_VERSION = "4.6.4-PUSH4-INCIDENT-LOG-PATTERNS";
+const APP_VERSION = "4.6.5-PUSH5-EYPP-DAF-FUNDING";
 
 const runtimeEnv = typeof process !== "undefined" && process.env ? process.env : {};
 
@@ -85,6 +86,13 @@ const COETL_GROUPS = [
   "Playing and Exploring",
   "Active Learning",
   "Creating and Thinking Critically",
+];
+
+const FUNDING_STREAMS = ["EYPP", "DAF", "SEN Inclusion Fund", "Other"];
+const ELIGIBILITY_STATUSES = [
+  "Eligible",
+  "Pending Verification",
+  "Not Eligible",
 ];
 
 const DEFAULT_ROOMS = [
@@ -340,6 +348,20 @@ export default function APCareLiveApp() {
   const [oppFamilyViews, setOppFamilyViews] = useState("");
   const [viewingOppVersionId, setViewingOppVersionId] = useState(null);
 
+  const [eyppRecords, setEyppRecords] = useState([]);
+  const [eyppChildId, setEyppChildId] = useState("c-101");
+  const [eyppStream, setEyppStream] = useState("EYPP");
+  const [eyppPeriod, setEyppPeriod] = useState("Academic Year 2026/27");
+  const [eyppEligibility, setEyppEligibility] = useState("Eligible");
+  const [eyppReceived, setEyppReceived] = useState("300");
+  const [eyppSpent, setEyppSpent] = useState("0");
+  const [eyppPlannedSpending, setEyppPlannedSpending] = useState("");
+  const [eyppPurchasedItems, setEyppPurchasedItems] = useState("");
+  const [eyppIntendedOutcomes, setEyppIntendedOutcomes] = useState("");
+  const [eyppImpactEvidence, setEyppImpactEvidence] = useState("");
+  const [eyppReviewDate, setEyppReviewDate] = useState("2027-07-01");
+  const [eyppFilterStream, setEyppFilterStream] = useState("ALL");
+
   const [invoices, setInvoices] = useState([]);
   const [extraRequests, setExtraRequests] = useState([]);
   const [reqChildId, setReqChildId] = useState("c-101");
@@ -494,6 +516,7 @@ export default function APCareLiveApp() {
         setIlpPlans([]);
         setObservations([]);
         setProvisionRecords([]);
+        setEyppRecords([]);
         setInvoices([]);
         setExtraRequests([]);
         setMessages([]);
@@ -517,6 +540,7 @@ export default function APCareLiveApp() {
         dbIlps,
         dbObs,
         dbProv,
+        dbEypp,
         dbInvoices,
         dbExtra,
         dbMessages,
@@ -534,6 +558,7 @@ export default function APCareLiveApp() {
         supabaseFetch(`/rest/v1/ilp_plans?${settingFilter}&order=created_at.desc`, {}, userObj.accessToken).catch(() => []),
         supabaseFetch(`/rest/v1/child_observations?${settingFilter}&order=created_at.desc`, {}, userObj.accessToken).catch(() => []),
         supabaseFetch(`/rest/v1/provision_records?${settingFilter}&order=created_at.desc`, {}, userObj.accessToken).catch(() => []),
+        supabaseFetch(`/rest/v1/eypp_records?${settingFilter}&order=created_at.desc`, {}, userObj.accessToken).catch(() => []),
         supabaseFetch(`/rest/v1/invoices?${settingFilter}&order=created_at.desc`, {}, userObj.accessToken).catch(() => []),
         supabaseFetch(`/rest/v1/extra_session_requests?${settingFilter}&order=created_at.desc`, {}, userObj.accessToken).catch(() => []),
         supabaseFetch(`/rest/v1/messages?${settingFilter}&order=created_at.asc&limit=50`, {}, userObj.accessToken).catch(() => []),
@@ -597,6 +622,7 @@ export default function APCareLiveApp() {
       setHomeObsChildId(firstChildId);
       setIlpChildId(firstChildId);
       setProvChildId(firstChildId);
+      setEyppChildId(firstChildId);
       setReqChildId(firstChildId);
       setDigestChildId(firstChildId);
       setIncidentChildId(firstChildId);
@@ -720,6 +746,23 @@ export default function APCareLiveApp() {
           costAmount: Number(pr.cost_amount || 0),
           evidenceOfImpact: pr.evidence_of_impact || "",
           impactStatus: pr.impact_status,
+        }))
+      );
+
+      setEyppRecords(
+        (dbEypp || []).map((er) => ({
+          id: er.id,
+          childId: er.child_id,
+          fundingStream: er.funding_stream || "EYPP",
+          fundingPeriod: er.funding_period || "Academic Year 2026/27",
+          eligibilityStatus: er.eligibility_status || "Eligible",
+          fundingReceived: Number(er.funding_received || 0),
+          fundingSpent: Number(er.funding_spent || 0),
+          plannedSpending: er.planned_spending || "",
+          purchasedItems: er.purchased_items || "",
+          intendedOutcomes: er.intended_outcomes || "",
+          impactEvidence: er.impact_evidence || "",
+          reviewDate: er.review_date || "",
         }))
       );
 
@@ -1885,6 +1928,77 @@ export default function APCareLiveApp() {
     );
   }
 
+  async function handleAddEyppRecord(e) {
+    e.preventDefault();
+    if (!activeSetting?.id) return;
+    const targetChildId = eyppChildId || activeChildrenRoster[0]?.id;
+    if (!targetChildId) return;
+
+    const receivedNum = Math.max(0, Number(eyppReceived) || 0);
+    const spentNum = Math.max(0, Number(eyppSpent) || 0);
+    let createdId = `eypp-${Date.now()}`;
+
+    try {
+      const rows = await supabaseFetch("/rest/v1/eypp_records", {
+        method: "POST",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_id: targetChildId,
+          funding_stream: eyppStream,
+          funding_period: eyppPeriod.trim() || "Academic Year 2026/27",
+          eligibility_status: eyppEligibility,
+          funding_received: receivedNum,
+          funding_spent: spentNum,
+          planned_spending: eyppPlannedSpending.trim() || null,
+          purchased_items: eyppPurchasedItems.trim() || null,
+          intended_outcomes: eyppIntendedOutcomes.trim() || null,
+          impact_evidence: eyppImpactEvidence.trim() || null,
+          review_date: eyppReviewDate || null,
+        }),
+      });
+      const r = Array.isArray(rows) ? rows[0] : rows;
+      if (r?.id) createdId = r.id;
+    } catch {
+      // Keep optimistic funding entry
+    }
+
+    const recordObj = {
+      id: createdId,
+      childId: targetChildId,
+      fundingStream: eyppStream,
+      fundingPeriod: eyppPeriod.trim() || "Academic Year 2026/27",
+      eligibilityStatus: eyppEligibility,
+      fundingReceived: receivedNum,
+      fundingSpent: spentNum,
+      plannedSpending: eyppPlannedSpending.trim(),
+      purchasedItems: eyppPurchasedItems.trim(),
+      intendedOutcomes: eyppIntendedOutcomes.trim(),
+      impactEvidence: eyppImpactEvidence.trim(),
+      reviewDate: eyppReviewDate || "",
+    };
+
+    setEyppRecords((prev) => [recordObj, ...prev]);
+    setEyppSpent("0");
+    setEyppPlannedSpending("");
+    setEyppPurchasedItems("");
+    setEyppIntendedOutcomes("");
+    setEyppImpactEvidence("");
+
+    const matchedChild = childrenRoster.find((c) => c.id === targetChildId);
+    await appendAudit(
+      "EYPP & DAF Funding",
+      `Logged ${eyppStream} record (${currency}${receivedNum.toFixed(
+        2
+      )} received, ${currency}${spentNum.toFixed(2)} spent) for ${
+        matchedChild
+          ? `${matchedChild.firstName} ${matchedChild.lastName}`
+          : "Child"
+      }`,
+      "Early Years Pupil Premium & Disability Access Fund Guidance"
+    );
+  }
+
   async function handleSaveOnePageProfile(e, forceNewVersion = false) {
     e.preventDefault();
     const targetChildId = oppChildId || activeChildrenRoster[0]?.id;
@@ -2291,6 +2405,39 @@ export default function APCareLiveApp() {
     return oppVersionsForChild[0] || null;
   }, [oppVersionsForChild, viewingOppVersionId]);
 
+  const filteredEyppRecords = useMemo(() => {
+    if (eyppFilterStream === "ALL") return eyppRecords;
+    return eyppRecords.filter((r) => r.fundingStream === eyppFilterStream);
+  }, [eyppRecords, eyppFilterStream]);
+
+  const eyppSummary = useMemo(() => {
+    const eligibleChildrenSet = new Set(
+      eyppRecords
+        .filter((r) => r.eligibilityStatus === "Eligible")
+        .map((r) => r.childId)
+    );
+    const eyppCount = eyppRecords.filter((r) => r.fundingStream === "EYPP").length;
+    const dafCount = eyppRecords.filter((r) => r.fundingStream === "DAF").length;
+    const totalReceived = eyppRecords.reduce(
+      (sum, r) => sum + Number(r.fundingReceived || 0),
+      0
+    );
+    const totalSpent = eyppRecords.reduce(
+      (sum, r) => sum + Number(r.fundingSpent || 0),
+      0
+    );
+    const remainingBalance = totalReceived - totalSpent;
+
+    return {
+      eligibleChildrenCount: eligibleChildrenSet.size,
+      eyppCount,
+      dafCount,
+      totalReceived,
+      totalSpent,
+      remainingBalance,
+    };
+  }, [eyppRecords]);
+
   if (!sessionUser) {
     return (
       <div className="min-h-screen bg-stone-100 flex items-center justify-center p-4">
@@ -2517,6 +2664,7 @@ export default function APCareLiveApp() {
                 { id: "health", label: "Sleep, Incidents & MAR", icon: Moon },
                 { id: "send", label: "Observations & SEND", icon: Sparkles },
                 { id: "provision_maps", label: "Provision Maps", icon: Layers },
+                { id: "eypp_funding", label: "EYPP & Funding", icon: Coins },
                 {
                   id: "one_page_profiles",
                   label: "One Page Profiles",
@@ -3939,6 +4087,275 @@ export default function APCareLiveApp() {
                     </div>
                   </div>
                 )}
+              </div>
+            )}
+
+            {activeTab === "eypp_funding" && (
+              <div className="space-y-6">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
+                    <p className="text-[11px] font-semibold uppercase text-stone-500">
+                      Eligible Children
+                    </p>
+                    <p className="text-xl font-bold text-stone-900 mt-1">
+                      {eyppSummary.eligibleChildrenCount}
+                    </p>
+                    <p className="text-[11px] text-stone-600 mt-0.5">
+                      EYPP: {eyppSummary.eyppCount} · DAF: {eyppSummary.dafCount}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
+                    <p className="text-[11px] font-semibold uppercase text-stone-500">
+                      Total Funding Received
+                    </p>
+                    <p className="text-xl font-bold text-stone-900 mt-1">
+                      {currency}
+                      {eyppSummary.totalReceived.toFixed(2)}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
+                    <p className="text-[11px] font-semibold uppercase text-stone-500">
+                      Total Funding Spent
+                    </p>
+                    <p className="text-xl font-bold text-stone-900 mt-1">
+                      {currency}
+                      {eyppSummary.totalSpent.toFixed(2)}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
+                    <p className="text-[11px] font-semibold uppercase text-stone-500">
+                      Remaining Balance
+                    </p>
+                    <p
+                      className={`text-xl font-bold mt-1 ${
+                        eyppSummary.remainingBalance < 0
+                          ? "text-rose-700"
+                          : "text-emerald-900"
+                      }`}
+                    >
+                      {currency}
+                      {eyppSummary.remainingBalance.toFixed(2)}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                  <form
+                    onSubmit={handleAddEyppRecord}
+                    className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-2.5"
+                  >
+                    <h2 className="text-sm font-bold text-stone-900">
+                      Log EYPP / DAF / Inclusion Funding
+                    </h2>
+
+                    <select
+                      value={eyppChildId || activeChildrenRoster[0]?.id || ""}
+                      onChange={(e) => setEyppChildId(e.target.value)}
+                      className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                    >
+                      {activeChildrenRoster.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.firstName} {c.lastName}
+                        </option>
+                      ))}
+                    </select>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <select
+                        value={eyppStream}
+                        onChange={(e) => setEyppStream(e.target.value)}
+                        className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                      >
+                        {FUNDING_STREAMS.map((st) => (
+                          <option key={st} value={st}>
+                            {st}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        value={eyppEligibility}
+                        onChange={(e) => setEyppEligibility(e.target.value)}
+                        className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                      >
+                        {ELIGIBILITY_STATUSES.map((el) => (
+                          <option key={el} value={el}>
+                            {el}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={eyppPeriod}
+                        onChange={(e) => setEyppPeriod(e.target.value)}
+                        placeholder="Funding period"
+                        className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                      />
+                      <input
+                        type="date"
+                        value={eyppReviewDate}
+                        onChange={(e) => setEyppReviewDate(e.target.value)}
+                        className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[11px] text-stone-600 mb-1">
+                          Received ({currency})
+                        </label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          value={eyppReceived}
+                          onChange={(e) => setEyppReceived(e.target.value)}
+                          className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-stone-600 mb-1">
+                          Spent ({currency})
+                        </label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          value={eyppSpent}
+                          onChange={(e) => setEyppSpent(e.target.value)}
+                          className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                        />
+                      </div>
+                    </div>
+
+                    <input
+                      type="text"
+                      value={eyppPlannedSpending}
+                      onChange={(e) => setEyppPlannedSpending(e.target.value)}
+                      placeholder="Planned spending"
+                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={eyppPurchasedItems}
+                      onChange={(e) => setEyppPurchasedItems(e.target.value)}
+                      placeholder="Items / resources purchased"
+                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={eyppIntendedOutcomes}
+                      onChange={(e) => setEyppIntendedOutcomes(e.target.value)}
+                      placeholder="Intended outcomes for child"
+                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={eyppImpactEvidence}
+                      onChange={(e) => setEyppImpactEvidence(e.target.value)}
+                      placeholder="Impact evidence"
+                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                    />
+
+                    <button
+                      type="submit"
+                      className="w-full rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold py-2 text-xs"
+                    >
+                      Save Funding Record
+                    </button>
+                  </form>
+
+                  <div className="lg:col-span-2 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h2 className="text-sm font-bold text-stone-900">
+                        Funding Records ({filteredEyppRecords.length})
+                      </h2>
+                      <select
+                        value={eyppFilterStream}
+                        onChange={(e) => setEyppFilterStream(e.target.value)}
+                        className="rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs"
+                      >
+                        <option value="ALL">All Streams</option>
+                        {FUNDING_STREAMS.map((st) => (
+                          <option key={st} value={st}>
+                            {st}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      {filteredEyppRecords.map((rec) => {
+                        const ch = childrenRoster.find(
+                          (c) => c.id === rec.childId
+                        );
+                        const remaining =
+                          Number(rec.fundingReceived || 0) -
+                          Number(rec.fundingSpent || 0);
+                        return (
+                          <div
+                            key={rec.id}
+                            className="rounded-xl border border-stone-200 bg-stone-50 p-3.5 text-xs space-y-1.5"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <strong>
+                                  {ch
+                                    ? `${ch.firstName} ${ch.lastName}`
+                                    : "Child"}
+                                </strong>{" "}
+                                ·{" "}
+                                <span className="font-semibold text-emerald-900">
+                                  {rec.fundingStream}
+                                </span>{" "}
+                                · {rec.eligibilityStatus} · {rec.fundingPeriod}
+                              </div>
+                              <span className="font-bold text-stone-900">
+                                Remaining: {currency}
+                                {remaining.toFixed(2)}
+                              </span>
+                            </div>
+                            <p className="text-stone-700">
+                              Received: {currency}
+                              {Number(rec.fundingReceived || 0).toFixed(2)} ·
+                              Spent: {currency}
+                              {Number(rec.fundingSpent || 0).toFixed(2)}
+                              {rec.reviewDate ? ` · Review: ${rec.reviewDate}` : ""}
+                            </p>
+                            {(rec.plannedSpending || rec.purchasedItems) && (
+                              <p className="text-stone-600">
+                                {rec.plannedSpending
+                                  ? `Plan: ${rec.plannedSpending}`
+                                  : ""}
+                                {rec.plannedSpending && rec.purchasedItems
+                                  ? " · "
+                                  : ""}
+                                {rec.purchasedItems
+                                  ? `Items: ${rec.purchasedItems}`
+                                  : ""}
+                              </p>
+                            )}
+                            {(rec.intendedOutcomes || rec.impactEvidence) && (
+                              <p className="text-stone-600">
+                                {rec.intendedOutcomes
+                                  ? `Outcomes: ${rec.intendedOutcomes}`
+                                  : ""}
+                                {rec.intendedOutcomes && rec.impactEvidence
+                                  ? " · "
+                                  : ""}
+                                {rec.impactEvidence
+                                  ? `Impact: ${rec.impactEvidence}`
+                                  : ""}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
               </div>
             )}
 
