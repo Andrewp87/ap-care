@@ -1,15 +1,20 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
+  BookOpen,
   Building2,
   ClipboardCheck,
   Coins,
   Download,
   FileText,
+  Heart,
   Layers,
   LogOut,
   MessageSquare,
   Moon,
+  Plus,
   RefreshCw,
+  Search,
+  Share2,
   Shield,
   ShieldAlert,
   Sparkles,
@@ -17,7 +22,7 @@ import {
   Users,
 } from "lucide-react";
 
-const APP_VERSION = "4.6.5-PUSH5-EYPP-DAF-FUNDING";
+const APP_VERSION = "4.7.0-ACTIVITY-LIBRARY";
 
 const runtimeEnv = typeof process !== "undefined" && process.env ? process.env : {};
 
@@ -93,6 +98,290 @@ const ELIGIBILITY_STATUSES = [
   "Eligible",
   "Pending Verification",
   "Not Eligible",
+];
+
+const ACTIVITY_CATEGORIES = [
+  "All Categories",
+  "Sensory Play",
+  "Physical Development",
+  "Communication and Language",
+  "Imaginative Play",
+  "Creative Activities",
+  "Outdoor Learning",
+  "Mathematics and Problem-Solving",
+  "Personal, Social and Emotional Development",
+  "Understanding the World",
+  "Literacy and Early Writing",
+  "Independence and Self-Care",
+  "Social Interaction and Turn-Taking",
+  "Attention and Listening",
+  "Characteristics of Effective Learning",
+];
+
+const ACTIVITY_AGE_RANGES = [
+  "All Ages",
+  "Babies",
+  "Toddlers",
+  "Pre-School",
+  "Babies, Toddlers & Pre-School",
+];
+
+const ACTIVITY_SEASONS = [
+  "All Year",
+  "Activity of the Week",
+  "Spring",
+  "Summer",
+  "Autumn",
+  "Winter",
+  "Celebrations & Festivals",
+];
+
+const BUILTIN_ACTIVITIES = [
+  {
+    id: "act-pom-pom-pickup",
+    title: "Pom-Pom Pick-Up",
+    primaryArea: "Physical Development",
+    otherAreas: "Mathematics, concentration and problem-solving",
+    ageRange: "Babies, Toddlers & Pre-School",
+    settingOrHome: "Both Setting & Home",
+    indoorOutdoor: "Indoor & Outdoor",
+    costTier: "Free / Low-Cost",
+    seasonTag: "Activity of the Week",
+    sendAreas: [
+      "Sensory and/or Physical Needs",
+      "Cognition and Learning",
+      "Communication and Interaction",
+    ],
+    coetlTags: [
+      "Playing and Exploring",
+      "Active Learning",
+      "Creating and Thinking Critically",
+    ],
+    resources: [
+      "Large age-appropriate objects",
+      "Bowls or containers",
+      "Child-safe tongs, where appropriate",
+    ],
+    howToDoIt:
+      "Encourage children to pick up and transfer objects between containers. Talk about colours, sizes and quantities.",
+    whatItSupports: [
+      "Fine motor skills",
+      "Hand-eye coordination",
+      "Concentration",
+      "Sorting and categorising",
+    ],
+    questionsToAsk: [
+      "Can you find another one?",
+      "Which colour have you chosen?",
+      "How many have you collected?",
+    ],
+    adaptations:
+      "Offer larger objects, hand-over-hand assistance where appropriate, or alternative ways to participate.",
+    frameworkLinks: [
+      "Development Matters",
+      "Birth to 5 Matters",
+      "Characteristics of Effective Teaching and Learning",
+    ],
+    parentHomeTip:
+      "Use everyday kitchen bowls and large wooden spoons or silicone tongs at home—try sorting by colour at snack time.",
+  },
+  {
+    id: "act-sensory-water-scoops",
+    title: "Sensory Water & Sieve Scooping",
+    primaryArea: "Sensory Play",
+    otherAreas: "Mathematics and problem-solving, Understanding the World",
+    ageRange: "Babies, Toddlers & Pre-School",
+    settingOrHome: "Both Setting & Home",
+    indoorOutdoor: "Indoor & Outdoor",
+    costTier: "Free / Low-Cost",
+    seasonTag: "Summer",
+    sendAreas: ["Sensory and/or Physical Needs", "Cognition and Learning"],
+    coetlTags: ["Playing and Exploring", "Active Learning"],
+    resources: [
+      "Water tray or washing-up bowl",
+      "Cups, ladles, funnels, and colanders",
+      "Aprons and towel",
+    ],
+    howToDoIt:
+      "Set out warm or room-temperature water with pouring and sieving tools. Invite children to fill, pour, watch streams and drips, and compare full and empty containers.",
+    whatItSupports: [
+      "Sensory regulation",
+      "Wrist rotation and bilateral coordination",
+      "Early capacity and volume language",
+    ],
+    questionsToAsk: [
+      "What happens when you pour through the holes?",
+      "Which cup holds more water?",
+      "How does the water feel on your hands?",
+    ],
+    adaptations:
+      "Provide a sit-up water station or splash mat, chunkier handles, or quieter still water for children sensitive to splashing.",
+    frameworkLinks: ["Birth to 5 Matters", "Development Matters"],
+    parentHomeTip:
+      "Try a mini pouring tray in the bath or sink using plastic yoghurt pots and a small colander.",
+  },
+  {
+    id: "act-story-basket-retell",
+    title: "Story Basket & Sound-Hunt Retelling",
+    primaryArea: "Communication and Language",
+    otherAreas: "Attention and listening, Literacy and early writing",
+    ageRange: "Toddlers",
+    settingOrHome: "Both Setting & Home",
+    indoorOutdoor: "Indoor",
+    costTier: "Free / Low-Cost",
+    seasonTag: "Autumn",
+    sendAreas: [
+      "Communication and Interaction",
+      "Social, Emotional and Mental Health",
+    ],
+    coetlTags: ["Active Learning", "Creating and Thinking Critically"],
+    resources: [
+      "3–4 familiar story props or soft toys",
+      "Picture book",
+      "Small basket",
+    ],
+    howToDoIt:
+      "Pull one prop at a time from the basket to introduce characters and actions. Pause to let children finish familiar phrases, make animal/vehicle sounds, or hand you the next prop.",
+    whatItSupports: [
+      "Expressive and receptive vocabulary",
+      "Shared attention and turn-taking",
+      "Narrative sequencing",
+    ],
+    questionsToAsk: [
+      "Who is hiding in the basket next?",
+      "What sound did that character make?",
+      "What might happen next in the story?",
+    ],
+    adaptations:
+      "Use visual cue cards, Makaton signs, or repeat key two-word phrases with unhurried wait time.",
+    frameworkLinks: ["Birth to 5 Matters", "Development Matters"],
+    parentHomeTip:
+      "Re-read a favourite bedtime story and let your child hold a teddy or spoon to act out the main character.",
+  },
+  {
+    id: "act-nature-texture-rubbings",
+    title: "Nature Walk & Bark / Leaf Rubbings",
+    primaryArea: "Outdoor Learning",
+    otherAreas: "Creative Activities, Understanding the World",
+    ageRange: "Pre-School",
+    settingOrHome: "Both Setting & Home",
+    indoorOutdoor: "Outdoor",
+    costTier: "Free / Low-Cost",
+    seasonTag: "Autumn",
+    sendAreas: [
+      "Sensory and/or Physical Needs",
+      "Cognition and Learning",
+      "Social, Emotional and Mental Health",
+    ],
+    coetlTags: [
+      "Playing and Exploring",
+      "Creating and Thinking Critically",
+    ],
+    resources: [
+      "Thin paper and wax crayons (peeled sideways)",
+      "Clipboard or firm card",
+      "Fallen leaves, tree bark, or paving slabs",
+    ],
+    howToDoIt:
+      "Explore outdoor textures together, place paper over a textured surface, and rub the side of a crayon across to reveal patterns. Compare smooth and bumpy prints.",
+    whatItSupports: [
+      "Observation of natural materials",
+      "Fine motor pressure control",
+      "Descriptive vocabulary",
+    ],
+    questionsToAsk: [
+      "Why did that pattern appear on the paper?",
+      "Which leaf has the sharpest edges?",
+      "Where else outside can we find bumpy textures?",
+    ],
+    adaptations:
+      "Tape paper down for easier independent rubbing or use jumbo triangular crayons for easier grip.",
+    frameworkLinks: [
+      "Development Matters",
+      "Birth to 5 Matters",
+      "Characteristics of Effective Teaching and Learning",
+    ],
+    parentHomeTip:
+      "Collect two fallen leaves on the walk home from nursery and make a quick rubbing picture at the kitchen table.",
+  },
+  {
+    id: "act-roleplay-snack-shop",
+    title: "Role-Play Snack Shop & Turn-Taking",
+    primaryArea: "Imaginative Play",
+    otherAreas:
+      "Personal, Social and Emotional Development, Social interaction and turn-taking, Mathematics and problem-solving",
+    ageRange: "Toddlers",
+    settingOrHome: "Both Setting & Home",
+    indoorOutdoor: "Indoor",
+    costTier: "Free / Low-Cost",
+    seasonTag: "All Year",
+    sendAreas: [
+      "Communication and Interaction",
+      "Social, Emotional and Mental Health",
+    ],
+    coetlTags: ["Playing and Exploring", "Active Learning"],
+    resources: [
+      "Play food or empty clean food packets",
+      "Small tray, bag, and play coins or buttons",
+      "Visual choice cards (optional)",
+    ],
+    howToDoIt:
+      "Take turns being the shopkeeper and customer. Model polite greetings, taking orders, counting items into the basket, and waiting for a turn.",
+    whatItSupports: [
+      "Social role-taking and empathy",
+      "Turn-taking and waiting skills",
+      "Counting and early number sense",
+    ],
+    questionsToAsk: [
+      "What would you like to buy today?",
+      "How many apples are in your basket?",
+      "Whose turn is it to be the shopkeeper now?",
+    ],
+    adaptations:
+      "Keep roles predictable, offer a visual 'My Turn / Your Turn' card, or let a child observe before joining in.",
+    frameworkLinks: ["Birth to 5 Matters", "Development Matters"],
+    parentHomeTip:
+      "Set up a 5-minute teddy bear shop at home using clean cereal boxes or toy fruit.",
+  },
+  {
+    id: "act-independence-dressing-station",
+    title: "Coat Flip & Self-Care Routine Station",
+    primaryArea: "Independence and Self-Care",
+    otherAreas:
+      "Physical Development, Personal, Social and Emotional Development",
+    ageRange: "Babies, Toddlers & Pre-School",
+    settingOrHome: "Both Setting & Home",
+    indoorOutdoor: "Indoor & Outdoor",
+    costTier: "Free / Low-Cost",
+    seasonTag: "Winter",
+    sendAreas: [
+      "Sensory and/or Physical Needs",
+      "Social, Emotional and Mental Health",
+    ],
+    coetlTags: ["Active Learning", "Creating and Thinking Critically"],
+    resources: [
+      "Child's coat, hat, or wellies",
+      "Low bench or floor mat",
+      "Step-by-step visual sequence strip",
+    ],
+    howToDoIt:
+      "Lay the coat flat on the floor with the hood/collar nearest the child's toes, slide arms into sleeves, and flip it up over the head—or break putting on shoes/handwashing into calm steps.",
+    whatItSupports: [
+      "Self-help and everyday independence",
+      "Confidence and pride in achievements",
+      "Motor planning",
+    ],
+    questionsToAsk: [
+      "Which part can you try on your own first?",
+      "How did you figure out how to get your sleeve round?",
+      "Are you ready to go outside now?",
+    ],
+    adaptations:
+      "Use adaptive clothing, Velcro fastenings, or step-by-step visual cards rather than rushing transitions.",
+    frameworkLinks: ["Birth to 5 Matters", "Development Matters"],
+    parentHomeTip:
+      "Give an extra two minutes before leaving the house so your child can try putting on their own shoes or coat.",
+  },
 ];
 
 const DEFAULT_ROOMS = [
@@ -362,6 +651,67 @@ export default function APCareLiveApp() {
   const [eyppReviewDate, setEyppReviewDate] = useState("2027-07-01");
   const [eyppFilterStream, setEyppFilterStream] = useState("ALL");
 
+  const [activitySearch, setActivitySearch] = useState("");
+  const [activityCategory, setActivityCategory] = useState("All Categories");
+  const [activityAgeFilter, setActivityAgeFilter] = useState("All Ages");
+  const [activitySendFilter, setActivitySendFilter] = useState("ALL");
+  const [activityCoetlFilter, setActivityCoetlFilter] = useState("ALL");
+  const [activityLocationFilter, setActivityLocationFilter] = useState("ALL");
+  const [activityCostFilter, setActivityCostFilter] = useState("ALL");
+  const [activitySeasonFilter, setActivitySeasonFilter] = useState("All Year");
+  const [activityIlpFilterChildId, setActivityIlpFilterChildId] =
+    useState("");
+  const [showOnlyFavourites, setShowOnlyFavourites] = useState(false);
+  const [parentLibraryMode, setParentLibraryMode] = useState(false);
+  const [favouriteActivityIds, setFavouriteActivityIds] = useState([
+    "act-pom-pom-pickup",
+  ]);
+  const [customActivities, setCustomActivities] = useState([]);
+  const [selectedActivityId, setSelectedActivityId] = useState(
+    "act-pom-pom-pickup"
+  );
+
+  const [linkChildId, setLinkChildId] = useState("c-101");
+  const [linkTargetMode, setLinkTargetMode] = useState("provision");
+  const [linkTier, setLinkTier] = useState("Targeted");
+  const [linkFrequency, setLinkFrequency] = useState("3x weekly");
+  const [linkDuration, setLinkDuration] = useState("15 mins");
+  const [linkIlpTargetText, setLinkIlpTargetText] = useState("");
+
+  const [sessionChildId, setSessionChildId] = useState("c-101");
+  const [sessionDate, setSessionDate] = useState(
+    () => new Date().toISOString().slice(0, 10)
+  );
+  const [sessionOutcomeNote, setSessionOutcomeNote] = useState("");
+  const [sessionSharedWithParent, setSessionSharedWithParent] = useState(true);
+  const [activityCompletions, setActivityCompletions] = useState([]);
+
+  const [parentFeedbackChildId, setParentFeedbackChildId] = useState("c-101");
+  const [parentFeedbackNote, setParentFeedbackNote] = useState("");
+  const [parentFeedbackPhotoRef, setParentFeedbackPhotoRef] = useState("");
+
+  const [showNewActivityForm, setShowNewActivityForm] = useState(false);
+  const [newActTitle, setNewActTitle] = useState("");
+  const [newActCategory, setNewActCategory] = useState("Sensory Play");
+  const [newActOtherAreas, setNewActOtherAreas] = useState("");
+  const [newActAgeRange, setNewActAgeRange] = useState(
+    "Babies, Toddlers & Pre-School"
+  );
+  const [newActSettingHome, setNewActSettingHome] = useState(
+    "Both Setting & Home"
+  );
+  const [newActIndoorOutdoor, setNewActIndoorOutdoor] = useState(
+    "Indoor & Outdoor"
+  );
+  const [newActCostTier, setNewActCostTier] = useState("Free / Low-Cost");
+  const [newActSeason, setNewActSeason] = useState("All Year");
+  const [newActResources, setNewActResources] = useState("");
+  const [newActHowToDoIt, setNewActHowToDoIt] = useState("");
+  const [newActSupports, setNewActSupports] = useState("");
+  const [newActQuestions, setNewActQuestions] = useState("");
+  const [newActAdaptations, setNewActAdaptations] = useState("");
+  const [newActParentTip, setNewActParentTip] = useState("");
+
   const [invoices, setInvoices] = useState([]);
   const [extraRequests, setExtraRequests] = useState([]);
   const [reqChildId, setReqChildId] = useState("c-101");
@@ -581,65 +931,65 @@ export default function APCareLiveApp() {
       }
 
       const resolvedRooms =
-        dbRooms && dbRooms.length > 0
-          ? dbRooms.map((r) => ({
-              id: r.id,
-              name: r.name,
-              ageBand: r.age_band,
-              targetRatio: r.target_ratio,
-            }))
-          : DEFAULT_ROOMS;
-      setRooms(resolvedRooms);
-
-      const staffCounts = {};
-      resolvedRooms.forEach((rm, idx) => {
-        staffCounts[rm.id] = idx === 1 ? 2 : 1;
-      });
-      setStaffOnFloor(staffCounts);
-
-      const mappedChildren = (dbChildren || []).map((c, idx) => ({
-        id: c.id,
-        roomId: c.room_id || resolvedRooms[0]?.id || "r-baby",
-        guardianId: c.guardian_id || null,
-        firstName: c.first_name,
-        lastName: c.last_name,
-        dob: c.date_of_birth,
-        ageBand: deriveAgeBandFromDob(c.date_of_birth),
-        allergies: c.allergies || "None",
-        fundingCode: c.funding_code || "—",
-        pickupPin: c.pickup_pin || "4829",
-        keyPerson: idx % 2 === 0 ? "Emma Lee" : "Chloe Patel",
-        present: !c.is_archived,
-        isArchived: Boolean(c.is_archived),
-        leaverDate: c.leaver_date || null,
-        retentionUntilDate: c.retention_until_date || null,
-      }));
-      setChildrenRoster(mappedChildren);
-
-      const firstChildId = mappedChildren[0]?.id || "";
-      setQuickChildId(firstChildId);
-      setObsChildId(firstChildId);
-      setHomeObsChildId(firstChildId);
-      setIlpChildId(firstChildId);
-      setProvChildId(firstChildId);
-      setEyppChildId(firstChildId);
-      setReqChildId(firstChildId);
-      setDigestChildId(firstChildId);
-      setIncidentChildId(firstChildId);
-      setOppChildId(firstChildId);
+      setLinkChildId(firstChildId);
+      setSessionChildId(firstChildId);
+      setParentFeedbackChildId(firstChildId);
       setNewChildRoomId(resolvedRooms[0]?.id || "r-baby");
       setLeaverTargetChildId(firstChildId);
 
-      setDailyLogs(
-        (dbLogs || []).map((l) => ({
-          id: l.id,
-          childId: l.child_id,
-          logType: l.log_type,
-          note: l.note,
-          createdAt: new Date(l.created_at).toLocaleTimeString([], {
-            hour: "2-digit",
-            minute: "2-digit",
-          }),
+      const [dbCustomActivities, dbCompletions] = await Promise.all([
+        supabaseFetch(
+          `/rest/v1/custom_activities?${settingFilter}&order=created_at.desc`,
+          {},
+          userObj.accessToken
+        ).catch(() => []),
+        supabaseFetch(
+          `/rest/v1/activity_completions?${settingFilter}&order=created_at.desc`,
+          {},
+          userObj.accessToken
+        ).catch(() => []),
+      ]);
+
+      setCustomActivities(
+        (dbCustomActivities || []).map((ca) => ({
+          id: ca.id,
+          title: ca.title,
+          primaryArea: ca.primary_area,
+          otherAreas: ca.other_areas || "",
+          ageRange: ca.age_range || "Babies, Toddlers & Pre-School",
+          settingOrHome: ca.setting_or_home || "Both Setting & Home",
+          indoorOutdoor: ca.indoor_outdoor || "Indoor & Outdoor",
+          costTier: ca.cost_tier || "Free / Low-Cost",
+          seasonTag: ca.season_tag || "All Year",
+          sendAreas: Array.isArray(ca.send_areas) ? ca.send_areas : [],
+          coetlTags: Array.isArray(ca.coetl_tags) ? ca.coetl_tags : [],
+          resources: Array.isArray(ca.resources) ? ca.resources : [],
+          howToDoIt: ca.how_to_do_it,
+          whatItSupports: Array.isArray(ca.what_it_supports)
+            ? ca.what_it_supports
+            : [],
+          questionsToAsk: Array.isArray(ca.questions_to_ask)
+            ? ca.questions_to_ask
+            : [],
+          adaptations: ca.adaptations,
+          frameworkLinks: Array.isArray(ca.framework_links)
+            ? ca.framework_links
+            : ["Development Matters", "Birth to 5 Matters"],
+          parentHomeTip: ca.parent_home_tip || "",
+          isCustom: true,
+        }))
+      );
+
+      setActivityCompletions(
+        (dbCompletions || []).map((ac) => ({
+          id: ac.id,
+          childId: ac.child_id,
+          activityId: ac.activity_id,
+          activityTitle: ac.activity_title,
+          sharedWithParent: Boolean(ac.shared_with_parent),
+          completedDate: ac.completed_date,
+          outcomeNote: ac.outcome_note,
+          parentFeedback: ac.parent_feedback || "",
         }))
       );
 
@@ -1861,466 +2211,559 @@ export default function APCareLiveApp() {
     );
   }
 
-  async function handleAddProvisionRecord(e) {
-    e.preventDefault();
-    if (!provDesc.trim() || !activeSetting?.id) return;
-    const targetChildId = provChildId || activeChildrenRoster[0]?.id;
-    if (!targetChildId) return;
-    const costNum = Math.max(0, Number(provCost) || 0);
-    let createdId = `pr-${Date.now()}`;
-
-    try {
-      const rows = await supabaseFetch("/rest/v1/provision_records", {
-        method: "POST",
-        headers: { Prefer: "return=representation" },
-        body: JSON.stringify({
-          setting_id: activeSetting.id,
-          child_id: targetChildId,
-          area_of_need: provAreaOfNeed,
-          provision_tier: provTier,
-          support_description: provDesc.trim(),
-          rationale: "SENCO & Key Person assessment",
-          provider_name: "Key Person",
-          frequency: provFreq.trim() || "Weekly",
-          duration: provDuration.trim() || "15 mins",
-          cost_amount: costNum,
-          evidence_of_impact: provImpactEvidence.trim() || null,
-          impact_status: provImpact,
-        }),
-      });
-      const r = Array.isArray(rows) ? rows[0] : rows;
-      if (r?.id) createdId = r.id;
-    } catch {
-      // Keep optimistic record
-    }
-
-    setProvisionRecords((prev) => [
-      {
-        id: createdId,
-        childId: targetChildId,
-        areaOfNeed: provAreaOfNeed,
-        provisionTier: provTier,
-        supportDescription: provDesc.trim(),
-        providerName: "Key Person",
-        frequency: provFreq.trim() || "Weekly",
-        duration: provDuration.trim() || "15 mins",
-        costAmount: costNum,
-        evidenceOfImpact: provImpactEvidence.trim(),
-        impactStatus: provImpact,
-      },
-      ...prev,
-    ]);
-    setProvDesc("");
-    setProvImpactEvidence("");
-  }
-
-  async function handleUpdateProvisionImpact(recId, nextImpact) {
-    try {
-      await supabaseFetch(`/rest/v1/provision_records?id=eq.${recId}`, {
-        method: "PATCH",
-        body: JSON.stringify({ impact_status: nextImpact }),
-      });
-    } catch {
-      // Keep optimistic update
-    }
-    setProvisionRecords((prev) =>
-      prev.map((r) => (r.id === recId ? { ...r, impactStatus: nextImpact } : r))
+  function handleToggleFavouriteActivity(activityId) {
+    setFavouriteActivityIds((prev) =>
+      prev.includes(activityId)
+        ? prev.filter((id) => id !== activityId)
+        : [...prev, activityId]
     );
   }
 
-  async function handleAddEyppRecord(e) {
+  async function handleCreateCustomActivity(e) {
     e.preventDefault();
-    if (!activeSetting?.id) return;
-    const targetChildId = eyppChildId || activeChildrenRoster[0]?.id;
-    if (!targetChildId) return;
+    if (
+      !newActTitle.trim() ||
+      !newActHowToDoIt.trim() ||
+      !newActAdaptations.trim() ||
+      !activeSetting?.id
+    ) {
+      return;
+    }
 
-    const receivedNum = Math.max(0, Number(eyppReceived) || 0);
-    const spentNum = Math.max(0, Number(eyppSpent) || 0);
-    let createdId = `eypp-${Date.now()}`;
+    const parsedResources = newActResources
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const parsedSupports = newActSupports
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const parsedQuestions = newActQuestions
+      .split("|")
+      .map((s) => s.trim())
+      .filter(Boolean);
 
+    let createdId = `custom-act-${Date.now()}`;
     try {
-      const rows = await supabaseFetch("/rest/v1/eypp_records", {
+      const rows = await supabaseFetch("/rest/v1/custom_activities", {
         method: "POST",
         headers: { Prefer: "return=representation" },
         body: JSON.stringify({
           setting_id: activeSetting.id,
-          child_id: targetChildId,
-          funding_stream: eyppStream,
-          funding_period: eyppPeriod.trim() || "Academic Year 2026/27",
-          eligibility_status: eyppEligibility,
-          funding_received: receivedNum,
-          funding_spent: spentNum,
-          planned_spending: eyppPlannedSpending.trim() || null,
-          purchased_items: eyppPurchasedItems.trim() || null,
-          intended_outcomes: eyppIntendedOutcomes.trim() || null,
-          impact_evidence: eyppImpactEvidence.trim() || null,
-          review_date: eyppReviewDate || null,
+          title: newActTitle.trim(),
+          primary_area: newActCategory,
+          other_areas: newActOtherAreas.trim() || null,
+          age_range: newActAgeRange,
+          setting_or_home: newActSettingHome,
+          indoor_outdoor: newActIndoorOutdoor,
+          cost_tier: newActCostTier,
+          season_tag: newActSeason,
+          resources:
+            parsedResources.length > 0
+              ? parsedResources
+              : ["Everyday setting & home resources"],
+          how_to_do_it: newActHowToDoIt.trim(),
+          what_it_supports:
+            parsedSupports.length > 0
+              ? parsedSupports
+              : ["Development through play"],
+          questions_to_ask:
+            parsedQuestions.length > 0
+              ? parsedQuestions
+              : ["What do you notice happening?"],
+          adaptations: newActAdaptations.trim(),
+          framework_links: [
+            "Development Matters",
+            "Birth to 5 Matters",
+            "Characteristics of Effective Teaching and Learning",
+          ],
+          parent_home_tip: newActParentTip.trim() || null,
+          created_by: sessionUser.id,
         }),
       });
       const r = Array.isArray(rows) ? rows[0] : rows;
       if (r?.id) createdId = r.id;
     } catch {
-      // Keep optimistic funding entry
+      // Keep optimistic custom activity
     }
 
-    const recordObj = {
+    const activityObj = {
       id: createdId,
-      childId: targetChildId,
-      fundingStream: eyppStream,
-      fundingPeriod: eyppPeriod.trim() || "Academic Year 2026/27",
-      eligibilityStatus: eyppEligibility,
-      fundingReceived: receivedNum,
-      fundingSpent: spentNum,
-      plannedSpending: eyppPlannedSpending.trim(),
-      purchasedItems: eyppPurchasedItems.trim(),
-      intendedOutcomes: eyppIntendedOutcomes.trim(),
-      impactEvidence: eyppImpactEvidence.trim(),
-      reviewDate: eyppReviewDate || "",
+      title: newActTitle.trim(),
+      primaryArea: newActCategory,
+      otherAreas: newActOtherAreas.trim(),
+      ageRange: newActAgeRange,
+      settingOrHome: newActSettingHome,
+      indoorOutdoor: newActIndoorOutdoor,
+      costTier: newActCostTier,
+      seasonTag: newActSeason,
+      sendAreas: [],
+      coetlTags: [],
+      resources:
+        parsedResources.length > 0
+          ? parsedResources
+          : ["Everyday setting & home resources"],
+      howToDoIt: newActHowToDoIt.trim(),
+      whatItSupports:
+        parsedSupports.length > 0
+          ? parsedSupports
+          : ["Development through play"],
+      questionsToAsk:
+        parsedQuestions.length > 0
+          ? parsedQuestions
+          : ["What do you notice happening?"],
+      adaptations: newActAdaptations.trim(),
+      frameworkLinks: [
+        "Development Matters",
+        "Birth to 5 Matters",
+        "Characteristics of Effective Teaching and Learning",
+      ],
+      parentHomeTip: newActParentTip.trim(),
+      isCustom: true,
     };
 
-    setEyppRecords((prev) => [recordObj, ...prev]);
-    setEyppSpent("0");
-    setEyppPlannedSpending("");
-    setEyppPurchasedItems("");
-    setEyppIntendedOutcomes("");
-    setEyppImpactEvidence("");
+    setCustomActivities((prev) => [activityObj, ...prev]);
+    setSelectedActivityId(createdId);
+    setShowNewActivityForm(false);
+    setNewActTitle("");
+    setNewActOtherAreas("");
+    setNewActResources("");
+    setNewActHowToDoIt("");
+    setNewActSupports("");
+    setNewActQuestions("");
+    setNewActAdaptations("");
+    setNewActParentTip("");
+    setStatusBanner(`Added "${activityObj.title}" to Activity Library.`);
+  }
+
+  async function handleLinkActivityToChildPlan(e, activityObj) {
+    e.preventDefault();
+    if (!activityObj || !activeSetting?.id) return;
+    const targetChildId = linkChildId || activeChildrenRoster[0]?.id;
+    if (!targetChildId) return;
 
     const matchedChild = childrenRoster.find((c) => c.id === targetChildId);
-    await appendAudit(
-      "EYPP & DAF Funding",
-      `Logged ${eyppStream} record (${currency}${receivedNum.toFixed(
-        2
-      )} received, ${currency}${spentNum.toFixed(2)} spent) for ${
-        matchedChild
-          ? `${matchedChild.firstName} ${matchedChild.lastName}`
-          : "Child"
-      }`,
-      "Early Years Pupil Premium & Disability Access Fund Guidance"
-    );
-  }
+    const childLabel = matchedChild
+      ? `${matchedChild.firstName} ${matchedChild.lastName}`
+      : "Child";
 
-  async function handleSaveOnePageProfile(e, forceNewVersion = false) {
-    e.preventDefault();
-    const targetChildId = oppChildId || activeChildrenRoster[0]?.id;
-    if (!targetChildId || !activeSetting?.id) return;
+    if (linkTargetMode === "provision") {
+      const desc = `${activityObj.title} — ${activityObj.howToDoIt}`;
+      let createdId = `pr-act-${Date.now()}`;
+      try {
+        const rows = await supabaseFetch("/rest/v1/provision_records", {
+          method: "POST",
+          headers: { Prefer: "return=representation" },
+          body: JSON.stringify({
+            setting_id: activeSetting.id,
+            child_id: targetChildId,
+            area_of_need: activityObj.sendAreas?.[0] || "Communication and Interaction",
+            provision_tier: linkTier,
+            support_description: desc,
+            rationale: `Selected from Early Years Activity Library (${activityObj.primaryArea})`,
+            provider_name: sessionUser?.fullName || "Key Person",
+            frequency: linkFrequency.trim() || "Weekly",
+            duration: linkDuration.trim() || "15 mins",
+            cost_amount: 0,
+            evidence_of_impact: null,
+            impact_status: "Emerging / Monitoring",
+          }),
+        });
+        const r = Array.isArray(rows) ? rows[0] : rows;
+        if (r?.id) createdId = r.id;
+      } catch {
+        // Keep optimistic provision record
+      }
 
-    const existingForChild = onePageProfiles.filter(
-      (p) => p.childId === targetChildId
-    );
-    const maxVer = existingForChild.reduce(
-      (m, p) => Math.max(m, Number(p.versionNumber || 1)),
-      0
-    );
-    const nextVersion =
-      existingForChild.length === 0 ? 1 : forceNewVersion ? maxVer + 1 : maxVer;
+      setProvisionRecords((prev) => [
+        {
+          id: createdId,
+          childId: targetChildId,
+          areaOfNeed:
+            activityObj.sendAreas?.[0] || "Communication and Interaction",
+          provisionTier: linkTier,
+          supportDescription: desc,
+          providerName: sessionUser?.fullName || "Key Person",
+          frequency: linkFrequency.trim() || "Weekly",
+          duration: linkDuration.trim() || "15 mins",
+          costAmount: 0,
+          evidenceOfImpact: "",
+          impactStatus: "Emerging / Monitoring",
+        },
+        ...prev,
+      ]);
+      setStatusBanner(
+        `Linked "${activityObj.title}" to ${childLabel}'s Provision Map (${linkTier}).`
+      );
+    } else {
+      const targetText =
+        linkIlpTargetText.trim() ||
+        `Engage in "${activityObj.title}" (${activityObj.primaryArea}) — ${
+          activityObj.whatItSupports?.[0] || "supporting developmental progress"
+        }.`;
+      let createdId = `ilp-act-${Date.now()}`;
+      try {
+        const rows = await supabaseFetch("/rest/v1/ilp_plans", {
+          method: "POST",
+          headers: { Prefer: "return=representation" },
+          body: JSON.stringify({
+            setting_id: activeSetting.id,
+            child_id: targetChildId,
+            area_of_need:
+              activityObj.sendAreas?.[0] || "Communication and Interaction",
+            strengths:
+              activityObj.whatItSupports?.join(", ") ||
+              "Responds well to play-based activities",
+            targets: targetText,
+            strategies: `${activityObj.title}: ${activityObj.howToDoIt} Adaptations: ${activityObj.adaptations}`,
+            provision_summary: `${activityObj.title} (${linkFrequency}, ${linkDuration})`,
+            responsible_lead: sessionUser?.fullName || "Key Person",
+            review_date: ilpReviewDate || null,
+            apdr_stage: "Plan",
+            is_archived: false,
+          }),
+        });
+        const r = Array.isArray(rows) ? rows[0] : rows;
+        if (r?.id) createdId = r.id;
+      } catch {
+        // Keep optimistic ILP
+      }
 
-    let createdId = `opp-${Date.now()}`;
-    try {
-      const rows = await supabaseFetch("/rest/v1/one_page_profiles", {
-        method: "POST",
-        headers: { Prefer: "return=representation" },
-        body: JSON.stringify({
-          setting_id: activeSetting.id,
-          child_id: targetChildId,
-          version_number: nextVersion,
-          is_current: true,
-          preferred_name: oppPreferredName.trim() || null,
-          photo_label: oppPhotoLabel.trim() || null,
-          admired_qualities:
-            oppAdmired.trim() || "Kind, curious, and enthusiastic",
-          important_to_me:
-            oppImportant.trim() || "Familiar routines, safe spaces, and play",
-          how_i_communicate:
-            oppCommunicate.trim() || "Verbal cues, gestures, and expressions",
-          how_best_to_support:
-            oppSupport.trim() || "Clear visual prompts and warm encouragement",
-          things_i_find_difficult: oppDifficult.trim() || null,
-          calming_strategies: oppCalming.trim() || null,
-          child_and_family_views: oppFamilyViews.trim() || null,
-          updated_by: sessionUser?.fullName || "Key Person",
-        }),
-      });
-      const r = Array.isArray(rows) ? rows[0] : rows;
-      if (r?.id) createdId = r.id;
-    } catch {
-      // Keep optimistic version
+      setIlpPlans((prev) => [
+        {
+          id: createdId,
+          childId: targetChildId,
+          areaOfNeed:
+            activityObj.sendAreas?.[0] || "Communication and Interaction",
+          strengths:
+            activityObj.whatItSupports?.join(", ") ||
+            "Responds well to play-based activities",
+          targets: targetText,
+          strategies: `${activityObj.title}: ${activityObj.howToDoIt} Adaptations: ${activityObj.adaptations}`,
+          provisionSummary: `${activityObj.title} (${linkFrequency}, ${linkDuration})`,
+          responsibleLead: sessionUser?.fullName || "Key Person",
+          reviewDate: ilpReviewDate || "",
+          apdrStage: "Plan",
+          isArchived: false,
+        },
+        ...prev,
+      ]);
+      setLinkIlpTargetText("");
+      setStatusBanner(
+        `Added "${activityObj.title}" to ${childLabel}'s Individual Learning Plan (APDR: Plan).`
+      );
     }
-
-    const newOpp = {
-      id: createdId,
-      childId: targetChildId,
-      versionNumber: nextVersion,
-      isCurrent: true,
-      preferredName: oppPreferredName.trim(),
-      photoLabel: oppPhotoLabel.trim(),
-      admiredQualities:
-        oppAdmired.trim() || "Kind, curious, and enthusiastic",
-      importantToMe:
-        oppImportant.trim() || "Familiar routines, safe spaces, and play",
-      howICommunicate:
-        oppCommunicate.trim() || "Verbal cues, gestures, and expressions",
-      howBestToSupport:
-        oppSupport.trim() || "Clear visual prompts and warm encouragement",
-      thingsIFindDifficult: oppDifficult.trim(),
-      calmingStrategies: oppCalming.trim(),
-      childAndFamilyViews: oppFamilyViews.trim(),
-      updatedBy: sessionUser?.fullName || "Key Person",
-      createdAt: new Date().toLocaleDateString(),
-    };
-
-    setOnePageProfiles((prev) => [newOpp, ...prev]);
-    setViewingOppVersionId(newOpp.id);
-    setStatusBanner(`Saved One Page Profile v${nextVersion}.`);
   }
 
-  function handlePrintOnePageProfile(profileObj, childObj) {
-    const html = `
-      <html><head><title>One Page Profile - ${childObj?.firstName || "Child"}</title>
-      <style>body{font-family:sans-serif;padding:24px;color:#1c1917}h1{font-size:20px;margin-bottom:4px}h2{font-size:13px;margin:12px 0 4px;text-transform:uppercase;color:#44403c}p{margin:0 0 8px;font-size:13px}</style></head>
-      <body>
-        <h1>One Page Profile (All About Me) — v${profileObj?.versionNumber || 1}</h1>
-        <p><strong>Child:</strong> ${childObj ? `${childObj.firstName} ${childObj.lastName}` : "Child"}</p>
-        <h2>What People Like &amp; Admire About Me</h2><p>${profileObj?.admiredQualities || "—"}</p>
-        <h2>What Is Important to Me</h2><p>${profileObj?.importantToMe || "—"}</p>
-        <h2>How I Communicate</h2><p>${profileObj?.howICommunicate || "—"}</p>
-        <h2>How Best to Support Me</h2><p>${profileObj?.howBestToSupport || "—"}</p>
-      </body></html>`;
-    const win = window.open("", "_blank", "width=760,height=680");
-    if (win) {
-      win.document.open();
-      win.document.write(html);
-      win.document.close();
-      win.print();
-    }
-  }
-
-  async function handleRequestExtraSession(e) {
+  async function handleLogActivityCompletion(e, activityObj) {
     e.preventDefault();
-    if (!activeSetting?.id) return;
-    const targetChildId =
-      reqChildId || visibleChildrenRoster[0]?.id || activeChildrenRoster[0]?.id;
+    if (!activityObj || !sessionOutcomeNote.trim() || !activeSetting?.id) return;
+    const targetChildId = sessionChildId || activeChildrenRoster[0]?.id;
     if (!targetChildId) return;
-    const feeNum = Math.max(0, Number(reqFee) || 0);
-    let createdId = `ex-${Date.now()}`;
+
+    const matchedChild = childrenRoster.find((c) => c.id === targetChildId);
+    const childLabel = matchedChild
+      ? `${matchedChild.firstName} ${matchedChild.lastName}`
+      : "Child";
+    const noteText = sessionOutcomeNote.trim();
+    let createdId = `comp-${Date.now()}`;
 
     try {
-      const rows = await supabaseFetch("/rest/v1/extra_session_requests", {
+      const rows = await supabaseFetch("/rest/v1/activity_completions", {
         method: "POST",
         headers: { Prefer: "return=representation" },
         body: JSON.stringify({
           setting_id: activeSetting.id,
           child_id: targetChildId,
-          requested_session: reqSessionText.trim() || "Extra Session",
-          fee: feeNum,
-          status: "Pending",
-        }),
-      });
-      const r = Array.isArray(rows) ? rows[0] : rows;
-      if (r?.id) createdId = r.id;
-    } catch {
-      // Keep optimistic request
-    }
-
-    setExtraRequests((prev) => [
-      {
-        id: createdId,
-        childId: targetChildId,
-        requestedSession: reqSessionText.trim() || "Extra Session",
-        fee: feeNum,
-        status: "Pending",
-      },
-      ...prev,
-    ]);
-  }
-
-  async function handleUpdateExtraSessionStatus(reqId, nextStatus) {
-    try {
-      await supabaseFetch(`/rest/v1/extra_session_requests?id=eq.${reqId}`, {
-        method: "PATCH",
-        body: JSON.stringify({ status: nextStatus }),
-      });
-    } catch {
-      // Keep optimistic update
-    }
-    setExtraRequests((prev) =>
-      prev.map((ex) => (ex.id === reqId ? { ...ex, status: nextStatus } : ex))
-    );
-  }
-
-  async function handleMarkInvoicePaid(invId) {
-    try {
-      await supabaseFetch(`/rest/v1/invoices?id=eq.${invId}`, {
-        method: "PATCH",
-        body: JSON.stringify({ status: "Paid" }),
-      });
-    } catch {
-      // Keep optimistic update
-    }
-    setInvoices((prev) =>
-      prev.map((inv) => (inv.id === invId ? { ...inv, status: "Paid" } : inv))
-    );
-  }
-
-  async function handleSendMessage(e) {
-    e.preventDefault();
-    if (!newMessageText.trim() || !activeSetting?.id) return;
-    const childContextId =
-      visibleChildrenRoster[0]?.id || activeChildrenRoster[0]?.id || null;
-    let createdId = `msg-${Date.now()}`;
-
-    try {
-      const rows = await supabaseFetch("/rest/v1/messages", {
-        method: "POST",
-        headers: { Prefer: "return=representation" },
-        body: JSON.stringify({
-          setting_id: activeSetting.id,
-          child_id: childContextId,
-          sender_id: sessionUser.id,
-          sender_name: sessionUser.fullName,
-          sender_role: sessionUser.role,
-          message_text: newMessageText.trim(),
-        }),
-      });
-      const r = Array.isArray(rows) ? rows[0] : rows;
-      if (r?.id) createdId = r.id;
-    } catch {
-      // Keep optimistic message
-    }
-
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: createdId,
-        childId: childContextId,
-        senderId: sessionUser.id,
-        senderName: sessionUser.fullName,
-        senderRole: sessionUser.role,
-        text: newMessageText.trim(),
-        createdAt: new Date().toLocaleTimeString([], {
-          hour: "2-digit",
-          minute: "2-digit",
-        }),
-      },
-    ]);
-    setNewMessageText("");
-  }
-
-  function handleGenerateFridayDigest() {
-    const ch = childrenRoster.find((c) => c.id === digestChildId);
-    const nameStr = ch ? `${ch.firstName} ${ch.lastName}` : "Your child";
-    const childLogsCount = dailyLogs.filter(
-      (l) => l.childId === digestChildId
-    ).length;
-    const childObsCount = observations.filter(
-      (o) => o.childId === digestChildId
-    ).length;
-
-    setGeneratedDigest(
-      `${nameStr}'s Weekly Summary (${digestLanguage}): ${childLogsCount} care/meal log(s) and ${childObsCount} learning observation(s) recorded at ${
-        activeSetting?.name || "the setting"
-      }.`
-    );
-  }
-
-  async function handleAddScrEntry(e) {
-    e.preventDefault();
-    if (!scrStaffName.trim() || !scrVettingRef.trim() || !activeSetting?.id) return;
-    let createdId = `scr-${Date.now()}`;
-    try {
-      const rows = await supabaseFetch("/rest/v1/scr_entries", {
-        method: "POST",
-        headers: { Prefer: "return=representation" },
-        body: JSON.stringify({
-          setting_id: activeSetting.id,
-          staff_name: scrStaffName.trim(),
-          staff_role: scrStaffRole.trim() || "Practitioner",
-          vetting_ref: scrVettingRef.trim(),
-          pfa_expiry: scrPfaExpiry || "Active",
-          sg_expiry: scrSgExpiry || "Active",
-          verified_by: scrVerifiedBy,
-        }),
-      });
-      const r = Array.isArray(rows) ? rows[0] : rows;
-      if (r?.id) createdId = r.id;
-    } catch {
-      // Keep optimistic row
-    }
-    setScrEntries((prev) => [
-      {
-        id: createdId,
-        staffName: scrStaffName.trim(),
-        staffRole: scrStaffRole.trim() || "Practitioner",
-        vettingRef: scrVettingRef.trim(),
-        pfaExpiry: scrPfaExpiry || "Active",
-        sgExpiry: scrSgExpiry || "Active",
-        verifiedBy: scrVerifiedBy,
-      },
-      ...prev,
-    ]);
-    setScrStaffName("");
-    setScrVettingRef("");
-  }
-
-  async function handleAddSafeguardingRecord(e) {
-    e.preventDefault();
-    if (!sgInitials.trim() || !sgNote.trim() || !activeSetting?.id) return;
-    let createdId = `sg-${Date.now()}`;
-    try {
-      const rows = await supabaseFetch("/rest/v1/safeguarding_records", {
-        method: "POST",
-        headers: { Prefer: "return=representation" },
-        body: JSON.stringify({
-          setting_id: activeSetting.id,
-          child_initials: sgInitials.trim().toUpperCase(),
-          anatomical_zone: sgZone,
-          chronology_note: sgNote.trim(),
+          activity_id: activityObj.id,
+          activity_title: activityObj.title,
+          shared_with_parent: sessionSharedWithParent,
+          completed_date: sessionDate || new Date().toISOString().slice(0, 10),
+          outcome_note: noteText,
           recorded_by: sessionUser.id,
         }),
       });
       const r = Array.isArray(rows) ? rows[0] : rows;
       if (r?.id) createdId = r.id;
     } catch {
-      // Keep optimistic entry
+      // Keep optimistic completion log
     }
-    setSafeguardingRecords((prev) => [
+
+    setActivityCompletions((prev) => [
       {
         id: createdId,
-        childInitials: sgInitials.trim().toUpperCase(),
-        anatomicalZone: sgZone,
-        chronologyNote: sgNote.trim(),
-        createdAt: new Date().toLocaleString(),
+        childId: targetChildId,
+        activityId: activityObj.id,
+        activityTitle: activityObj.title,
+        sharedWithParent: sessionSharedWithParent,
+        completedDate: sessionDate || new Date().toISOString().slice(0, 10),
+        outcomeNote: noteText,
+        parentFeedback: "",
       },
       ...prev,
     ]);
-    setSgInitials("");
-    setSgNote("");
+
+    setObservations((prev) => [
+      {
+        id: `obs-act-${Date.now()}`,
+        childId: targetChildId,
+        frameworkUsed: "Birth to 5 Matters",
+        developmentalArea: activityObj.primaryArea,
+        sendArea: activityObj.sendAreas?.[0] || "",
+        whatChildCanDo: `Completed "${activityObj.title}" (${
+          sessionDate || "today"
+        }): ${noteText}`,
+        nextSteps: `Continue "${activityObj.title}" and review progress against plan`,
+        coetlTags: activityObj.coetlTags || [],
+        sourceType: "practitioner",
+        approvalStatus: "approved",
+        observationDate: sessionDate || new Date().toLocaleDateString(),
+      },
+      ...prev,
+    ]);
+
+    setSessionOutcomeNote("");
+    setStatusBanner(
+      `Logged "${activityObj.title}" session & progress observation for ${childLabel}.`
+    );
   }
 
-  function handleExportInspectionJson() {
-    const payload = {
-      exportedAt: new Date().toISOString(),
-      version: APP_VERSION,
-      setting: activeSetting,
-      ratios: ratioCards,
-      activeChildrenCount: activeChildrenRoster.length,
-      archivedLeaversCount: archivedLeaverRoster.length,
-      scrEntries,
-      ilpPlans,
-      provisionRecords,
-      auditLogs,
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], {
-      type: "application/json",
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `ap-care-inspection-pack-${new Date()
-      .toISOString()
-      .slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+  async function handleShareActivityWithParents(activityObj) {
+    if (!activityObj || !activeSetting?.id) return;
+    const targetChildId =
+      sessionChildId || visibleChildrenRoster[0]?.id || activeChildrenRoster[0]?.id;
+    if (!targetChildId) return;
+
+    const shareSummary = `Shared Home Activity: ${activityObj.title} (${
+      activityObj.primaryArea
+    }) — ${activityObj.parentHomeTip || activityObj.howToDoIt}`;
+
+    let createdId = `msg-act-${Date.now()}`;
+    try {
+      const rows = await supabaseFetch("/rest/v1/messages", {
+        method: "POST",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_id: targetChildId,
+          sender_id: sessionUser.id,
+          sender_name: sessionUser.fullName,
+          sender_role: sessionUser.role,
+          message_text: shareSummary,
+        }),
+      });
+      const r = Array.isArray(rows) ? rows[0] : rows;
+      if (r?.id) createdId = r.id;
+    } catch {
+      // Keep optimistic share message
+    }
+
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: createdId,
+        childId: targetChildId,
+        senderId: sessionUser.id,
+        senderName: sessionUser.fullName,
+        senderRole: sessionUser.role,
+        text: shareSummary,
+        createdAt: new Date().toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+      },
+    ]);
+    setStatusBanner(
+      `Shared "${activityObj.title}" with families via the Parent Portal.`
+    );
   }
+
+  async function handleSubmitParentActivityFeedback(e, activityObj) {
+    e.preventDefault();
+    if (!activityObj || !parentFeedbackNote.trim() || !activeSetting?.id) return;
+    const targetChildId =
+      parentFeedbackChildId ||
+      visibleChildrenRoster[0]?.id ||
+      activeChildrenRoster[0]?.id;
+    if (!targetChildId) return;
+
+    const feedbackText = parentFeedbackNote.trim();
+    const photoRef = parentFeedbackPhotoRef.trim();
+
+    let createdId = `pfb-${Date.now()}`;
+    try {
+      const rows = await supabaseFetch("/rest/v1/child_observations", {
+        method: "POST",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_id: targetChildId,
+          framework_used: "Birth to 5 Matters",
+          developmental_area: activityObj.primaryArea,
+          what_child_can_do: `Home Activity ("${activityObj.title}"): ${feedbackText}${
+            photoRef ? ` [Photo/Video ref: ${photoRef}]` : ""
+          }`,
+          next_steps: "Review home feedback with key person",
+          source_type: "parent_home",
+          approval_status: "pending_approval",
+          created_by: sessionUser.id,
+        }),
+      });
+      const r = Array.isArray(rows) ? rows[0] : rows;
+      if (r?.id) createdId = r.id;
+    } catch {
+      // Keep optimistic home observation
+    }
+
+    setObservations((prev) => [
+      {
+        id: createdId,
+        childId: targetChildId,
+        frameworkUsed: "Birth to 5 Matters",
+        developmentalArea: activityObj.primaryArea,
+        sendArea: activityObj.sendAreas?.[0] || "",
+        whatChildCanDo: `Home Activity ("${activityObj.title}"): ${feedbackText}${
+          photoRef ? ` [Photo/Video ref: ${photoRef}]` : ""
+        }`,
+        nextSteps: "Review home feedback with key person",
+        coetlTags: activityObj.coetlTags || [],
+        sourceType: "parent_home",
+        approvalStatus: "pending_approval",
+        observationDate: new Date().toLocaleDateString(),
+      },
+      ...prev,
+    ]);
+
+    setParentFeedbackNote("");
+    setParentFeedbackPhotoRef("");
+    setStatusBanner(
+      `Sent home feedback for "${activityObj.title}" to the setting's observation queue.`
+    );
+  }
+
+  const allActivities = useMemo(
+    () => [...customActivities, ...BUILTIN_ACTIVITIES],
+    [customActivities]
+  );
+
+  const filteredActivities = useMemo(() => {
+    const q = activitySearch.trim().toLowerCase();
+    const ilpChild = activityIlpFilterChildId
+      ? childrenRoster.find((c) => c.id === activityIlpFilterChildId)
+      : null;
+    const childIlpAreas = ilpChild
+      ? ilpPlans
+          .filter((p) => p.childId === ilpChild.id && !p.isArchived)
+          .map((p) => p.areaOfNeed.toLowerCase())
+      : [];
+
+    return allActivities.filter((act) => {
+      if (showOnlyFavourites && !favouriteActivityIds.includes(act.id)) {
+        return false;
+      }
+      if (parentLibraryMode && act.settingOrHome === "Setting Only") {
+        return false;
+      }
+      if (
+        activityCategory !== "All Categories" &&
+        act.primaryArea !== activityCategory &&
+        !(act.otherAreas || "").toLowerCase().includes(activityCategory.toLowerCase())
+      ) {
+        return false;
+      }
+      if (
+        activityAgeFilter !== "All Ages" &&
+        !act.ageRange.toLowerCase().includes(activityAgeFilter.toLowerCase()) &&
+        !act.ageRange.toLowerCase().includes("babies, toddlers & pre-school")
+      ) {
+        return false;
+      }
+      if (
+        activitySendFilter !== "ALL" &&
+        !(act.sendAreas || []).includes(activitySendFilter)
+      ) {
+        return false;
+      }
+      if (
+        activityCoetlFilter !== "ALL" &&
+        !(act.coetlTags || []).includes(activityCoetlFilter)
+      ) {
+        return false;
+      }
+      if (activityLocationFilter === "Home") {
+        if (!act.settingOrHome.toLowerCase().includes("home")) return false;
+      } else if (activityLocationFilter === "Setting") {
+        if (!act.settingOrHome.toLowerCase().includes("setting")) return false;
+      } else if (activityLocationFilter === "Indoor") {
+        if (!act.indoorOutdoor.toLowerCase().includes("indoor")) return false;
+      } else if (activityLocationFilter === "Outdoor") {
+        if (!act.indoorOutdoor.toLowerCase().includes("outdoor")) return false;
+      }
+      if (
+        activityCostFilter !== "ALL" &&
+        act.costTier !== activityCostFilter
+      ) {
+        return false;
+      }
+      if (
+        activitySeasonFilter !== "All Year" &&
+        act.seasonTag !== activitySeasonFilter
+      ) {
+        return false;
+      }
+      if (ilpChild && childIlpAreas.length > 0) {
+        const hay = `${act.primaryArea} ${act.otherAreas || ""} ${(
+          act.sendAreas || []
+        ).join(" ")} ${act.whatItSupports.join(" ")}`.toLowerCase();
+        const matchesIlp = childIlpAreas.some((area) =>
+          hay.includes(area.split(" ")[0])
+        );
+        if (!matchesIlp) return false;
+      }
+      if (q) {
+        const searchable = [
+          act.title,
+          act.primaryArea,
+          act.otherAreas,
+          act.ageRange,
+          act.howToDoIt,
+          ...(act.resources || []),
+          ...(act.whatItSupports || []),
+          ...(act.adaptations || "").split(" "),
+        ]
+          .join(" ")
+          .toLowerCase();
+        if (!searchable.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [
+    allActivities,
+    activitySearch,
+    activityCategory,
+    activityAgeFilter,
+    activitySendFilter,
+    activityCoetlFilter,
+    activityLocationFilter,
+    activityCostFilter,
+    activitySeasonFilter,
+    activityIlpFilterChildId,
+    showOnlyFavourites,
+    parentLibraryMode,
+    favouriteActivityIds,
+    childrenRoster,
+    ilpPlans,
+  ]);
+
+  const selectedActivity = useMemo(
+    () =>
+      filteredActivities.find((a) => a.id === selectedActivityId) ||
+      allActivities.find((a) => a.id === selectedActivityId) ||
+      filteredActivities[0] ||
+      allActivities[0] ||
+      null,
+    [filteredActivities, allActivities, selectedActivityId]
+  );
 
   const incidentPatterns = useMemo(() => {
     const locationCounts = {};
@@ -2665,6 +3108,11 @@ export default function APCareLiveApp() {
                 { id: "send", label: "Observations & SEND", icon: Sparkles },
                 { id: "provision_maps", label: "Provision Maps", icon: Layers },
                 { id: "eypp_funding", label: "EYPP & Funding", icon: Coins },
+                {
+                  id: "activity_library",
+                  label: "Activity Library",
+                  icon: BookOpen,
+                },
                 {
                   id: "one_page_profiles",
                   label: "One Page Profiles",
@@ -4355,6 +4803,750 @@ export default function APCareLiveApp() {
                       })}
                     </div>
                   </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === "activity_library" && (
+              <div className="space-y-6">
+                <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h2 className="text-sm font-bold text-stone-900">
+                        Early Years Activity Library ({filteredActivities.length}{" "}
+                        activities)
+                      </h2>
+                      <p className="text-xs text-stone-600">
+                        Practical play ideas linked to EYFS / Birth to 5 Matters,
+                        CoETL, SEND &amp; ILPs, Provision Maps, and home sharing.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowOnlyFavourites((v) => !v)}
+                        className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold ${
+                          showOnlyFavourites
+                            ? "bg-rose-600 text-white"
+                            : "border border-stone-300 bg-white text-stone-800"
+                        }`}
+                      >
+                        <Heart className="w-3.5 h-3.5" />
+                        Favourites ({favouriteActivityIds.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setParentLibraryMode((v) => !v)}
+                        className={`rounded-xl px-3 py-1.5 text-xs font-semibold ${
+                          parentLibraryMode
+                            ? "bg-emerald-700 text-white"
+                            : "border border-stone-300 bg-white text-stone-800"
+                        }`}
+                      >
+                        {parentLibraryMode
+                          ? "Parent Home View: ON"
+                          : "Parent Home View"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowNewActivityForm((v) => !v)}
+                        className="inline-flex items-center gap-1 rounded-xl bg-stone-900 text-white px-3 py-1.5 text-xs font-semibold"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Add Setting Activity
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                    <div className="lg:col-span-2 relative">
+                      <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-2.5" />
+                      <input
+                        type="text"
+                        value={activitySearch}
+                        onChange={(e) => setActivitySearch(e.target.value)}
+                        placeholder="Search activities, skills, tongs, water, stories..."
+                        className="w-full rounded-xl border border-stone-300 pl-8 pr-3 py-2 text-xs"
+                      />
+                    </div>
+                    <select
+                      value={activityCategory}
+                      onChange={(e) => setActivityCategory(e.target.value)}
+                      className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                    >
+                      {ACTIVITY_CATEGORIES.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={activityAgeFilter}
+                      onChange={(e) => setActivityAgeFilter(e.target.value)}
+                      className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                    >
+                      {ACTIVITY_AGE_RANGES.map((age) => (
+                        <option key={age} value={age}>
+                          {age}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={activitySeasonFilter}
+                      onChange={(e) => setActivitySeasonFilter(e.target.value)}
+                      className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                    >
+                      {ACTIVITY_SEASONS.map((s) => (
+                        <option key={s} value={s}>
+                          {s}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    <select
+                      value={activitySendFilter}
+                      onChange={(e) => setActivitySendFilter(e.target.value)}
+                      className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                    >
+                      <option value="ALL">All SEND Areas</option>
+                      {SEND_AREAS.map((sa) => (
+                        <option key={sa} value={sa}>
+                          {sa}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={activityCoetlFilter}
+                      onChange={(e) => setActivityCoetlFilter(e.target.value)}
+                      className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                    >
+                      <option value="ALL">All CoETL Characteristics</option>
+                      {COETL_GROUPS.map((cg) => (
+                        <option key={cg} value={cg}>
+                          {cg}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={activityLocationFilter}
+                      onChange={(e) =>
+                        setActivityLocationFilter(e.target.value)
+                      }
+                      className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                    >
+                      <option value="ALL">Setting, Home, Indoor &amp; Outdoor</option>
+                      <option value="Home">Home Activities</option>
+                      <option value="Setting">Setting Activities</option>
+                      <option value="Indoor">Indoor</option>
+                      <option value="Outdoor">Outdoor</option>
+                    </select>
+                    <div className="flex gap-2">
+                      <select
+                        value={activityCostFilter}
+                        onChange={(e) => setActivityCostFilter(e.target.value)}
+                        className="w-1/2 rounded-xl border border-stone-300 bg-white px-2.5 py-2 text-xs"
+                      >
+                        <option value="ALL">Any Cost</option>
+                        <option value="Free / Low-Cost">Free / Low-Cost</option>
+                        <option value="Setting Kit">Setting Kit</option>
+                      </select>
+                      <select
+                        value={activityIlpFilterChildId}
+                        onChange={(e) =>
+                          setActivityIlpFilterChildId(e.target.value)
+                        }
+                        className="w-1/2 rounded-xl border border-stone-300 bg-white px-2.5 py-2 text-xs"
+                      >
+                        <option value="">All ILP Targets</option>
+                        {activeChildrenRoster.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            ILP: {c.firstName}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  {showNewActivityForm && (
+                    <form
+                      onSubmit={handleCreateCustomActivity}
+                      className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 space-y-2.5"
+                    >
+                      <h3 className="text-xs font-bold text-stone-900 uppercase">
+                        Contribute Custom Activity to Setting Library
+                      </h3>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <input
+                          type="text"
+                          required
+                          value={newActTitle}
+                          onChange={(e) => setNewActTitle(e.target.value)}
+                          placeholder="Activity title"
+                          className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                        />
+                        <select
+                          value={newActCategory}
+                          onChange={(e) => setNewActCategory(e.target.value)}
+                          className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                        >
+                          {ACTIVITY_CATEGORIES.filter(
+                            (c) => c !== "All Categories"
+                          ).map((c) => (
+                            <option key={c} value={c}>
+                              {c}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          type="text"
+                          value={newActOtherAreas}
+                          onChange={(e) => setNewActOtherAreas(e.target.value)}
+                          placeholder="Other areas supported"
+                          className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                        <select
+                          value={newActAgeRange}
+                          onChange={(e) => setNewActAgeRange(e.target.value)}
+                          className="rounded-xl border border-stone-300 bg-white px-2.5 py-2 text-xs"
+                        >
+                          {ACTIVITY_AGE_RANGES.filter(
+                            (a) => a !== "All Ages"
+                          ).map((a) => (
+                            <option key={a} value={a}>
+                              {a}
+                            </option>
+                          ))}
+                        </select>
+                        <select
+                          value={newActSettingHome}
+                          onChange={(e) => setNewActSettingHome(e.target.value)}
+                          className="rounded-xl border border-stone-300 bg-white px-2.5 py-2 text-xs"
+                        >
+                          <option value="Both Setting & Home">
+                            Setting &amp; Home
+                          </option>
+                          <option value="Home Friendly">Home Friendly</option>
+                          <option value="Setting Only">Setting Only</option>
+                        </select>
+                        <select
+                          value={newActIndoorOutdoor}
+                          onChange={(e) =>
+                            setNewActIndoorOutdoor(e.target.value)
+                          }
+                          className="rounded-xl border border-stone-300 bg-white px-2.5 py-2 text-xs"
+                        >
+                          <option value="Indoor & Outdoor">
+                            Indoor &amp; Outdoor
+                          </option>
+                          <option value="Indoor">Indoor</option>
+                          <option value="Outdoor">Outdoor</option>
+                        </select>
+                        <select
+                          value={newActCostTier}
+                          onChange={(e) => setNewActCostTier(e.target.value)}
+                          className="rounded-xl border border-stone-300 bg-white px-2.5 py-2 text-xs"
+                        >
+                          <option value="Free / Low-Cost">
+                            Free / Low-Cost
+                          </option>
+                          <option value="Setting Kit">Setting Kit</option>
+                        </select>
+                        <select
+                          value={newActSeason}
+                          onChange={(e) => setNewActSeason(e.target.value)}
+                          className="rounded-xl border border-stone-300 bg-white px-2.5 py-2 text-xs"
+                        >
+                          {ACTIVITY_SEASONS.map((s) => (
+                            <option key={s} value={s}>
+                              {s}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <input
+                        type="text"
+                        value={newActResources}
+                        onChange={(e) => setNewActResources(e.target.value)}
+                        placeholder="Resources needed (comma-separated)"
+                        className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                      />
+                      <textarea
+                        rows={2}
+                        required
+                        value={newActHowToDoIt}
+                        onChange={(e) => setNewActHowToDoIt(e.target.value)}
+                        placeholder="How to do it..."
+                        className="w-full rounded-xl border border-stone-300 bg-white p-2.5 text-xs"
+                      />
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          value={newActSupports}
+                          onChange={(e) => setNewActSupports(e.target.value)}
+                          placeholder="What it supports (comma-separated)"
+                          className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                        />
+                        <input
+                          type="text"
+                          value={newActQuestions}
+                          onChange={(e) => setNewActQuestions(e.target.value)}
+                          placeholder="Questions to ask (separate with |)"
+                          className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                        />
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          required
+                          value={newActAdaptations}
+                          onChange={(e) => setNewActAdaptations(e.target.value)}
+                          placeholder="Adaptations & SEND adjustments..."
+                          className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                        />
+                        <input
+                          type="text"
+                          value={newActParentTip}
+                          onChange={(e) => setNewActParentTip(e.target.value)}
+                          placeholder="Parent home activity tip (optional)"
+                          className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        className="rounded-xl bg-emerald-700 text-white font-semibold px-4 py-2 text-xs"
+                      >
+                        Save Activity to Library
+                      </button>
+                    </form>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                  <div className="space-y-2.5">
+                    {filteredActivities.length === 0 ? (
+                      <div className="rounded-2xl border border-stone-200 bg-white p-5 text-xs text-stone-600">
+                        No activities match those filters yet.
+                      </div>
+                    ) : (
+                      filteredActivities.map((act) => {
+                        const isSelected = selectedActivity?.id === act.id;
+                        const isFav = favouriteActivityIds.includes(act.id);
+                        return (
+                          <div
+                            key={act.id}
+                            onClick={() => setSelectedActivityId(act.id)}
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                setSelectedActivityId(act.id);
+                              }
+                            }}
+                            className={`rounded-2xl border p-3.5 text-xs cursor-pointer transition space-y-1.5 ${
+                              isSelected
+                                ? "border-emerald-700 bg-emerald-50/40 shadow-sm"
+                                : "border-stone-200 bg-white hover:bg-stone-50"
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div>
+                                <p className="font-bold text-stone-900">
+                                  {act.title}
+                                </p>
+                                <p className="text-[11px] text-emerald-900 font-semibold">
+                                  {act.primaryArea}
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleToggleFavouriteActivity(act.id);
+                                }}
+                                aria-label="Toggle favourite"
+                                className={`rounded-lg p-1 ${
+                                  isFav ? "text-rose-600" : "text-stone-400"
+                                }`}
+                              >
+                                <Heart
+                                  className={`w-4 h-4 ${
+                                    isFav ? "fill-rose-600" : ""
+                                  }`}
+                                />
+                              </button>
+                            </div>
+                            <p className="text-[11px] text-stone-600">
+                              {act.ageRange} · {act.settingOrHome} ·{" "}
+                              {act.costTier}
+                            </p>
+                            {act.seasonTag && act.seasonTag !== "All Year" && (
+                              <span className="inline-block rounded-full bg-amber-100 text-amber-900 px-2 py-0.5 text-[10px] font-bold">
+                                {act.seasonTag}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+
+                  {selectedActivity && (
+                    <div className="lg:col-span-2 space-y-4">
+                      <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
+                        <div className="flex flex-wrap items-start justify-between gap-2 border-b border-stone-100 pb-3">
+                          <div>
+                            <h3 className="text-base font-bold text-stone-900">
+                              {selectedActivity.title}
+                            </h3>
+                            <p className="text-xs text-stone-600">
+                              <strong>Area of development:</strong>{" "}
+                              {selectedActivity.primaryArea}
+                              {selectedActivity.otherAreas
+                                ? ` · Other areas: ${selectedActivity.otherAreas}`
+                                : ""}
+                            </p>
+                            <p className="text-xs text-stone-600 mt-0.5">
+                              <strong>Age range:</strong>{" "}
+                              {selectedActivity.ageRange} ·{" "}
+                              <strong>Context:</strong>{" "}
+                              {selectedActivity.settingOrHome} (
+                              {selectedActivity.indoorOutdoor})
+                            </p>
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleToggleFavouriteActivity(
+                                  selectedActivity.id
+                                )
+                              }
+                              className="inline-flex items-center gap-1 rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-stone-800"
+                            >
+                              <Heart
+                                className={`w-3.5 h-3.5 ${
+                                  favouriteActivityIds.includes(
+                                    selectedActivity.id
+                                  )
+                                    ? "fill-rose-600 text-rose-600"
+                                    : ""
+                                }`}
+                              />
+                              {favouriteActivityIds.includes(selectedActivity.id)
+                                ? "Saved"
+                                : "Favourite"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleShareActivityWithParents(selectedActivity)
+                              }
+                              className="inline-flex items-center gap-1 rounded-xl bg-emerald-700 text-white px-3 py-1.5 text-xs font-semibold"
+                            >
+                              <Share2 className="w-3.5 h-3.5" />
+                              Share with Parents
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                          <div className="rounded-xl border border-stone-200 bg-stone-50 p-3.5 space-y-1.5">
+                            <p className="font-bold text-stone-900">
+                              Resources needed
+                            </p>
+                            <ul className="list-disc pl-4 space-y-1 text-stone-700">
+                              {(selectedActivity.resources || []).map(
+                                (res, idx) => (
+                                  <li key={idx}>{res}</li>
+                                )
+                              )}
+                            </ul>
+                          </div>
+
+                          <div className="rounded-xl border border-stone-200 bg-stone-50 p-3.5 space-y-1.5">
+                            <p className="font-bold text-stone-900">
+                              What does it support?
+                            </p>
+                            <ul className="list-disc pl-4 space-y-1 text-stone-700">
+                              {(selectedActivity.whatItSupports || []).map(
+                                (sup, idx) => (
+                                  <li key={idx}>{sup}</li>
+                                )
+                              )}
+                            </ul>
+                          </div>
+                        </div>
+
+                        <div className="text-xs space-y-1">
+                          <p className="font-bold text-stone-900">
+                            How to do it
+                          </p>
+                          <p className="text-stone-700 leading-relaxed">
+                            {selectedActivity.howToDoIt}
+                          </p>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                          <div className="rounded-xl border border-stone-200 bg-stone-50 p-3.5 space-y-1.5">
+                            <p className="font-bold text-stone-900">
+                              Questions practitioners can ask
+                            </p>
+                            <ul className="list-disc pl-4 space-y-1 text-stone-700">
+                              {(selectedActivity.questionsToAsk || []).map(
+                                (qStr, idx) => (
+                                  <li key={idx}>{qStr}</li>
+                                )
+                              )}
+                            </ul>
+                          </div>
+
+                          <div className="rounded-xl border border-stone-200 bg-stone-50 p-3.5 space-y-1.5">
+                            <p className="font-bold text-stone-900">
+                              Adaptations
+                            </p>
+                            <p className="text-stone-700 leading-relaxed">
+                              {selectedActivity.adaptations}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs">
+                          <div>
+                            <strong>Links to learning:</strong>{" "}
+                            {(selectedActivity.frameworkLinks || []).join(" · ")}
+                          </div>
+                          {selectedActivity.parentHomeTip && (
+                            <p className="text-stone-700">
+                              <strong>At home:</strong>{" "}
+                              {selectedActivity.parentHomeTip}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <form
+                          onSubmit={(e) =>
+                            handleLinkActivityToChildPlan(e, selectedActivity)
+                          }
+                          className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm space-y-2.5 text-xs"
+                        >
+                          <h4 className="font-bold text-stone-900">
+                            Link Activity to Provision Map or ILP
+                          </h4>
+                          <select
+                            value={linkChildId}
+                            onChange={(e) => setLinkChildId(e.target.value)}
+                            className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                          >
+                            {activeChildrenRoster.map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.firstName} {c.lastName}
+                              </option>
+                            ))}
+                          </select>
+                          <select
+                            value={linkTargetMode}
+                            onChange={(e) => setLinkTargetMode(e.target.value)}
+                            className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                          >
+                            <option value="provision">
+                              Add to Child Provision Map
+                            </option>
+                            <option value="ilp">
+                              Add to Individual Learning Plan (ILP)
+                            </option>
+                          </select>
+                          {linkTargetMode === "provision" ? (
+                            <div className="grid grid-cols-3 gap-2">
+                              <select
+                                value={linkTier}
+                                onChange={(e) => setLinkTier(e.target.value)}
+                                className="rounded-xl border border-stone-300 bg-white px-2 py-2 text-xs"
+                              >
+                                {PROVISION_TIERS.map((t) => (
+                                  <option key={t} value={t}>
+                                    {t}
+                                  </option>
+                                ))}
+                              </select>
+                              <input
+                                type="text"
+                                value={linkFrequency}
+                                onChange={(e) =>
+                                  setLinkFrequency(e.target.value)
+                                }
+                                placeholder="Frequency"
+                                className="rounded-xl border border-stone-300 px-2 py-2 text-xs"
+                              />
+                              <input
+                                type="text"
+                                value={linkDuration}
+                                onChange={(e) => setLinkDuration(e.target.value)}
+                                placeholder="Duration"
+                                className="rounded-xl border border-stone-300 px-2 py-2 text-xs"
+                              />
+                            </div>
+                          ) : (
+                            <input
+                              type="text"
+                              value={linkIlpTargetText}
+                              onChange={(e) =>
+                                setLinkIlpTargetText(e.target.value)
+                              }
+                              placeholder="Optional custom ILP target..."
+                              className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                            />
+                          )}
+                          <button
+                            type="submit"
+                            className="w-full rounded-xl bg-stone-900 text-white font-semibold py-2 text-xs"
+                          >
+                            Add to Child Plan
+                          </button>
+                        </form>
+
+                        <form
+                          onSubmit={(e) =>
+                            handleLogActivityCompletion(e, selectedActivity)
+                          }
+                          className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm space-y-2.5 text-xs"
+                        >
+                          <h4 className="font-bold text-stone-900">
+                            Record Completed Session &amp; Progress
+                          </h4>
+                          <div className="grid grid-cols-2 gap-2">
+                            <select
+                              value={sessionChildId}
+                              onChange={(e) =>
+                                setSessionChildId(e.target.value)
+                              }
+                              className="rounded-xl border border-stone-300 bg-white px-2.5 py-2 text-xs"
+                            >
+                              {activeChildrenRoster.map((c) => (
+                                <option key={c.id} value={c.id}>
+                                  {c.firstName} {c.lastName}
+                                </option>
+                              ))}
+                            </select>
+                            <input
+                              type="date"
+                              value={sessionDate}
+                              onChange={(e) => setSessionDate(e.target.value)}
+                              className="rounded-xl border border-stone-300 px-2.5 py-2 text-xs"
+                            />
+                          </div>
+                          <textarea
+                            rows={2}
+                            required
+                            value={sessionOutcomeNote}
+                            onChange={(e) =>
+                              setSessionOutcomeNote(e.target.value)
+                            }
+                            placeholder="Observation showing whether it helped..."
+                            className="w-full rounded-xl border border-stone-300 p-2 text-xs"
+                          />
+                          <label className="flex items-center gap-2 text-[11px] text-stone-700">
+                            <input
+                              type="checkbox"
+                              checked={sessionSharedWithParent}
+                              onChange={(e) =>
+                                setSessionSharedWithParent(e.target.checked)
+                              }
+                            />
+                            Share home idea with parent portal
+                          </label>
+                          <button
+                            type="submit"
+                            className="w-full rounded-xl bg-emerald-700 text-white font-semibold py-2 text-xs"
+                          >
+                            Log Session &amp; Observation
+                          </button>
+                        </form>
+                      </div>
+
+                      <form
+                        onSubmit={(e) =>
+                          handleSubmitParentActivityFeedback(e, selectedActivity)
+                        }
+                        className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm space-y-2.5 text-xs"
+                      >
+                        <h4 className="font-bold text-stone-900">
+                          Parent Home Feedback &amp; Photo/Observation Note
+                        </h4>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <select
+                            value={parentFeedbackChildId}
+                            onChange={(e) =>
+                              setParentFeedbackChildId(e.target.value)
+                            }
+                            className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                          >
+                            {visibleChildrenRoster.map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.firstName} {c.lastName}
+                              </option>
+                            ))}
+                          </select>
+                          <input
+                            type="text"
+                            required
+                            value={parentFeedbackNote}
+                            onChange={(e) =>
+                              setParentFeedbackNote(e.target.value)
+                            }
+                            placeholder="How did your child engage at home?"
+                            className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                          />
+                          <input
+                            type="text"
+                            value={parentFeedbackPhotoRef}
+                            onChange={(e) =>
+                              setParentFeedbackPhotoRef(e.target.value)
+                            }
+                            placeholder="Photo / video label (optional)"
+                            className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                          />
+                        </div>
+                        <button
+                          type="submit"
+                          className="rounded-xl bg-stone-900 text-white font-semibold px-4 py-2 text-xs"
+                        >
+                          Send Home Feedback
+                        </button>
+                      </form>
+
+                      {activityCompletions.length > 0 && (
+                        <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm space-y-2 text-xs">
+                          <h4 className="font-bold text-stone-900">
+                            Recorded Activity Sessions ({activityCompletions.length})
+                          </h4>
+                          {activityCompletions.map((comp) => {
+                            const ch = childrenRoster.find(
+                              (c) => c.id === comp.childId
+                            );
+                            return (
+                              <div
+                                key={comp.id}
+                                className="rounded-xl border border-stone-200 bg-stone-50 p-2.5 text-xs"
+                              >
+                                <strong>{comp.activityTitle}</strong> ·{" "}
+                                {ch
+                                  ? `${ch.firstName} ${ch.lastName}`
+                                  : "Child"}{" "}
+                                ({comp.completedDate}) — {comp.outcomeNote}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             )}
