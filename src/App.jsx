@@ -740,6 +740,10 @@ export default function APCareLiveApp() {
   const [sgZone, setSgZone] = useState("Left Forehead");
   const [sgNote, setSgNote] = useState("");
   const [bankShifts, setBankShifts] = useState([]);
+  const [bankRoomName, setBankRoomName] = useState("Two-Year-Old Studio");
+  const [bankShiftWindow, setBankShiftWindow] = useState("08:30–13:00");
+  const [bankHourlyRate, setBankHourlyRate] = useState("15.50");
+  const [sendPackChildId, setSendPackChildId] = useState("c-101");
 
   useEffect(() => {
     wipeAllBrowserStorage();
@@ -988,6 +992,7 @@ export default function APCareLiveApp() {
       setLinkChildId(firstChildId);
       setSessionChildId(firstChildId);
       setParentFeedbackChildId(firstChildId);
+      setSendPackChildId(firstChildId);
       setNewChildRoomId(resolvedRooms[0]?.id || "r-baby");
       setLeaverTargetChildId(firstChildId);
 
@@ -1833,6 +1838,20 @@ export default function APCareLiveApp() {
       },
       ...prev,
     ]);
+  }
+
+  async function handleEndSleepCheck(sleepId) {
+    try {
+      await supabaseFetch(`/rest/v1/sleep_logs?id=eq.${sleepId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ is_active: false }),
+      });
+    } catch {
+      // Keep optimistic update
+    }
+    setSleepLogs((prev) =>
+      prev.map((s) => (s.id === sleepId ? { ...s, isActive: false } : s))
+    );
   }
 
   async function handleAddAccident(e) {
@@ -2746,6 +2765,146 @@ export default function APCareLiveApp() {
       `Recorded restricted chronology entry for ${sgInitials.trim()}`,
       "Working Together to Safeguard Children / UK GDPR Art. 9"
     );
+  }
+
+  async function handleAddBankShift(e) {
+    e.preventDefault();
+    if (!bankRoomName.trim() || !bankShiftWindow.trim() || !activeSetting?.id) {
+      return;
+    }
+    const rateVal = Number(bankHourlyRate || 15);
+    let createdId = `bs-${Date.now()}`;
+
+    try {
+      const rows = await supabaseFetch("/rest/v1/bank_shifts", {
+        method: "POST",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          room_name: bankRoomName.trim(),
+          shift_window: bankShiftWindow.trim(),
+          hourly_rate: rateVal,
+          status: "Open",
+        }),
+      });
+      const r = Array.isArray(rows) ? rows[0] : rows;
+      if (r?.id) createdId = r.id;
+    } catch {
+      // Keep optimistic shift
+    }
+
+    setBankShifts((prev) => [
+      {
+        id: createdId,
+        roomName: bankRoomName.trim(),
+        shiftWindow: bankShiftWindow.trim(),
+        hourlyRate: rateVal,
+        status: "Open",
+      },
+      ...prev,
+    ]);
+  }
+
+  async function handleUpdateBankShiftStatus(shiftId, nextStatus) {
+    try {
+      await supabaseFetch(`/rest/v1/bank_shifts?id=eq.${shiftId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: nextStatus }),
+      });
+    } catch {
+      // Keep optimistic status
+    }
+    setBankShifts((prev) =>
+      prev.map((bs) =>
+        bs.id === shiftId ? { ...bs, status: nextStatus } : bs
+      )
+    );
+  }
+
+  function getExpiryBadge(dateStr) {
+    if (!dateStr) return { label: "Check Date", tone: "bg-stone-200 text-stone-700" };
+    const parsed = new Date(dateStr);
+    if (Number.isNaN(parsed.getTime())) {
+      return { label: dateStr, tone: "bg-stone-100 text-stone-800" };
+    }
+    const daysLeft = Math.ceil((parsed.getTime() - nowTick) / 86400000);
+    if (daysLeft < 0) {
+      return { label: `Expired (${dateStr})`, tone: "bg-rose-100 text-rose-800" };
+    }
+    if (daysLeft <= 60) {
+      return {
+        label: `Due in ${daysLeft}d (${dateStr})`,
+        tone: "bg-amber-100 text-amber-900",
+      };
+    }
+    return { label: `Valid (${dateStr})`, tone: "bg-emerald-100 text-emerald-900" };
+  }
+
+  function handlePrintChildSendPack() {
+    const child =
+      activeChildrenRoster.find(
+        (c) => c.id === (sendPackChildId || activeChildrenRoster[0]?.id)
+      ) || null;
+    if (!child) return;
+
+    const latestOpp = onePageProfiles.find((p) => p.childId === child.id);
+    const childIlps = ilpPlans.filter(
+      (p) => p.childId === child.id && !p.isArchived
+    );
+    const childProv = provisionRecords.filter((r) => r.childId === child.id);
+    const childSessions = activityCompletions.filter(
+      (ac) => ac.childId === child.id
+    );
+
+    const html = `
+      <html><head><title>Child SEND & Play Pack - ${child.firstName} ${child.lastName}</title>
+      <style>body{font-family:sans-serif;padding:24px;color:#1c1917}h1{font-size:18px;margin-bottom:6px}h2{font-size:14px;margin-top:16px;margin-bottom:4px}p,li{font-size:12px;line-height:1.45}</style></head>
+      <body>
+        <h1>Child SEND &amp; Play Summary — ${child.firstName} ${child.lastName}</h1>
+        <p><strong>Setting:</strong> ${activeSetting?.name || "Setting"} · <strong>Allergies:</strong> ${child.allergies}</p>
+        <h2>One Page Profile</h2>
+        <p>${latestOpp ? `${latestOpp.admiredQualities} · Support: ${latestOpp.howBestToSupport}` : "No One Page Profile recorded yet."}</p>
+        <h2>Active ILPs (${childIlps.length})</h2>
+        <ul>${
+          childIlps.length > 0
+            ? childIlps
+                .map(
+                  (i) =>
+                    `<li><strong>${i.areaOfNeed} (${i.apdrStage}):</strong> ${i.targets}</li>`
+                )
+                .join("")
+            : "<li>No active ILPs recorded.</li>"
+        }</ul>
+        <h2>Provision Map (${childProv.length})</h2>
+        <ul>${
+          childProv.length > 0
+            ? childProv
+                .map(
+                  (pr) =>
+                    `<li><strong>${pr.provisionTier} · ${pr.areaOfNeed}:</strong> ${pr.supportDescription} (${pr.impactStatus})</li>`
+                )
+                .join("")
+            : "<li>No provision items recorded.</li>"
+        }</ul>
+        <h2>Recorded Activity Sessions (${childSessions.length})</h2>
+        <ul>${
+          childSessions.length > 0
+            ? childSessions
+                .map(
+                  (s) =>
+                    `<li><strong>${s.activityTitle} (${s.completedDate}):</strong> ${s.outcomeNote}</li>`
+                )
+                .join("")
+            : "<li>No completed activity sessions logged yet.</li>"
+        }</ul>
+      </body></html>`;
+    const win = window.open("", "_blank", "width=780,height=660");
+    if (win) {
+      win.document.open();
+      win.document.write(html);
+      win.document.close();
+      win.print();
+    }
   }
 
   function handleToggleFavouriteActivity(activityId) {
@@ -4141,13 +4300,34 @@ export default function APCareLiveApp() {
                     <h3 className="text-sm font-bold text-stone-900">
                       Safer Sleep 10-Minute Check
                     </h3>
-                    <input
-                      type="text"
-                      value={sleepChildLabel}
-                      onChange={(e) => setSleepChildLabel(e.target.value)}
-                      placeholder="Child name"
-                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                    />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <select
+                        value=""
+                        onChange={(e) => {
+                          const ch = activeChildrenRoster.find(
+                            (c) => c.id === e.target.value
+                          );
+                          if (ch) {
+                            setSleepChildLabel(`${ch.firstName} ${ch.lastName}`);
+                          }
+                        }}
+                        className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                      >
+                        <option value="">Pick child from roster...</option>
+                        {activeChildrenRoster.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.firstName} {c.lastName}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="text"
+                        value={sleepChildLabel}
+                        onChange={(e) => setSleepChildLabel(e.target.value)}
+                        placeholder="Or type child name"
+                        className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                      />
+                    </div>
                     <div className="grid grid-cols-2 gap-2">
                       <input
                         type="text"
@@ -4178,6 +4358,7 @@ export default function APCareLiveApp() {
 
                     <div className="space-y-2 pt-2">
                       {sleepLogs.map((sl) => {
+                        const isActiveNap = sl.isActive !== false;
                         const cd = getSleepCountdownInfo(
                           sl.createdAtRaw,
                           nowTick
@@ -4190,23 +4371,40 @@ export default function APCareLiveApp() {
                             <div>
                               <strong>{sl.childLabel}</strong> ({sl.cotIdentifier}
                               ) ·{" "}
-                              <span
-                                className={
-                                  cd.overdue
-                                    ? "text-rose-700 font-bold"
-                                    : "text-emerald-800 font-semibold"
-                                }
-                              >
-                                {cd.label}
-                              </span>
+                              {isActiveNap ? (
+                                <span
+                                  className={
+                                    cd.overdue
+                                      ? "text-rose-700 font-bold"
+                                      : "text-emerald-800 font-semibold"
+                                  }
+                                >
+                                  {cd.label}
+                                </span>
+                              ) : (
+                                <span className="text-stone-600 font-semibold">
+                                  Awake / Nap Completed
+                                </span>
+                              )}
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => handleLogSleepCheckNow(sl)}
-                              className="rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-semibold"
-                            >
-                              Check Now
-                            </button>
+                            {isActiveNap && (
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleLogSleepCheckNow(sl)}
+                                  className="rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-semibold"
+                                >
+                                  Check Now
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleEndSleepCheck(sl.id)}
+                                  className="rounded-lg bg-stone-800 text-white px-2.5 py-1 text-[11px] font-semibold"
+                                >
+                                  Awake
+                                </button>
+                              </div>
+                            )}
                           </div>
                         );
                       })}
@@ -5361,6 +5559,32 @@ export default function APCareLiveApp() {
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
+                        onClick={() => {
+                          setActivitySeasonFilter("Activity of the Week");
+                          setShowOnlyFavourites(false);
+                          setActivityIlpFilterChildId("");
+                        }}
+                        className="rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 px-3 py-1.5 text-xs font-semibold"
+                      >
+                        Activity of the Week
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const targetId =
+                            activityIlpFilterChildId ||
+                            activeChildrenRoster[0]?.id ||
+                            "";
+                          setActivityIlpFilterChildId(targetId);
+                          setActivitySeasonFilter("All Year");
+                          setShowOnlyFavourites(false);
+                        }}
+                        className="rounded-xl border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-950 px-3 py-1.5 text-xs font-semibold"
+                      >
+                        Suggested for Child
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => setShowOnlyFavourites((v) => !v)}
                         className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold ${
                           showOnlyFavourites
@@ -6082,6 +6306,42 @@ export default function APCareLiveApp() {
                           })}
                         </div>
                       )}
+
+                      <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div>
+                          <p className="font-bold text-stone-900">
+                            Printable Child SEND &amp; Play Pack
+                          </p>
+                          <p className="text-[11px] text-stone-600">
+                            Combines One Page Profile, active ILPs, Provision
+                            Map, and recorded sessions.
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <select
+                            value={
+                              sendPackChildId ||
+                              activeChildrenRoster[0]?.id ||
+                              ""
+                            }
+                            onChange={(e) => setSendPackChildId(e.target.value)}
+                            className="rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs"
+                          >
+                            {activeChildrenRoster.map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.firstName} {c.lastName}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            onClick={handlePrintChildSendPack}
+                            className="rounded-xl bg-stone-900 text-white px-3 py-1.5 text-xs font-semibold"
+                          >
+                            Print SEND Pack
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -6476,15 +6736,33 @@ export default function APCareLiveApp() {
                   <h2 className="text-sm font-bold text-stone-900">
                     Vetted Staff Register ({scrEntries.length})
                   </h2>
-                  {scrEntries.map((s) => (
-                    <div
-                      key={s.id}
-                      className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs"
-                    >
-                      <strong>{s.staffName}</strong> · {s.staffRole} · Ref:{" "}
-                      {s.vettingRef} · PFA: {s.pfaExpiry} · SG: {s.sgExpiry}
-                    </div>
-                  ))}
+                  {scrEntries.map((s) => {
+                    const pfaBadge = getExpiryBadge(s.pfaExpiry);
+                    const sgBadge = getExpiryBadge(s.sgExpiry);
+                    return (
+                      <div
+                        key={s.id}
+                        className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs flex flex-wrap items-center justify-between gap-2"
+                      >
+                        <div>
+                          <strong>{s.staffName}</strong> · {s.staffRole} · Ref:{" "}
+                          {s.vettingRef}
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${pfaBadge.tone}`}
+                          >
+                            PFA: {pfaBadge.label}
+                          </span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${sgBadge.tone}`}
+                          >
+                            SG: {sgBadge.label}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -6607,29 +6885,84 @@ export default function APCareLiveApp() {
             )}
 
             {activeTab === "bank_shifts" && (
-              <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3">
-                <h2 className="text-sm font-bold text-stone-900">
-                  Bank Cover Shifts ({bankShifts.length})
-                </h2>
-                {bankShifts.length === 0 ? (
-                  <p className="text-xs text-stone-500">
-                    No bank cover shifts posted for this setting yet.
-                  </p>
-                ) : (
-                  bankShifts.map((bs) => (
-                    <div
-                      key={bs.id}
-                      className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs flex justify-between"
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                {isManagerOrDsl && (
+                  <form
+                    onSubmit={handleAddBankShift}
+                    className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-2.5"
+                  >
+                    <h2 className="text-sm font-bold text-stone-900">
+                      Post Bank Cover Shift
+                    </h2>
+                    <input
+                      type="text"
+                      required
+                      value={bankRoomName}
+                      onChange={(e) => setBankRoomName(e.target.value)}
+                      placeholder="Room name"
+                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                    />
+                    <input
+                      type="text"
+                      required
+                      value={bankShiftWindow}
+                      onChange={(e) => setBankShiftWindow(e.target.value)}
+                      placeholder="Shift window (e.g. 08:30–13:00)"
+                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                    />
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={bankHourlyRate}
+                      onChange={(e) => setBankHourlyRate(e.target.value)}
+                      placeholder={`Hourly rate (${currency})`}
+                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                    />
+                    <button
+                      type="submit"
+                      className="w-full rounded-xl bg-emerald-700 text-white font-semibold py-2 text-xs"
                     >
-                      <span>
-                        <strong>{bs.roomName}</strong> · {bs.shiftWindow} ·{" "}
-                        {currency}
-                        {bs.hourlyRate.toFixed(2)}/hr
-                      </span>
-                      <span className="font-semibold">{bs.status}</span>
-                    </div>
-                  ))
+                      Post Shift
+                    </button>
+                  </form>
                 )}
+
+                <div className="lg:col-span-2 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3">
+                  <h2 className="text-sm font-bold text-stone-900">
+                    Bank Cover Shifts ({bankShifts.length})
+                  </h2>
+                  {bankShifts.length === 0 ? (
+                    <p className="text-xs text-stone-500">
+                      No bank cover shifts posted for this setting yet.
+                    </p>
+                  ) : (
+                    bankShifts.map((bs) => (
+                      <div
+                        key={bs.id}
+                        className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs flex flex-wrap items-center justify-between gap-2"
+                      >
+                        <span>
+                          <strong>{bs.roomName}</strong> · {bs.shiftWindow} ·{" "}
+                          {currency}
+                          {Number(bs.hourlyRate || 0).toFixed(2)}/hr ·{" "}
+                          <strong>{bs.status}</strong>
+                        </span>
+                        {bs.status === "Open" && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleUpdateBankShiftStatus(bs.id, "Filled")
+                            }
+                            className="rounded-lg bg-stone-900 text-white px-2.5 py-1 text-[11px] font-semibold"
+                          >
+                            Mark Filled
+                          </button>
+                        )}
+                      </div>
+                    ))
+                  )}
+                </div>
               </div>
             )}
 
