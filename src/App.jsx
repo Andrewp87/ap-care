@@ -29,35 +29,40 @@ import {
   X,
   Send,
   RefreshCw,
+  UserCheck,
+  History,
+  Heart,
 } from "lucide-react";
 
 /**
  * ============================================================================
  * AP CARE — ZERO-TRUST UK & IRELAND CHILDCARE PLATFORM
- * Version: 4.6.1-PUSH1-COETL-HOME-OBS
- * Push 1 Scope:
- *  - Characteristics of Effective Teaching & Learning (CoETL) multi-select tags
- *  - Parent Portal Home Observation submission form & live review status
- *  - Practitioner Home Observation Approval & Developmental Framework Linking
- *  - Preserves all v4.5.0 features (Zero-Trust RLS, Collection PINs, Safer Sleep
- *    10-min Timers, AI SENCO Co-Pilot, SCR Traffic-Light Alerts, Bank Cover,
- *    SAR Pack Export, Age-25 Leaver Archive, AI Friday Family Digest)
+ * Version: 4.6.2-PUSH2-ONE-PAGE-PROFILES
+ * Push 2 Scope:
+ *  - Strengths-Based One Page Profiles ("All About Me") built-in template
+ *  - Automatic Version History (v1, v2, v3...) preserving previous snapshots
+ *  - Child & Family Voice contributions (staff + linked guardians via RLS)
+ *  - One-click Print / Export PDF for key workers & supply staff
+ *  - Linked summary to each child's active ILPs & Provision Map records
  * ============================================================================
  */
 
-const APP_VERSION = "4.6.1-PUSH1-COETL-HOME-OBS";
+const APP_VERSION = "4.6.2-PUSH2-ONE-PAGE-PROFILES";
 
 const SUPABASE_URL =
-  (typeof process !== "undefined" && process.env?.NEXT_PUBLIC_SUPABASE_URL) ||
+  (typeof process !== "undefined" &&
+    (process.env?.NEXT_PUBLIC_SUPABASE_URL ||
+      process.env?.REACT_APP_SUPABASE_URL)) ||
   (typeof import.meta !== "undefined" && import.meta.env?.VITE_SUPABASE_URL) ||
   "https://znyvqgtzzfgwddvoixgd.supabase.co";
 
 const SUPABASE_ANON_KEY =
   (typeof process !== "undefined" &&
-    process.env?.NEXT_PUBLIC_SUPABASE_ANON_KEY) ||
+    (process.env?.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+      process.env?.REACT_APP_SUPABASE_ANON_KEY)) ||
   (typeof import.meta !== "undefined" &&
     import.meta.env?.VITE_SUPABASE_ANON_KEY) ||
-  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InpueXZxZ3R6emZnd2Rkdm9peGdkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ1NDc4MjcsImV4cCI6MjA5MDEyMzgyN30.8d2oM5h0tV048yR2P2N8W94oH-m0W2N6rV7V6X6nJ3w";
+  "PASTE_YOUR_REAL_SUPABASE_ANON_KEY_HERE";
 
 const AI_SENCO_ENDPOINT =
   (typeof process !== "undefined" && process.env?.NEXT_PUBLIC_AI_SENCO_ENDPOINT) ||
@@ -406,6 +411,20 @@ export default function APCareLiveApp() {
   const [provFrequency, setProvFrequency] = useState("Daily");
   const [provDuration, setProvDuration] = useState("15 mins");
 
+  // PUSH 2: Strengths-Based One Page Profiles (Versioned)
+  const [onePageProfiles, setOnePageProfiles] = useState([]);
+  const [oppChildId, setOppChildId] = useState("");
+  const [oppPreferredName, setOppPreferredName] = useState("");
+  const [oppPhotoLabel, setOppPhotoLabel] = useState("");
+  const [oppAdmired, setOppAdmired] = useState("");
+  const [oppImportant, setOppImportant] = useState("");
+  const [oppCommunicate, setOppCommunicate] = useState("");
+  const [oppSupport, setOppSupport] = useState("");
+  const [oppDifficult, setOppDifficult] = useState("");
+  const [oppCalming, setOppCalming] = useState("");
+  const [oppFamilyViews, setOppFamilyViews] = useState("");
+  const [viewingOppVersionId, setViewingOppVersionId] = useState(null);
+
   // Parents, Billing, Extra Sessions, Messaging & AI Friday Digest
   const [invoices, setInvoices] = useState([]);
   const [newInvFamily, setNewInvFamily] = useState("");
@@ -544,6 +563,7 @@ export default function APCareLiveApp() {
           setSafeguardingRecords([]);
           setAuditLogs([]);
           setBankShifts([]);
+          setOnePageProfiles([]);
           setIsLoadingSettingData(false);
           return;
         }
@@ -589,6 +609,7 @@ export default function APCareLiveApp() {
           dbScr,
           dbAudits,
           dbBankShifts,
+          dbOnePageProfiles,
         ] = await Promise.all([
           supabaseFetch(`/rest/v1/rooms?${settingFilter}&order=created_at.asc`, {}, userObj.accessToken).catch(() => []),
           supabaseFetch(`/rest/v1/children?${settingFilter}&order=created_at.asc`, {}, userObj.accessToken).catch(() => []),
@@ -605,6 +626,7 @@ export default function APCareLiveApp() {
           supabaseFetch(`/rest/v1/scr_entries?${settingFilter}&order=created_at.desc`, {}, userObj.accessToken).catch(() => []),
           supabaseFetch(`/rest/v1/audit_logs?${settingFilter}&order=created_at.desc&limit=50`, {}, userObj.accessToken).catch(() => []),
           supabaseFetch(`/rest/v1/bank_shifts?order=created_at.desc&limit=30`, {}, userObj.accessToken).catch(() => []),
+          supabaseFetch(`/rest/v1/one_page_profiles?${settingFilter}&order=version_number.desc,created_at.desc`, {}, userObj.accessToken).catch(() => []),
         ]);
 
         let dbSafeguarding = [];
@@ -660,6 +682,7 @@ export default function APCareLiveApp() {
         setProvChildId(firstChildId);
         setDigestChildId(firstChildId);
         setHomeObsChildId(firstChildId);
+        setOppChildId(firstChildId);
         setNewChildRoomId(resolvedRooms[0]?.id || "r-baby");
 
         setDailyLogs(
@@ -855,6 +878,26 @@ export default function APCareLiveApp() {
             acceptedBy: bs.accepted_by,
           }))
         );
+
+        setOnePageProfiles(
+          (dbOnePageProfiles || []).map((op) => ({
+            id: op.id,
+            childId: op.child_id,
+            versionNumber: Number(op.version_number || 1),
+            isCurrent: Boolean(op.is_current),
+            preferredName: op.preferred_name || "",
+            photoLabel: op.photo_label || "",
+            admiredQualities: op.admired_qualities || "",
+            importantToMe: op.important_to_me || "",
+            howICommunicate: op.how_i_communicate || "",
+            howBestToSupport: op.how_best_to_support || "",
+            thingsIFindDifficult: op.things_i_find_difficult || "",
+            calmingStrategies: op.calming_strategies || "",
+            childAndFamilyViews: op.child_and_family_views || "",
+            updatedBy: op.updated_by || "Key Person",
+            createdAt: new Date(op.created_at).toLocaleDateString(),
+          }))
+        );
       } catch (err) {
         setStatusBanner(`Could not load setting data: ${err.message}`);
       } finally {
@@ -886,7 +929,12 @@ export default function APCareLiveApp() {
       );
       const data = await res.json();
       if (!res.ok || !data?.access_token) {
-        throw new Error(data?.error_description || data?.msg || "Invalid email or password.");
+        throw new Error(
+          data?.error_description ||
+            data?.msg ||
+            data?.message ||
+            "Invalid email or password."
+        );
       }
 
       const profileRows = await supabaseFetch(
@@ -933,6 +981,8 @@ export default function APCareLiveApp() {
     setScrEntries([]);
     setAuditLogs([]);
     setBankShifts([]);
+    setOnePageProfiles([]);
+    setViewingOppVersionId(null);
     setAiDraftProposal(null);
     setDigestDraft("");
     setStatusBanner("");
@@ -2048,6 +2098,195 @@ export default function APCareLiveApp() {
     setStatusBanner("Staff vetting entry added to Single Central Record.");
   };
 
+  // PUSH 2: Load Existing One Page Profile into Editor for Creating Next Version
+  const handleLoadOppIntoEditor = (profile) => {
+    if (!profile) return;
+    setOppChildId(profile.childId);
+    setOppPreferredName(profile.preferredName || "");
+    setOppPhotoLabel(profile.photoLabel || "");
+    setOppAdmired(profile.admiredQualities || "");
+    setOppImportant(profile.importantToMe || "");
+    setOppCommunicate(profile.howICommunicate || "");
+    setOppSupport(profile.howBestToSupport || "");
+    setOppDifficult(profile.thingsIFindDifficult || "");
+    setOppCalming(profile.calmingStrategies || "");
+    setOppFamilyViews(profile.childAndFamilyViews || "");
+    setStatusBanner(
+      `Loaded v${profile.versionNumber} into editor — saving will create v${
+        (selectedChildOppVersions[0]?.versionNumber || profile.versionNumber) + 1
+      } while keeping previous versions.`
+    );
+  };
+
+  // PUSH 2: Save New Version of Strengths-Based One Page Profile
+  const handleSaveOnePageProfile = async (e) => {
+    e.preventDefault();
+    const targetChildId = oppChildId || selectedOppChild?.id;
+    if (
+      !targetChildId ||
+      !activeSetting?.id ||
+      !oppAdmired.trim() ||
+      !oppImportant.trim() ||
+      !oppCommunicate.trim() ||
+      !oppSupport.trim()
+    ) {
+      return;
+    }
+
+    const existingForChild = onePageProfiles.filter(
+      (p) => p.childId === targetChildId
+    );
+    const maxVersion = existingForChild.reduce(
+      (max, p) => Math.max(max, p.versionNumber || 1),
+      0
+    );
+    const nextVersion = maxVersion + 1;
+
+    // Mark previous versions as historical (for staff roles with UPDATE permission)
+    if (currentUser.role !== "guardian" && existingForChild.length > 0) {
+      try {
+        await supabaseFetch(
+          `/rest/v1/one_page_profiles?setting_id=eq.${encodeURIComponent(
+            activeSetting.id
+          )}&child_id=eq.${encodeURIComponent(targetChildId)}&is_current=eq.true`,
+          {
+            method: "PATCH",
+            body: JSON.stringify({ is_current: false }),
+          }
+        );
+      } catch {
+        // Continue to insert new version
+      }
+    }
+
+    let insertedId = `opp-${Date.now()}`;
+    try {
+      const created = await supabaseFetch("/rest/v1/one_page_profiles", {
+        method: "POST",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_id: targetChildId,
+          version_number: nextVersion,
+          is_current: true,
+          preferred_name: oppPreferredName.trim() || null,
+          photo_label: oppPhotoLabel.trim() || null,
+          admired_qualities: oppAdmired.trim(),
+          important_to_me: oppImportant.trim(),
+          how_i_communicate: oppCommunicate.trim(),
+          how_best_to_support: oppSupport.trim(),
+          things_i_find_difficult: oppDifficult.trim() || null,
+          calming_strategies: oppCalming.trim() || null,
+          child_and_family_views: oppFamilyViews.trim() || null,
+          updated_by: `${currentUser.name} (${
+            currentUser.role === "guardian" ? "Parent / Carer" : "Practitioner"
+          })`,
+        }),
+      });
+      const row = Array.isArray(created) ? created[0] : created;
+      if (row?.id) insertedId = row.id;
+    } catch {
+      // Handled locally
+    }
+
+    const newProfile = {
+      id: insertedId,
+      childId: targetChildId,
+      versionNumber: nextVersion,
+      isCurrent: true,
+      preferredName: oppPreferredName.trim(),
+      photoLabel: oppPhotoLabel.trim(),
+      admiredQualities: oppAdmired.trim(),
+      importantToMe: oppImportant.trim(),
+      howICommunicate: oppCommunicate.trim(),
+      howBestToSupport: oppSupport.trim(),
+      thingsIFindDifficult: oppDifficult.trim(),
+      calmingStrategies: oppCalming.trim(),
+      childAndFamilyViews: oppFamilyViews.trim(),
+      updatedBy: `${currentUser.name} (${
+        currentUser.role === "guardian" ? "Parent / Carer" : "Practitioner"
+      })`,
+      createdAt: new Date().toLocaleDateString(),
+    };
+
+    setOnePageProfiles((prev) => [
+      newProfile,
+      ...prev.map((p) =>
+        p.childId === targetChildId ? { ...p, isCurrent: false } : p
+      ),
+    ]);
+    setViewingOppVersionId(null);
+    setOppPreferredName("");
+    setOppPhotoLabel("");
+    setOppAdmired("");
+    setOppImportant("");
+    setOppCommunicate("");
+    setOppSupport("");
+    setOppDifficult("");
+    setOppCalming("");
+    setOppFamilyViews("");
+    setStatusBanner(
+      `Saved One Page Profile v${nextVersion} (previous versions retained in history).`
+    );
+    await appendAudit(
+      "One Page Profile",
+      `Saved One Page Profile v${nextVersion} for child ${targetChildId}`,
+      "EYFS Child-Centred Care & SEND 2015"
+    );
+  };
+
+  // PUSH 2: Print / Export Strengths-Based One Page Profile PDF
+  const handlePrintOnePageProfile = (profile, child) => {
+    if (!profile || !child) return;
+    const childIlpCount = ilpPlans.filter(
+      (p) => p.childId === child.id && !p.isArchived
+    ).length;
+    const childProvCount = provisionRecords.filter(
+      (pr) => pr.childId === child.id
+    ).length;
+
+    const html = `<!doctype html><html><head><meta charset="utf-8"/><title>One Page Profile — ${escapeHtml(
+      child.firstName
+    )}</title><style>body{font-family:system-ui,-apple-system,sans-serif;padding:24px;max-width:820px;margin:0 auto;color:#1c1917;background:#fff}.header{border:2px solid #b45309;border-radius:16px;padding:16px 20px;background:#fffbeb;display:flex;justify-content:space-between;align-items:center;margin-bottom:16px}h1{margin:0;font-size:22px;color:#78350f}.meta{font-size:12px;color:#57534e;margin-top:4px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.card{border:1px solid #d6d3d1;border-radius:12px;padding:12px 14px;background:#fafaf9}.card h2{margin:0 0 6px 0;font-size:13px;color:#92400e;text-transform:uppercase;letter-spacing:0.03em}.card p{margin:0;font-size:12.5px;line-height:1.45;white-space:pre-line}.full{grid-column:1 / -1;background:#ecfdf5;border-color:#a7f3d0}.footer{margin-top:16px;font-size:11px;color:#78716c;display:flex;justify-content:space-between;border-top:1px solid #e7e5e4;padding-top:10px}@media print{body{padding:10px}}</style></head><body><div class="header"><div><h1>My One Page Profile · ${escapeHtml(
+      child.firstName
+    )} ${escapeHtml(child.lastName)}${
+      profile.preferredName
+        ? ` ("${escapeHtml(profile.preferredName)}")`
+        : ""
+    }</h1><div class="meta">Setting: ${escapeHtml(
+      activeSetting?.name
+    )} · Allergies: ${escapeHtml(child.allergies)} · Version v${
+      profile.versionNumber
+    } (${escapeHtml(profile.createdAt)})</div></div><div style="text-align:right;font-size:11px;color:#78350f"><strong>All About Me</strong><br/>${
+      profile.photoLabel
+        ? `📷 ${escapeHtml(profile.photoLabel)}`
+        : "Quick Staff Reference"
+    }</div></div><div class="grid"><div class="card"><h2>What people like &amp; admire about me</h2><p>${escapeHtml(
+      profile.admiredQualities
+    )}</p></div><div class="card"><h2>What is important to me</h2><p>${escapeHtml(
+      profile.importantToMe
+    )}</p></div><div class="card"><h2>How I communicate</h2><p>${escapeHtml(
+      profile.howICommunicate
+    )}</p></div><div class="card"><h2>How best to support me</h2><p>${escapeHtml(
+      profile.howBestToSupport
+    )}</p></div><div class="card"><h2>Things I may find difficult</h2><p>${escapeHtml(
+      profile.thingsIFindDifficult || "None noted."
+    )}</p></div><div class="card"><h2>What helps when I am upset or overwhelmed</h2><p>${escapeHtml(
+      profile.calmingStrategies || "Reassurance from familiar adults."
+    )}</p></div><div class="card full"><h2>My views &amp; my family's views</h2><p>${escapeHtml(
+      profile.childAndFamilyViews || "Shared in partnership with parents/carers."
+    )}</p></div></div><div class="footer"><span>Updated by: ${escapeHtml(
+      profile.updatedBy
+    )}</span><span>Linked SEND Records: ${childIlpCount} Active ILP(s) · ${childProvCount} Provision Record(s)</span></div><script>window.onload=function(){window.print();}</script></body></html>`;
+
+    const win = window.open("", "_blank", "noopener,noreferrer");
+    if (win) {
+      win.document.open();
+      win.document.write(html);
+      win.document.close();
+    }
+  };
+
   // UK GDPR Art. 15 Subject Access Request (SAR) Single-Child Print Pack
   const handleExportChildSarPack = (child) => {
     const childObs = childObservations.filter((o) => o.childId === child.id);
@@ -2201,6 +2440,32 @@ export default function APCareLiveApp() {
     };
   }, [selectedChild, childObservations, ilpPlans, provisionRecords, showArchivedIlps]);
 
+  const selectedOppChild = useMemo(() => {
+    const pool =
+      currentUser?.role === "guardian"
+        ? guardianChildren
+        : activeChildrenRoster;
+    return pool.find((c) => c.id === oppChildId) || pool[0] || null;
+  }, [currentUser?.role, guardianChildren, activeChildrenRoster, oppChildId]);
+
+  const selectedChildOppVersions = useMemo(() => {
+    if (!selectedOppChild) return [];
+    return onePageProfiles
+      .filter((p) => p.childId === selectedOppChild.id)
+      .sort((a, b) => (b.versionNumber || 1) - (a.versionNumber || 1));
+  }, [onePageProfiles, selectedOppChild]);
+
+  const displayedOpp = useMemo(() => {
+    if (selectedChildOppVersions.length === 0) return null;
+    if (viewingOppVersionId) {
+      return (
+        selectedChildOppVersions.find((v) => v.id === viewingOppVersionId) ||
+        selectedChildOppVersions[0]
+      );
+    }
+    return selectedChildOppVersions[0];
+  }, [selectedChildOppVersions, viewingOppVersionId]);
+
   const scrAlertCount = useMemo(() => {
     let count = 0;
     scrEntries.forEach((s) => {
@@ -2217,11 +2482,15 @@ export default function APCareLiveApp() {
 
   const navTabs =
     currentUser?.role === "guardian"
-      ? [{ id: "guardian_portal", label: "My Child & Home Obs", icon: Home }]
+      ? [
+          { id: "guardian_portal", label: "My Child & Home Obs", icon: Home },
+          { id: "one_page_profiles", label: "One Page Profile", icon: UserCheck },
+        ]
       : [
           { id: "floor", label: "Floor & Ratios", icon: Baby },
           { id: "health", label: "Sleep, Accidents & MAR", icon: HeartPulse },
           { id: "send", label: "Observations & SEND", icon: Sparkles },
+          { id: "one_page_profiles", label: "One Page Profiles", icon: UserCheck },
           { id: "family", label: "Parents & Billing", icon: MessageSquare },
           { id: "bank_cover", label: "Bank Cover", icon: Briefcase },
           { id: "guardian_portal", label: "Parent Portal", icon: Home },
@@ -3030,588 +3299,357 @@ export default function APCareLiveApp() {
         )}
 
         {/* ================================================================ */}
-        {/* TAB 3: OBSERVATIONS (CoETL + HOME OBS APPROVAL), AI SENCO & SEND */}
+        {/* TAB 3B: PUSH 2 — STRENGTHS-BASED ONE PAGE PROFILES (VERSIONED)    */}
         {/* ================================================================ */}
-        {activeTab === "send" && (
+        {activeTab === "one_page_profiles" && (
           <div className="space-y-6">
-            {/* Child & Framework Selector Header */}
-            <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
+            <div className="rounded-2xl border border-amber-200 bg-gradient-to-r from-amber-50/80 via-white to-emerald-50/50 p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
               <div>
-                <h2 className="text-base font-bold text-stone-900">
-                  Observations (CoETL), Home Contributions & SEND (APDR)
-                </h2>
-                <p className="text-xs text-stone-500">
-                  Characteristics of Effective Teaching & Learning, Parent Home
-                  Observation review queue, and Human-in-the-Loop AI SENCO Co-Pilot.
+                <div className="flex items-center gap-2">
+                  <Heart className="h-4 w-4 text-amber-700" />
+                  <h2 className="text-base font-bold text-stone-900">
+                    My One Page Profile — Strengths-Based &ldquo;All About Me&rdquo;
+                  </h2>
+                </div>
+                <p className="text-xs text-stone-600 mt-0.5">
+                  Gives practitioners, supply staff, new key workers, and professionals
+                  a quick, child-centred understanding of who the child is and how best
+                  to support them. Complements ILPs &amp; Provision Maps with full
+                  version history.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <select
-                  value={selectedChild?.id || ""}
+                  value={selectedOppChild?.id || ""}
                   onChange={(e) => {
-                    setSelectedChildId(e.target.value);
-                    setObsChildId(e.target.value);
-                    setIlpChildId(e.target.value);
-                    setProvChildId(e.target.value);
+                    setOppChildId(e.target.value);
+                    setViewingOppVersionId(null);
                   }}
-                  className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-950"
+                  className="rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs font-semibold text-amber-950"
                 >
-                  {activeChildrenRoster.length === 0 ? (
-                    <option value="">Enrol a child first</option>
+                  {(currentUser.role === "guardian"
+                    ? guardianChildren
+                    : activeChildrenRoster
+                  ).length === 0 ? (
+                    <option value="">No child available</option>
                   ) : (
-                    activeChildrenRoster.map((c) => (
+                    (currentUser.role === "guardian"
+                      ? guardianChildren
+                      : activeChildrenRoster
+                    ).map((c) => (
                       <option key={c.id} value={c.id}>
-                        Focus Child: {c.firstName} {c.lastName}
+                        Child: {c.firstName} {c.lastName}
                       </option>
                     ))
                   )}
                 </select>
-                <select
-                  value={frameworkMode}
-                  onChange={(e) => setFrameworkMode(e.target.value)}
-                  className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
-                >
-                  <option value="birth_to_5_matters">Birth to 5 Matters</option>
-                  <option value="development_matters">
-                    Development Matters (DfE)
-                  </option>
-                  <option value="custom_setting_doc">Custom Setting Doc</option>
-                </select>
-                {frameworkMode === "custom_setting_doc" && (
-                  <input
-                    type="text"
-                    value={customFrameworkTitle}
-                    onChange={(e) => setCustomFrameworkTitle(e.target.value)}
-                    className="rounded-xl border border-stone-300 px-2.5 py-2 text-xs"
-                  />
+                {selectedOppChild && currentUser.role !== "guardian" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedChildId(selectedOppChild.id);
+                      setActiveTab("send");
+                    }}
+                    className="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-[11px] font-semibold text-indigo-950 hover:bg-indigo-100"
+                  >
+                    Linked SEND:{" "}
+                    {
+                      ilpPlans.filter(
+                        (p) => p.childId === selectedOppChild.id && !p.isArchived
+                      ).length
+                    }{" "}
+                    ILP(s) ·{" "}
+                    {
+                      provisionRecords.filter(
+                        (pr) => pr.childId === selectedOppChild.id
+                      ).length
+                    }{" "}
+                    Provision(s) →
+                  </button>
                 )}
               </div>
             </div>
 
-            {/* Human-in-the-Loop AI SENCO Co-Pilot */}
-            {selectedChild && (
-              <div className="rounded-2xl border border-indigo-200 bg-indigo-50/50 p-5 shadow-sm space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Sparkles className="h-4 w-4 text-indigo-700" />
-                    <h3 className="text-sm font-bold text-indigo-950">
-                      Human-in-the-Loop AI SENCO & APDR Co-Pilot (UK GDPR Minimised)
-                    </h3>
-                  </div>
-                  <span className="rounded-full bg-white border border-indigo-200 px-2.5 py-0.5 text-[10px] font-bold text-indigo-900">
-                    Subject Sent: {selectedChild.firstName}{" "}
-                    {selectedChild.lastName?.[0]}. (No Surname/DOB)
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  <select
-                    value={aiSencoArea}
-                    onChange={(e) => setAiSencoArea(e.target.value)}
-                    className="rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs"
-                  >
-                    {SEND_AREAS.map((sa) => (
-                      <option key={sa} value={sa}>
-                        {sa}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="text"
-                    value={aiPractitionerContext}
-                    onChange={(e) => setAiPractitionerContext(e.target.value)}
-                    placeholder="Optional practitioner context for AI draft..."
-                    className="rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs"
-                  />
-                  <button
-                    type="button"
-                    disabled={isGeneratingAi}
-                    onClick={handleGenerateAiSencoDraft}
-                    className="rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white font-semibold px-4 py-2 text-xs disabled:opacity-60"
-                  >
-                    {isGeneratingAi
-                      ? "Synthesising Draft..."
-                      : "Generate SMART ILP & Provision Draft ✨"}
-                  </button>
-                </div>
-                {aiDraftProposal && (
-                  <div className="rounded-xl border border-indigo-300 bg-white p-4 text-xs space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-indigo-950">
-                        Draft Proposal ({aiDraftProposal.engineLabel})
-                      </span>
-                      <button
-                        type="button"
-                        onClick={handleAcceptAiDraftIntoForms}
-                        className="rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold px-3 py-1 text-[11px]"
-                      >
-                        Accept & Populate ILP + Provision Forms ✓
-                      </button>
-                    </div>
-                    <p>
-                      <strong>SMART Target:</strong> {aiDraftProposal.smartTarget}
-                    </p>
-                    <p>
-                      <strong>Evidence-Based Strategies:</strong>{" "}
-                      {aiDraftProposal.strategies}
-                    </p>
-                    <p>
-                      <strong>Suggested Provision:</strong>{" "}
-                      {aiDraftProposal.provisionSuggestion}
-                    </p>
-                  </div>
-                )}
+            {!selectedOppChild ? (
+              <div className="rounded-2xl border border-dashed border-stone-300 bg-white p-8 text-center text-xs text-stone-500">
+                Enrol a child first to create their strengths-based One Page Profile.
               </div>
-            )}
-
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              {/* Column 1: Observation Capture + CoETL + Parent Home Obs Approval Queue */}
-              <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
-                <div className="flex items-center gap-2">
-                  <FileText className="h-4 w-4 text-amber-700" />
-                  <h3 className="text-sm font-bold text-stone-900">
-                    Record Observation & CoETL
-                  </h3>
-                </div>
-
-                {/* PUSH 1: Pending Parent Home Observations Review Queue */}
-                {pendingHomeObservations.length > 0 && (
-                  <div className="rounded-xl border border-emerald-300 bg-emerald-50/80 p-3 space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-[11px] font-bold text-emerald-950">
-                        🏡 {pendingHomeObservations.length} Parent Home
-                        Observation(s) Awaiting Practitioner Approval
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                {/* Left 2 Columns: Displayed One Page Profile + Version History */}
+                <div className="lg:col-span-2 space-y-4">
+                  {!displayedOpp ? (
+                    <div className="rounded-2xl border border-dashed border-amber-300 bg-white p-8 text-center space-y-2">
+                      <p className="text-sm font-bold text-stone-900">
+                        No One Page Profile created yet for {selectedOppChild.firstName}
                       </p>
-                      <select
-                        value={homeObsApprovalFramework}
-                        onChange={(e) =>
-                          setHomeObsApprovalFramework(e.target.value)
-                        }
-                        className="rounded-lg border border-emerald-300 bg-white px-2 py-1 text-[10px] font-semibold text-emerald-950"
-                      >
-                        <option value="Birth to 5 Matters">
-                          Link to: Birth to 5 Matters
-                        </option>
-                        <option value="Development Matters (DfE)">
-                          Link to: Development Matters (DfE)
-                        </option>
-                        <option value={customFrameworkTitle}>
-                          Link to: {customFrameworkTitle}
-                        </option>
-                      </select>
+                      <p className="text-xs text-stone-500">
+                        Complete the built-in strengths-based template on the right to
+                        create Version 1 (v1).
+                      </p>
                     </div>
-                    {pendingHomeObservations.map((ho) => {
-                      const ch = childrenRoster.find(
-                        (c) => c.id === ho.childId
-                      );
-                      return (
-                        <div
-                          key={ho.id}
-                          className="rounded-lg bg-white border border-emerald-200 p-2.5 text-xs space-y-1"
-                        >
-                          <div className="flex justify-between font-bold text-stone-900">
-                            <span>
-                              {ch ? `${ch.firstName} ${ch.lastName}` : "Child"} ·{" "}
-                              {ho.developmentalArea}
-                            </span>
-                            <span className="text-[10px] text-stone-500">
-                              {ho.observationDate}
+                  ) : (
+                    <div className="rounded-2xl border border-amber-200 bg-white p-6 shadow-sm space-y-5">
+                      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-stone-200 pb-4">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="text-lg font-bold text-stone-900">
+                              {selectedOppChild.firstName}{" "}
+                              {selectedOppChild.lastName}
+                              {displayedOpp.preferredName && (
+                                <span className="ml-1.5 text-sm font-semibold text-amber-800">
+                                  (&ldquo;{displayedOpp.preferredName}&rdquo;)
+                                </span>
+                              )}
+                            </h3>
+                            <span
+                              className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                                displayedOpp.id === selectedChildOppVersions[0]?.id
+                                  ? "bg-emerald-100 text-emerald-900"
+                                  : "bg-stone-200 text-stone-700"
+                              }`}
+                            >
+                              v{displayedOpp.versionNumber} ·{" "}
+                              {displayedOpp.id === selectedChildOppVersions[0]?.id
+                                ? "Current Version"
+                                : "Previous Version"}
                             </span>
                           </div>
-                          <p className="text-stone-700">{ho.whatChildCanDo}</p>
-                          {ho.nextSteps && (
-                            <p className="text-[11px] text-stone-500">
-                              <strong>Parent ILP / Next Steps Note:</strong>{" "}
-                              {ho.nextSteps}
-                            </p>
-                          )}
-                          {ho.evidenceAttachmentLabel && (
-                            <p className="text-[10px] text-indigo-700">
-                              📷 Photo/Media: {ho.evidenceAttachmentLabel}
-                            </p>
-                          )}
+                          <p className="text-xs text-stone-500 mt-1">
+                            Updated {displayedOpp.createdAt} by{" "}
+                            <strong>{displayedOpp.updatedBy}</strong> · Allergies:{" "}
+                            <strong>{selectedOppChild.allergies}</strong>
+                            {displayedOpp.photoLabel && (
+                              <span className="ml-2 text-indigo-700 font-semibold">
+                                📷 {displayedOpp.photoLabel}
+                              </span>
+                            )}
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleLoadOppIntoEditor(displayedOpp)}
+                            className="inline-flex items-center gap-1 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-950 hover:bg-amber-100"
+                          >
+                            <Edit3 className="h-3.5 w-3.5" /> Update (Create v
+                            {(selectedChildOppVersions[0]?.versionNumber || 1) + 1})
+                          </button>
                           <button
                             type="button"
                             onClick={() =>
-                              handleApproveHomeObservation(
-                                ho.id,
-                                homeObsApprovalFramework
+                              handlePrintOnePageProfile(
+                                displayedOpp,
+                                selectedOppChild
                               )
                             }
-                            className="rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold px-2.5 py-1 text-[10px]"
+                            className="inline-flex items-center gap-1 rounded-xl bg-stone-900 hover:bg-stone-800 text-white px-3 py-1.5 text-xs font-semibold"
                           >
-                            Approve & Link to {homeObsApprovalFramework} ✓
+                            <Printer className="h-3.5 w-3.5" /> Print / Export PDF
                           </button>
                         </div>
-                      );
-                    })}
-                  </div>
-                )}
+                      </div>
 
-                <form onSubmit={handleAddObservation} className="space-y-2.5">
-                  <select
-                    value={obsChildId}
-                    onChange={(e) => setObsChildId(e.target.value)}
-                    className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs bg-white"
-                  >
-                    {activeChildrenRoster.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.firstName} {c.lastName}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={obsDevArea}
-                    onChange={(e) => setObsDevArea(e.target.value)}
-                    className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs bg-white"
-                  >
-                    {DEVELOPMENTAL_AREAS.map((area) => (
-                      <option key={area} value={area}>
-                        {area}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={obsSendArea}
-                    onChange={(e) => setObsSendArea(e.target.value)}
-                    className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs bg-white"
-                  >
-                    <option value="">No SEND Broad Area Link</option>
-                    {SEND_AREAS.map((sa) => (
-                      <option key={sa} value={sa}>
-                        SEND Link: {sa}
-                      </option>
-                    ))}
-                  </select>
-
-                  {/* PUSH 1: Characteristics of Effective Teaching & Learning (CoETL) */}
-                  <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-2.5 space-y-2">
-                    <p className="text-[11px] font-bold text-amber-950">
-                      Characteristics of Effective Teaching & Learning (Select 1+)
-                    </p>
-                    {COETL_GROUPS.map((group) => (
-                      <div key={group.category} className="space-y-1">
-                        <p className="text-[10px] font-bold uppercase tracking-wide text-stone-600">
-                          {group.category}
-                        </p>
-                        <div className="flex flex-wrap gap-1">
-                          {group.items.map((item) => {
-                            const selected = obsCoetlSelected.includes(item);
-                            const shortLabel = item.split(" – ")[1] || item;
-                            return (
-                              <button
-                                key={item}
-                                type="button"
-                                onClick={() => handleToggleCoetlTag(item)}
-                                className={`rounded-lg px-2 py-1 text-[10px] font-medium border transition ${
-                                  selected
-                                    ? "bg-amber-700 text-white border-amber-800"
-                                    : "bg-white text-stone-700 border-stone-300 hover:bg-amber-100"
-                                }`}
-                              >
-                                {selected ? "✓ " : "+ "}
-                                {shortLabel}
-                              </button>
-                            );
-                          })}
+                      {/* 7 Strengths-Based One Page Profile Sections */}
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 text-xs">
+                        <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-3.5 space-y-1">
+                          <h4 className="font-bold text-amber-950 uppercase tracking-wide text-[11px]">
+                            What people like &amp; admire about me
+                          </h4>
+                          <p className="text-stone-800 whitespace-pre-line">
+                            {displayedOpp.admiredQualities}
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-3.5 space-y-1">
+                          <h4 className="font-bold text-amber-950 uppercase tracking-wide text-[11px]">
+                            What is important to me
+                          </h4>
+                          <p className="text-stone-800 whitespace-pre-line">
+                            {displayedOpp.importantToMe}
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-3.5 space-y-1">
+                          <h4 className="font-bold text-indigo-950 uppercase tracking-wide text-[11px]">
+                            How I communicate
+                          </h4>
+                          <p className="text-stone-800 whitespace-pre-line">
+                            {displayedOpp.howICommunicate}
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-3.5 space-y-1">
+                          <h4 className="font-bold text-emerald-950 uppercase tracking-wide text-[11px]">
+                            How best to support me
+                          </h4>
+                          <p className="text-stone-800 whitespace-pre-line">
+                            {displayedOpp.howBestToSupport}
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-stone-200 bg-stone-50 p-3.5 space-y-1">
+                          <h4 className="font-bold text-stone-800 uppercase tracking-wide text-[11px]">
+                            Things I may find difficult
+                          </h4>
+                          <p className="text-stone-700 whitespace-pre-line">
+                            {displayedOpp.thingsIFindDifficult ||
+                              "No specific triggers recorded yet."}
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-stone-200 bg-stone-50 p-3.5 space-y-1">
+                          <h4 className="font-bold text-stone-800 uppercase tracking-wide text-[11px]">
+                            What helps when I am upset or overwhelmed
+                          </h4>
+                          <p className="text-stone-700 whitespace-pre-line">
+                            {displayedOpp.calmingStrategies ||
+                              "Reassurance from familiar adults and calm quiet space."}
+                          </p>
+                        </div>
+                        <div className="md:col-span-2 rounded-xl border border-emerald-300 bg-emerald-50/60 p-3.5 space-y-1">
+                          <h4 className="font-bold text-emerald-950 uppercase tracking-wide text-[11px]">
+                            My views &amp; my family&apos;s views
+                          </h4>
+                          <p className="text-stone-800 whitespace-pre-line">
+                            {displayedOpp.childAndFamilyViews ||
+                              "Space for child's voice and parent/carer contributions."}
+                          </p>
                         </div>
                       </div>
-                    ))}
-                  </div>
+                    </div>
+                  )}
 
-                  <textarea
-                    rows={2}
-                    required
-                    value={obsCanDo}
-                    onChange={(e) => setObsCanDo(e.target.value)}
-                    placeholder="What the child CAN do (strengths & interests)..."
-                    className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
-                  />
-                  <input
-                    type="text"
-                    value={obsDifficult}
-                    onChange={(e) => setObsDifficult(e.target.value)}
-                    placeholder="Any emerging barriers or areas found difficult..."
-                    className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                  />
-                  <input
-                    type="text"
-                    required
-                    value={obsNextSteps}
-                    onChange={(e) => setObsNextSteps(e.target.value)}
-                    placeholder="Next steps & enabling environment adaptations..."
-                    className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                  />
-                  <input
-                    type="text"
-                    value={obsParentVoice}
-                    onChange={(e) => setObsParentVoice(e.target.value)}
-                    placeholder="Parent / Carer voice & home insights (optional)..."
-                    className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                  />
-                  <button
-                    type="submit"
-                    className="w-full rounded-xl bg-amber-700 hover:bg-amber-800 text-white font-semibold py-2 text-xs"
-                  >
-                    Save Observation
-                  </button>
-                </form>
-
-                {/* Learning Journey Feed (Practitioner + Approved Parent Home Observations) */}
-                <div className="space-y-2.5 pt-2 max-h-[340px] overflow-y-auto">
-                  {selectedChildSend.observations.map((o) => (
-                    <div
-                      key={o.id}
-                      className={`rounded-xl border p-3 text-xs space-y-1 ${
-                        o.sourceType === "parent_home"
-                          ? "border-emerald-200 bg-emerald-50/50"
-                          : "border-stone-200 bg-stone-50"
-                      }`}
-                    >
-                      <div className="flex justify-between font-bold text-stone-900">
-                        <span>{o.developmentalArea}</span>
-                        <span className="text-[10px] text-stone-500">
-                          {o.createdAt}
-                        </span>
+                  {/* Version History Strip */}
+                  {selectedChildOppVersions.length > 0 && (
+                    <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm space-y-2.5">
+                      <div className="flex items-center gap-2">
+                        <History className="h-4 w-4 text-stone-600" />
+                        <h4 className="text-xs font-bold text-stone-900">
+                          Retained Profile Version History (
+                          {selectedChildOppVersions.length})
+                        </h4>
                       </div>
-                      <div className="flex flex-wrap gap-1">
-                        {o.sourceType === "parent_home" ? (
-                          <span className="rounded bg-emerald-700 text-white px-2 py-0.5 text-[10px] font-bold">
-                            🏡 Home Observation (Parent Contribution)
-                          </span>
-                        ) : (
-                          <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-950">
-                            {o.frameworkUsed}
-                          </span>
-                        )}
-                        {o.approvalStatus === "pending_review" && (
-                          <span className="rounded bg-amber-200 text-amber-950 px-2 py-0.5 text-[10px] font-bold">
-                            Pending Review
-                          </span>
-                        )}
-                      </div>
-                      {Array.isArray(o.coetlTags) && o.coetlTags.length > 0 && (
-                        <div className="flex flex-wrap gap-1 pt-0.5">
-                          {o.coetlTags.map((tag) => (
-                            <span
-                              key={tag}
-                              className="rounded-md bg-indigo-100 border border-indigo-200 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-950"
+                      <div className="flex flex-wrap gap-2">
+                        {selectedChildOppVersions.map((ver, idx) => {
+                          const isSelected = displayedOpp?.id === ver.id;
+                          return (
+                            <button
+                              key={ver.id}
+                              type="button"
+                              onClick={() => setViewingOppVersionId(ver.id)}
+                              className={`rounded-xl border px-3 py-1.5 text-left text-xs transition ${
+                                isSelected
+                                  ? "border-amber-700 bg-amber-700 text-white"
+                                  : "border-stone-200 bg-stone-50 text-stone-800 hover:bg-amber-50"
+                              }`}
                             >
-                              ★ {tag}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                      <p className="text-stone-800">
-                        <strong>
-                          {o.sourceType === "parent_home"
-                            ? "At Home:"
-                            : "Strengths:"}
-                        </strong>{" "}
-                        {o.whatChildCanDo}
-                      </p>
-                      <p className="text-stone-700">
-                        <strong>Next Steps:</strong> {o.nextSteps}
-                      </p>
-                      {o.parentCarerContribution && (
-                        <p className="text-indigo-800">
-                          <strong>Parent Voice:</strong>{" "}
-                          {o.parentCarerContribution}
-                        </p>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Column 2: Individual Learning Plans (ILPs) & APDR */}
-              <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-stone-900">
-                    Individual Learning Plans (APDR)
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={() => setShowArchivedIlps((p) => !p)}
-                    className="text-[11px] font-semibold text-amber-800 hover:underline"
-                  >
-                    {showArchivedIlps ? "Hide Archived" : "Show Archived"}
-                  </button>
-                </div>
-                <form onSubmit={handleAddIlp} className="space-y-2.5">
-                  <select
-                    value={ilpChildId}
-                    onChange={(e) => setIlpChildId(e.target.value)}
-                    className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs bg-white"
-                  >
-                    {activeChildrenRoster.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.firstName} {c.lastName}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={ilpAreaOfNeed}
-                    onChange={(e) => setIlpAreaOfNeed(e.target.value)}
-                    className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs bg-white"
-                  >
-                    {SEND_AREAS.map((sa) => (
-                      <option key={sa} value={sa}>
-                        {sa}
-                      </option>
-                    ))}
-                  </select>
-                  <textarea
-                    rows={2}
-                    required
-                    value={ilpTargets}
-                    onChange={(e) => setIlpTargets(e.target.value)}
-                    placeholder="SMART Outcome Target..."
-                    className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
-                  />
-                  <textarea
-                    rows={2}
-                    value={ilpStrategies}
-                    onChange={(e) => setIlpStrategies(e.target.value)}
-                    placeholder="Adult Strategies & Environmental Adaptations..."
-                    className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
-                  />
-                  <input
-                    type="date"
-                    value={ilpReviewDate}
-                    onChange={(e) => setIlpReviewDate(e.target.value)}
-                    className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                  />
-                  <button
-                    type="submit"
-                    className="w-full rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white font-semibold py-2 text-xs"
-                  >
-                    Save ILP
-                  </button>
-                </form>
-
-                <div className="space-y-2.5 pt-2">
-                  {selectedChildSend.ilps.map((plan) => (
-                    <div
-                      key={plan.id}
-                      className={`rounded-xl border p-3 text-xs space-y-1.5 ${
-                        plan.isArchived
-                          ? "border-stone-200 bg-stone-100 opacity-75"
-                          : "border-indigo-200 bg-indigo-50/40"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-indigo-950">
-                          {plan.areaOfNeed}
-                        </span>
-                        <span className="rounded-full bg-indigo-700 text-white px-2 py-0.5 text-[10px] font-bold">
-                          Stage: {plan.apdrStage}
-                        </span>
-                      </div>
-                      <p className="text-stone-800">
-                        <strong>Target:</strong> {plan.targets}
-                      </p>
-                      <p className="text-stone-600">
-                        <strong>Strategies:</strong> {plan.strategies}
-                      </p>
-                      <div className="flex items-center justify-between pt-1">
-                        <button
-                          type="button"
-                          onClick={() => handleAdvanceApdrStage(plan)}
-                          className="rounded-lg bg-white border border-indigo-300 px-2 py-1 text-[10px] font-semibold text-indigo-900 hover:bg-indigo-100"
-                        >
-                          Advance APDR Stage →
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleToggleArchiveIlp(plan)}
-                          className="inline-flex items-center gap-1 text-[10px] font-semibold text-stone-600 hover:text-stone-900"
-                        >
-                          {plan.isArchived ? (
-                            <>
-                              <RotateCcw className="h-3 w-3" /> Restore
-                            </>
-                          ) : (
-                            <>
-                              <Archive className="h-3 w-3" /> Archive
-                            </>
-                          )}
-                        </button>
+                              <span className="font-bold">
+                                v{ver.versionNumber}
+                                {idx === 0 ? " (Latest)" : ""}
+                              </span>{" "}
+                              <span className="opacity-80">
+                                · {ver.createdAt}
+                              </span>
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
-                  ))}
+                  )}
                 </div>
-              </div>
 
-              {/* Column 3: Graduated Provision Map */}
-              <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
-                <div className="flex items-center gap-2">
-                  <Layers className="h-4 w-4 text-emerald-700" />
-                  <h3 className="text-sm font-bold text-stone-900">
-                    Graduated Provision Records
-                  </h3>
-                </div>
-                <form onSubmit={handleAddProvision} className="space-y-2.5">
-                  <select
-                    value={provTier}
-                    onChange={(e) => setProvTier(e.target.value)}
-                    className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs bg-white"
-                  >
-                    {PROVISION_TIERS.map((t) => (
-                      <option key={t} value={t}>
-                        {t}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="text"
-                    required
-                    value={provDesc}
-                    onChange={(e) => setProvDesc(e.target.value)}
-                    placeholder="Intervention / support delivered..."
-                    className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                  />
+                {/* Right Column: Built-In Strengths-Based One Page Profile Editor */}
+                <form
+                  onSubmit={handleSaveOnePageProfile}
+                  className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-2.5"
+                >
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-bold text-stone-900">
+                      {selectedChildOppVersions.length > 0
+                        ? `Create New Version (v${
+                            (selectedChildOppVersions[0]?.versionNumber || 1) + 1
+                          })`
+                        : "Create One Page Profile (v1)"}
+                    </h3>
+                    <span className="text-[10px] font-semibold text-stone-500">
+                      {selectedOppChild.firstName}
+                    </span>
+                  </div>
                   <div className="grid grid-cols-2 gap-2">
                     <input
                       type="text"
-                      value={provFrequency}
-                      onChange={(e) => setProvFrequency(e.target.value)}
-                      placeholder="Frequency"
+                      value={oppPreferredName}
+                      onChange={(e) => setOppPreferredName(e.target.value)}
+                      placeholder="Preferred name / nickname"
                       className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
                     />
                     <input
                       type="text"
-                      value={provDuration}
-                      onChange={(e) => setProvDuration(e.target.value)}
-                      placeholder="Duration"
+                      value={oppPhotoLabel}
+                      onChange={(e) => setOppPhotoLabel(e.target.value)}
+                      placeholder="Photo ref (e.g. arthur.jpg)"
                       className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
                     />
                   </div>
+                  <textarea
+                    rows={2}
+                    required
+                    value={oppAdmired}
+                    onChange={(e) => setOppAdmired(e.target.value)}
+                    placeholder="What people like & admire about me (personality, strengths, interests)..."
+                    className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
+                  />
+                  <textarea
+                    rows={2}
+                    required
+                    value={oppImportant}
+                    onChange={(e) => setOppImportant(e.target.value)}
+                    placeholder="What is important to me (favourite activities, friends, routines)..."
+                    className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
+                  />
+                  <textarea
+                    rows={2}
+                    required
+                    value={oppCommunicate}
+                    onChange={(e) => setOppCommunicate(e.target.value)}
+                    placeholder="How I communicate (words, gestures, Makaton, communication aids)..."
+                    className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
+                  />
+                  <textarea
+                    rows={2}
+                    required
+                    value={oppSupport}
+                    onChange={(e) => setOppSupport(e.target.value)}
+                    placeholder="How best to support me (what helps me learn & feel safe)..."
+                    className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
+                  />
+                  <textarea
+                    rows={2}
+                    value={oppDifficult}
+                    onChange={(e) => setOppDifficult(e.target.value)}
+                    placeholder="Things I may find difficult (transitions, noisy rooms, changes)..."
+                    className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
+                  />
+                  <textarea
+                    rows={2}
+                    value={oppCalming}
+                    onChange={(e) => setOppCalming(e.target.value)}
+                    placeholder="What helps when I am upset or overwhelmed (quiet space, calming aids)..."
+                    className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
+                  />
+                  <textarea
+                    rows={2}
+                    value={oppFamilyViews}
+                    onChange={(e) => setOppFamilyViews(e.target.value)}
+                    placeholder="My views & my family's views (child's voice & parent contribution)..."
+                    className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
+                  />
                   <button
                     type="submit"
-                    className="w-full rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold py-2 text-xs"
+                    className="w-full rounded-xl bg-amber-700 hover:bg-amber-800 text-white font-semibold py-2.5 text-xs"
                   >
-                    Add Provision Record
+                    Save One Page Profile (Keep Previous Versions)
                   </button>
                 </form>
-                <div className="space-y-2.5 pt-2">
-                  {selectedChildSend.provisionRecords.map((pr) => (
-                    <div
-                      key={pr.id}
-                      className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 text-xs space-y-1"
-                    >
-                      <div className="flex justify-between font-bold text-emerald-950">
-                        <span>{pr.provisionTier}</span>
-                        <span>{pr.impactStatus}</span>
-                      </div>
-                      <p className="text-stone-800">{pr.supportDescription}</p>
-                      <p className="text-stone-500">
-                        {pr.frequency} ({pr.duration}) · {pr.providerName}
-                      </p>
-                    </div>
-                  ))}
-                </div>
               </div>
-            </div>
+            )}
           </div>
         )}
 
