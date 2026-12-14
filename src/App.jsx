@@ -22,20 +22,40 @@ import {
   Users,
 } from "lucide-react";
 
-const APP_VERSION = "4.7.0-ACTIVITY-LIBRARY";
+const APP_VERSION = "4.7.3-STAGING-READY";
 
-const runtimeEnv = typeof process !== "undefined" && process.env ? process.env : {};
+// Safe runtime environment lookup across Next.js, CRA, and Vite without throwing
+function getSafeEnv() {
+  const merged = {};
+  try {
+    if (typeof process !== "undefined" && process.env) {
+      Object.assign(merged, process.env);
+    }
+  } catch {
+    // Ignore restricted process access
+  }
+  try {
+    if (typeof import.meta !== "undefined" && import.meta.env) {
+      Object.assign(merged, import.meta.env);
+    }
+  } catch {
+    // Ignore restricted import.meta access
+  }
+  return merged;
+}
+
+const safeEnv = getSafeEnv();
 
 const SUPABASE_URL =
-  runtimeEnv.NEXT_PUBLIC_SUPABASE_URL ||
-  runtimeEnv.REACT_APP_SUPABASE_URL ||
-  runtimeEnv.VITE_SUPABASE_URL ||
+  safeEnv.NEXT_PUBLIC_SUPABASE_URL ||
+  safeEnv.REACT_APP_SUPABASE_URL ||
+  safeEnv.VITE_SUPABASE_URL ||
   "https://znyvqgtzzfgwddvoixgd.supabase.co";
 
 const SUPABASE_ANON_KEY =
-  runtimeEnv.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-  runtimeEnv.REACT_APP_SUPABASE_ANON_KEY ||
-  runtimeEnv.VITE_SUPABASE_ANON_KEY ||
+  safeEnv.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+  safeEnv.REACT_APP_SUPABASE_ANON_KEY ||
+  safeEnv.VITE_SUPABASE_ANON_KEY ||
   "sb_publishable_SNS5TID7TmDhJV82uEy9vg_Jf0lRZ0Z";
 
 const TERRITORY_CONFIG = {
@@ -425,19 +445,22 @@ const SEED_CHILDREN = [
   },
 ];
 
+// Clear browser storage so protected child/setting state stays strictly in React memory
 function wipeAllBrowserStorage() {
+  if (typeof window === "undefined") return;
   try {
     window.localStorage?.clear();
   } catch {
-    // Ignore storage restriction
+    // Ignore restricted storage
   }
   try {
     window.sessionStorage?.clear();
   } catch {
-    // Ignore storage restriction
+    // Ignore restricted storage
   }
 }
 
+// Derive UK/Ireland age ratio band from date of birth
 function deriveAgeBandFromDob(dobStr) {
   if (!dobStr) return "age2";
   const dob = new Date(dobStr);
@@ -453,6 +476,7 @@ function deriveAgeBandFromDob(dobStr) {
   return "age3plus";
 }
 
+// Compute Safer Sleep 10-minute respiratory check countdown / overdue label
 function getSleepCountdownInfo(createdAtStr, nowMs) {
   const createdMs = createdAtStr ? new Date(createdAtStr).getTime() : nowMs;
   const elapsedSec = Math.max(0, Math.floor((nowMs - createdMs) / 1000));
@@ -488,7 +512,87 @@ function formatRoleLabel(role) {
   return map[role] || role;
 }
 
+// Trigger a safe client-side CSV download from an array of flat objects
+function downloadCsvFile(filename, rows) {
+  if (typeof window === "undefined" || typeof document === "undefined") return;
+  if (!Array.isArray(rows) || rows.length === 0) return;
+  const headers = Object.keys(rows[0]);
+  const escapeCell = (val) => {
+    const str = val === null || val === undefined ? "" : String(val);
+    return `"${str.replace(/"/g, '""')}"`;
+  };
+  const csvContent = [
+    headers.map(escapeCell).join(","),
+    ...rows.map((r) => headers.map((h) => escapeCell(r[h])).join(",")),
+  ].join("\n");
+  const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.setAttribute("download", filename);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+// Wrap a promise with a safety timeout so slow network calls never hang the UI
+function withTimeout(promise, ms = 8000, fallbackValue = null) {
+  let timerId;
+  const timeoutPromise = new Promise((resolve) => {
+    timerId = setTimeout(() => resolve(fallbackValue), ms);
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    clearTimeout(timerId);
+  });
+}
+
+class AppErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { error: null };
+  }
+
+  static getDerivedStateFromError(error) {
+    return { error };
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="min-h-screen bg-stone-100 flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl border border-rose-200 bg-white p-6 shadow-sm space-y-3">
+            <h1 className="text-base font-bold text-stone-900">
+              AP Care — Recovery View
+            </h1>
+            <p className="text-xs text-stone-700">
+              A rendering or configuration issue prevented the normal view from
+              loading: {this.state.error?.message || "Unexpected error"}.
+            </p>
+            <button
+              type="button"
+              onClick={() => this.setState({ error: null })}
+              className="rounded-xl bg-stone-900 text-white px-4 py-2 text-xs font-semibold"
+            >
+              Retry View
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function APCareLiveApp() {
+  return (
+    <AppErrorBoundary>
+      <APCareLiveAppContent />
+    </AppErrorBoundary>
+  );
+}
+
+function APCareLiveAppContent() {
   const [sessionUser, setSessionUser] = useState(null);
   const [authEmail, setAuthEmail] = useState("andrewpiper87@gmail.com");
   const [authPassword, setAuthPassword] = useState("");
@@ -500,6 +604,8 @@ export default function APCareLiveApp() {
   const [statusBanner, setStatusBanner] = useState("");
   const [isLoadingSettingData, setIsLoadingSettingData] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
+  const [previewRoleMode, setPreviewRoleMode] = useState("setting_manager_dsl");
+  const [previewQuickTab, setPreviewQuickTab] = useState("manager_dashboard");
 
   const [settingsList, setSettingsList] = useState([]);
   const [activeSettingId, setActiveSettingId] = useState("");
@@ -607,6 +713,7 @@ export default function APCareLiveApp() {
   const [ilpProvision, setIlpProvision] = useState("");
   const [ilpLead] = useState("Emma Lee");
   const [ilpReviewDate] = useState("2027-04-15");
+  const [ilpReviewOutcomeNote, setIlpReviewOutcomeNote] = useState("");
   const [ilpPlans, setIlpPlans] = useState([]);
   const [showArchivedIlps, setShowArchivedIlps] = useState(false);
 
@@ -719,11 +826,14 @@ export default function APCareLiveApp() {
     "Extra Thursday Afternoon (13:00–17:30)"
   );
   const [reqFee, setReqFee] = useState("44.00");
+  const [pendingInvoiceDraft, setPendingInvoiceDraft] = useState(null);
   const [messages, setMessages] = useState([]);
   const [newMessageText, setNewMessageText] = useState("");
   const [digestChildId, setDigestChildId] = useState("c-101");
   const [digestLanguage, setDigestLanguage] = useState("English");
   const [generatedDigest, setGeneratedDigest] = useState("");
+  const [summaryReportType, setSummaryReportType] = useState("two_year");
+  const [generatedSummaryText, setGeneratedSummaryText] = useState("");
 
   const [scrEntries, setScrEntries] = useState([]);
   const [scrStaffName, setScrStaffName] = useState("");
@@ -744,6 +854,12 @@ export default function APCareLiveApp() {
   const [bankShiftWindow, setBankShiftWindow] = useState("08:30–13:00");
   const [bankHourlyRate, setBankHourlyRate] = useState("15.50");
   const [sendPackChildId, setSendPackChildId] = useState("c-101");
+  const [automationDismissed, setAutomationDismissed] = useState({});
+  const [sharedChildId, setSharedChildId] = useState("c-101");
+  const [syncStatusBanner, setSyncStatusBanner] = useState("");
+  const [pendingSyncQueue, setPendingSyncQueue] = useState([]);
+  const [lastUndoAction, setLastUndoAction] = useState(null);
+  const [showChildSnapshot, setShowChildSnapshot] = useState(false);
 
   useEffect(() => {
     wipeAllBrowserStorage();
@@ -786,7 +902,10 @@ export default function APCareLiveApp() {
     sessionUser?.role === "setting_manager_dsl" ||
     sessionUser?.role === "site_owner";
   const isSiteOwner = sessionUser?.role === "site_owner";
+  const isGuardian = sessionUser?.role === "guardian";
+  const isBankCandidate = sessionUser?.role === "candidate";
 
+  // Helper to call Supabase PostgREST endpoints with bearer auth & error handling
   async function supabaseFetch(path, options = {}, tokenOverride = null) {
     const token = tokenOverride || sessionUser?.accessToken;
     const headers = {
@@ -807,6 +926,7 @@ export default function APCareLiveApp() {
     return res.json();
   }
 
+  // Record a tamper-evident audit entry locally and in Supabase
   async function appendAudit(category, actionDescription, legalBasis) {
     const actorName = sessionUser?.fullName || sessionUser?.email || "System";
     const stamp = new Date().toISOString();
@@ -857,6 +977,7 @@ export default function APCareLiveApp() {
     }
   }
 
+  // Hydrate all operational, SEND, funding, activity, and governance state for a setting
   async function loadSettingWorkspace(settingObj, userObj) {
     setIsLoadingSettingData(true);
     try {
@@ -879,11 +1000,20 @@ export default function APCareLiveApp() {
         setBankShifts([]);
         setSafeguardingRecords([]);
         setOnePageProfiles([]);
+        setCustomActivities([]);
+        setActivityCompletions([]);
         setIsLoadingSettingData(false);
         return;
       }
 
       const settingFilter = `setting_id=eq.${settingObj.id}`;
+      const fetchSafe = (path) =>
+        withTimeout(
+          supabaseFetch(path, {}, userObj.accessToken).catch(() => []),
+          7000,
+          []
+        );
+
       const [
         dbRooms,
         dbChildren,
@@ -902,24 +1032,28 @@ export default function APCareLiveApp() {
         dbAudits,
         dbBankShifts,
         dbOnePageProfiles,
+        dbCustomActivities,
+        dbCompletions,
       ] = await Promise.all([
-        supabaseFetch(`/rest/v1/rooms?${settingFilter}&order=created_at.asc`, {}, userObj.accessToken).catch(() => []),
-        supabaseFetch(`/rest/v1/children?${settingFilter}&order=created_at.asc`, {}, userObj.accessToken).catch(() => []),
-        supabaseFetch(`/rest/v1/daily_logs?${settingFilter}&order=created_at.desc&limit=50`, {}, userObj.accessToken).catch(() => []),
-        supabaseFetch(`/rest/v1/sleep_logs?${settingFilter}&order=created_at.desc&limit=30`, {}, userObj.accessToken).catch(() => []),
-        supabaseFetch(`/rest/v1/accident_reports?${settingFilter}&order=created_at.desc&limit=50`, {}, userObj.accessToken).catch(() => []),
-        supabaseFetch(`/rest/v1/medication_logs?${settingFilter}&order=created_at.desc&limit=30`, {}, userObj.accessToken).catch(() => []),
-        supabaseFetch(`/rest/v1/ilp_plans?${settingFilter}&order=created_at.desc`, {}, userObj.accessToken).catch(() => []),
-        supabaseFetch(`/rest/v1/child_observations?${settingFilter}&order=created_at.desc`, {}, userObj.accessToken).catch(() => []),
-        supabaseFetch(`/rest/v1/provision_records?${settingFilter}&order=created_at.desc`, {}, userObj.accessToken).catch(() => []),
-        supabaseFetch(`/rest/v1/eypp_records?${settingFilter}&order=created_at.desc`, {}, userObj.accessToken).catch(() => []),
-        supabaseFetch(`/rest/v1/invoices?${settingFilter}&order=created_at.desc`, {}, userObj.accessToken).catch(() => []),
-        supabaseFetch(`/rest/v1/extra_session_requests?${settingFilter}&order=created_at.desc`, {}, userObj.accessToken).catch(() => []),
-        supabaseFetch(`/rest/v1/messages?${settingFilter}&order=created_at.asc&limit=50`, {}, userObj.accessToken).catch(() => []),
-        supabaseFetch(`/rest/v1/scr_entries?${settingFilter}&order=created_at.desc`, {}, userObj.accessToken).catch(() => []),
-        supabaseFetch(`/rest/v1/audit_logs?${settingFilter}&order=created_at.desc&limit=50`, {}, userObj.accessToken).catch(() => []),
-        supabaseFetch(`/rest/v1/bank_shifts?order=created_at.desc&limit=30`, {}, userObj.accessToken).catch(() => []),
-        supabaseFetch(`/rest/v1/one_page_profiles?${settingFilter}&order=version_number.desc,created_at.desc`, {}, userObj.accessToken).catch(() => []),
+        fetchSafe(`/rest/v1/rooms?${settingFilter}&order=created_at.asc`),
+        fetchSafe(`/rest/v1/children?${settingFilter}&order=created_at.asc`),
+        fetchSafe(`/rest/v1/daily_logs?${settingFilter}&order=created_at.desc&limit=50`),
+        fetchSafe(`/rest/v1/sleep_logs?${settingFilter}&order=created_at.desc&limit=30`),
+        fetchSafe(`/rest/v1/accident_reports?${settingFilter}&order=created_at.desc&limit=50`),
+        fetchSafe(`/rest/v1/medication_logs?${settingFilter}&order=created_at.desc&limit=30`),
+        fetchSafe(`/rest/v1/ilp_plans?${settingFilter}&order=created_at.desc`),
+        fetchSafe(`/rest/v1/child_observations?${settingFilter}&order=created_at.desc`),
+        fetchSafe(`/rest/v1/provision_records?${settingFilter}&order=created_at.desc`),
+        fetchSafe(`/rest/v1/eypp_records?${settingFilter}&order=created_at.desc`),
+        fetchSafe(`/rest/v1/invoices?${settingFilter}&order=created_at.desc`),
+        fetchSafe(`/rest/v1/extra_session_requests?${settingFilter}&order=created_at.desc`),
+        fetchSafe(`/rest/v1/messages?${settingFilter}&order=created_at.asc&limit=50`),
+        fetchSafe(`/rest/v1/scr_entries?${settingFilter}&order=created_at.desc`),
+        fetchSafe(`/rest/v1/audit_logs?${settingFilter}&order=created_at.desc&limit=50`),
+        fetchSafe(`/rest/v1/bank_shifts?order=created_at.desc&limit=30`),
+        fetchSafe(`/rest/v1/one_page_profiles?${settingFilter}&order=version_number.desc,created_at.desc`),
+        fetchSafe(`/rest/v1/custom_activities?${settingFilter}&order=created_at.desc`),
+        fetchSafe(`/rest/v1/activity_completions?${settingFilter}&order=created_at.desc`),
       ]);
 
       let dbSafeguarding = [];
@@ -927,11 +1061,9 @@ export default function APCareLiveApp() {
         userObj.role === "setting_manager_dsl" ||
         userObj.role === "site_owner"
       ) {
-        dbSafeguarding = await supabaseFetch(
-          `/rest/v1/safeguarding_records?${settingFilter}&order=created_at.desc`,
-          {},
-          userObj.accessToken
-        ).catch(() => []);
+        dbSafeguarding = await fetchSafe(
+          `/rest/v1/safeguarding_records?${settingFilter}&order=created_at.desc`
+        );
       }
 
       const resolvedRooms =
@@ -993,8 +1125,10 @@ export default function APCareLiveApp() {
       setSessionChildId(firstChildId);
       setParentFeedbackChildId(firstChildId);
       setSendPackChildId(firstChildId);
+      setSharedChildId(firstChildId);
       setNewChildRoomId(resolvedRooms[0]?.id || "r-baby");
       setLeaverTargetChildId(firstChildId);
+      setSyncStatusBanner("Synced with setting database");
 
       setDailyLogs(
         (dbLogs || []).map((dl) => ({
@@ -1008,19 +1142,6 @@ export default function APCareLiveApp() {
           }),
         }))
       );
-
-      const [dbCustomActivities, dbCompletions] = await Promise.all([
-        supabaseFetch(
-          `/rest/v1/custom_activities?${settingFilter}&order=created_at.desc`,
-          {},
-          userObj.accessToken
-        ).catch(() => []),
-        supabaseFetch(
-          `/rest/v1/activity_completions?${settingFilter}&order=created_at.desc`,
-          {},
-          userObj.accessToken
-        ).catch(() => []),
-      ]);
 
       setCustomActivities(
         (dbCustomActivities || []).map((ca) => ({
@@ -1133,6 +1254,7 @@ export default function APCareLiveApp() {
           provisionSummary: p.provision_summary,
           responsibleLead: p.responsible_lead,
           reviewDate: p.review_date || "",
+          reviewOutcome: p.review_outcome || "",
           apdrStage: p.apdr_stage,
           isArchived: Boolean(p.is_archived),
         }))
@@ -1299,6 +1421,7 @@ export default function APCareLiveApp() {
     }
   }
 
+  // Load user profile, accessible settings, and initial tab after Supabase Auth login
   async function initializeAuthenticatedSession(accessToken, authUser) {
     wipeAllBrowserStorage();
     const profileRows = await supabaseFetch(
@@ -1358,6 +1481,13 @@ export default function APCareLiveApp() {
       (userObj.role === "site_owner" ? mappedSettings[0] || null : null);
 
     setActiveSettingId(initialSetting?.id || "");
+    if (userObj.role === "guardian") {
+      setActiveTab("family");
+    } else if (userObj.role === "candidate") {
+      setActiveTab("bank_shifts");
+    } else {
+      setActiveTab("floor");
+    }
     await loadSettingWorkspace(initialSetting, userObj);
   }
 
@@ -1367,17 +1497,26 @@ export default function APCareLiveApp() {
     setAuthNotice("");
     setIsAuthenticating(true);
     try {
-      const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
-        method: "POST",
-        headers: {
-          apikey: SUPABASE_ANON_KEY,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          email: authEmail.trim(),
-          password: authPassword,
+      const res = await withTimeout(
+        fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+          method: "POST",
+          headers: {
+            apikey: SUPABASE_ANON_KEY,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            email: authEmail.trim(),
+            password: authPassword,
+          }),
         }),
-      });
+        10000,
+        null
+      );
+      if (!res) {
+        throw new Error(
+          "Sign-in timed out. Check your connection or Supabase project status."
+        );
+      }
       const data = await res.json();
       if (!res.ok || !data?.access_token || !data?.user) {
         throw new Error(
@@ -1553,6 +1692,330 @@ export default function APCareLiveApp() {
   );
   const anyRoomOverRatio = ratioCards.some((r) => r.overRatio);
 
+  const ratioRemedies = useMemo(() => {
+    return ratioCards
+      .filter((r) => r.overRatio)
+      .map((r) => {
+        const deficitChildren = Math.max(
+          0,
+          r.presentCount - r.maxChildrenAllowed
+        );
+        const neededStaff = Math.max(
+          0,
+          Math.ceil(r.presentCount / Math.max(1, r.baseRatio)) - r.staffCount
+        );
+        return {
+          roomId: r.id,
+          roomName: r.name,
+          deficitChildren,
+          neededStaff,
+          suggestion: `Add ${neededStaff} practitioner${
+            neededStaff === 1 ? "" : "s"
+          } to ${r.name} or move ${deficitChildren} child${
+            deficitChildren === 1 ? "" : "ren"
+          } within ratio`,
+        };
+      });
+  }, [ratioCards]);
+
+  const activeContextChild = useMemo(() => {
+    const candidateId =
+      activeTab === "send"
+        ? obsChildId
+        : activeTab === "provision_maps"
+        ? provChildId
+        : activeTab === "eypp_funding"
+        ? eyppChildId
+        : activeTab === "activity_library"
+        ? sessionChildId || linkChildId
+        : activeTab === "one_page_profiles"
+        ? oppChildId
+        : quickChildId;
+    const found =
+      activeChildrenRoster.find((c) => c.id === candidateId) ||
+      activeChildrenRoster[0] ||
+      null;
+    if (!found) return null;
+    const hasAllergyOrCareNote =
+      found.allergies &&
+      found.allergies.trim().toLowerCase() !== "none" &&
+      found.allergies.trim() !== "—";
+    return hasAllergyOrCareNote ? found : null;
+  }, [
+    activeTab,
+    obsChildId,
+    provChildId,
+    eyppChildId,
+    sessionChildId,
+    linkChildId,
+    oppChildId,
+    quickChildId,
+    activeChildrenRoster,
+  ]);
+
+  const dueSoonIlps = useMemo(() => {
+    return ilpPlans.filter((p) => {
+      if (p.isArchived || !p.reviewDate) return false;
+      const revMs = new Date(p.reviewDate).getTime();
+      if (Number.isNaN(revMs)) return false;
+      const daysUntil = Math.ceil((revMs - nowTick) / 86400000);
+      return daysUntil <= 14;
+    });
+  }, [ilpPlans, nowTick]);
+
+  const overdueSleepChecks = useMemo(() => {
+    return sleepLogs.filter((sl) => {
+      if (sl.isActive === false) return false;
+      return getSleepCountdownInfo(sl.createdAtRaw, nowTick).overdue;
+    });
+  }, [sleepLogs, nowTick]);
+
+  const urgentScrAlerts = useMemo(() => {
+    return scrEntries
+      .map((s) => {
+        const pfaDays = s.pfaExpiry
+          ? Math.ceil((new Date(s.pfaExpiry).getTime() - nowTick) / 86400000)
+          : null;
+        const sgDays = s.sgExpiry
+          ? Math.ceil((new Date(s.sgExpiry).getTime() - nowTick) / 86400000)
+          : null;
+        const issues = [];
+        if (
+          typeof pfaDays === "number" &&
+          !Number.isNaN(pfaDays) &&
+          pfaDays <= 60
+        ) {
+          issues.push(
+            pfaDays < 0 ? "PFA Expired" : `PFA due in ${pfaDays}d`
+          );
+        }
+        if (
+          typeof sgDays === "number" &&
+          !Number.isNaN(sgDays) &&
+          sgDays <= 60
+        ) {
+          issues.push(
+            sgDays < 0 ? "SG Expired" : `SG due in ${sgDays}d`
+          );
+        }
+        return issues.length > 0 ? { ...s, issues } : null;
+      })
+      .filter(Boolean);
+  }, [scrEntries, nowTick]);
+
+  const activeSharedChild = useMemo(() => {
+    return (
+      activeChildrenRoster.find((c) => c.id === sharedChildId) ||
+      activeChildrenRoster[0] ||
+      null
+    );
+  }, [activeChildrenRoster, sharedChildId]);
+
+  // Synchronise active child selection across tabs and workflows
+  function handleSelectSharedChild(nextChildId) {
+    if (!nextChildId) return;
+    setSharedChildId(nextChildId);
+    setQuickChildId(nextChildId);
+    setIncidentChildId(nextChildId);
+    setObsChildId(nextChildId);
+    setHomeObsChildId(nextChildId);
+    setIlpChildId(nextChildId);
+    setProvChildId(nextChildId);
+    setEyppChildId(nextChildId);
+    setOppChildId(nextChildId);
+    setReqChildId(nextChildId);
+    setDigestChildId(nextChildId);
+    setLinkChildId(nextChildId);
+    setSessionChildId(nextChildId);
+    setParentFeedbackChildId(nextChildId);
+    setSendPackChildId(nextChildId);
+    setViewingOppVersionId(null);
+  }
+
+  function queueRetryOperation(label, retryFn) {
+    setPendingSyncQueue((prev) => [
+      { id: `sync-${Date.now()}`, label, retryFn },
+      ...prev,
+    ]);
+    setSyncStatusBanner(`Saved locally — "${label}" queued for retry.`);
+  }
+
+  async function handleRetryPendingSyncs() {
+    if (pendingSyncQueue.length === 0) return;
+    const remaining = [];
+    for (const item of pendingSyncQueue) {
+      try {
+        await item.retryFn();
+      } catch {
+        remaining.push(item);
+      }
+    }
+    setPendingSyncQueue(remaining);
+    setSyncStatusBanner(
+      remaining.length === 0
+        ? "All queued changes synced to database."
+        : `${remaining.length} item(s) still waiting for connection.`
+    );
+  }
+
+  async function handleRevertLastAction() {
+    if (!lastUndoAction) return;
+    const action = lastUndoAction;
+    setLastUndoAction(null);
+    await action.revertFn();
+    setStatusBanner(`Reverted: ${action.label}`);
+  }
+
+  const endOfDayChecklist = useMemo(() => {
+    const unsignedIncidents = accidentReports.filter(
+      (a) => !a.guardianSigned
+    ).length;
+    const activeSleepCount = sleepLogs.filter(
+      (s) => s.isActive !== false
+    ).length;
+    const openBankShiftsCount = bankShifts.filter(
+      (b) => b.status === "Open"
+    ).length;
+    const pendingHomeObsCount = observations.filter(
+      (o) => o.sourceType === "parent_home" && o.approvalStatus !== "approved"
+    ).length;
+    return {
+      unsignedIncidents,
+      activeSleepCount,
+      overdueSleepCount: overdueSleepChecks.length,
+      openBankShiftsCount,
+      pendingHomeObsCount,
+      urgentScrCount: urgentScrAlerts.length,
+      dueSoonIlpCount: dueSoonIlps.length,
+    };
+  }, [
+    accidentReports,
+    sleepLogs,
+    bankShifts,
+    observations,
+    overdueSleepChecks,
+    urgentScrAlerts,
+    dueSoonIlps,
+  ]);
+
+  const filteredAccidentReports = useMemo(() => {
+    if (incidentFilterType === "ALL") return accidentReports;
+    return accidentReports.filter((r) => r.incidentType === incidentFilterType);
+  }, [accidentReports, incidentFilterType]);
+
+  const incidentPatterns = useMemo(() => {
+    const locationCounts = {};
+    const childCounts = {};
+    accidentReports.forEach((r) => {
+      const loc = (r.location || "Main Room").trim();
+      locationCounts[loc] = (locationCounts[loc] || 0) + 1;
+      const ch = (r.childLabel || "Unknown Child").trim();
+      childCounts[ch] = (childCounts[ch] || 0) + 1;
+    });
+    return {
+      recurringLocations: Object.entries(locationCounts)
+        .filter(([, count]) => count >= 2)
+        .map(([label, count]) => ({ label, count })),
+      recurringChildren: Object.entries(childCounts)
+        .filter(([, count]) => count >= 2)
+        .map(([label, count]) => ({ label, count })),
+    };
+  }, [accidentReports]);
+
+  const settingWideProvisionSummary = useMemo(() => {
+    const totalCost = provisionRecords.reduce(
+      (sum, r) => sum + Number(r.costAmount || 0),
+      0
+    );
+    const effectiveCount = provisionRecords.filter((r) =>
+      String(r.impactStatus || "").includes("Making a Difference")
+    ).length;
+    const effectivenessPct =
+      provisionRecords.length > 0
+        ? Math.round((effectiveCount / provisionRecords.length) * 100)
+        : 0;
+
+    const coveredAreas = new Set(
+      provisionRecords.map((r) => r.areaOfNeed).filter(Boolean)
+    );
+    const uncoveredSendAreas = SEND_AREAS.filter((a) => !coveredAreas.has(a));
+
+    const activeIlpChildIds = new Set(
+      ilpPlans.filter((p) => !p.isArchived).map((p) => p.childId)
+    );
+    const provisionChildIds = new Set(provisionRecords.map((r) => r.childId));
+    const ilpChildrenMissingProvision = activeChildrenRoster.filter(
+      (c) => activeIlpChildIds.has(c.id) && !provisionChildIds.has(c.id)
+    );
+
+    return {
+      totalCost,
+      effectivenessPct,
+      uncoveredSendAreas,
+      ilpChildrenMissingProvision,
+    };
+  }, [provisionRecords, ilpPlans, activeChildrenRoster]);
+
+  const filteredEyppRecords = useMemo(() => {
+    if (eyppFilterStream === "ALL") return eyppRecords;
+    return eyppRecords.filter((r) => r.fundingStream === eyppFilterStream);
+  }, [eyppRecords, eyppFilterStream]);
+
+  const eyppSummary = useMemo(() => {
+    const eligibleRecords = eyppRecords.filter(
+      (r) => r.eligibilityStatus === "Eligible"
+    );
+    const eligibleChildrenCount = new Set(
+      eligibleRecords.map((r) => r.childId)
+    ).size;
+    const eyppCount = eyppRecords.filter(
+      (r) => r.fundingStream === "EYPP"
+    ).length;
+    const dafCount = eyppRecords.filter(
+      (r) => r.fundingStream === "DAF"
+    ).length;
+    const totalReceived = eyppRecords.reduce(
+      (sum, r) => sum + Number(r.fundingReceived || 0),
+      0
+    );
+    const totalSpent = eyppRecords.reduce(
+      (sum, r) => sum + Number(r.fundingSpent || 0),
+      0
+    );
+    return {
+      eligibleChildrenCount,
+      eyppCount,
+      dafCount,
+      totalReceived,
+      totalSpent,
+      remainingBalance: totalReceived - totalSpent,
+    };
+  }, [eyppRecords]);
+
+  const selectedOppChild = useMemo(() => {
+    return (
+      activeChildrenRoster.find(
+        (c) => c.id === (oppChildId || activeChildrenRoster[0]?.id)
+      ) || null
+    );
+  }, [activeChildrenRoster, oppChildId]);
+
+  const oppVersionsForChild = useMemo(() => {
+    const targetId = selectedOppChild?.id;
+    if (!targetId) return [];
+    return onePageProfiles.filter((p) => p.childId === targetId);
+  }, [onePageProfiles, selectedOppChild]);
+
+  const displayedOppProfile = useMemo(() => {
+    if (viewingOppVersionId) {
+      const match = oppVersionsForChild.find(
+        (p) => p.id === viewingOppVersionId
+      );
+      if (match) return match;
+    }
+    return oppVersionsForChild[0] || null;
+  }, [oppVersionsForChild, viewingOppVersionId]);
+
   async function handleEnrolChild(e) {
     e.preventDefault();
     if (!newFirstName.trim() || !newLastName.trim() || !activeSetting?.id) return;
@@ -1578,8 +2041,23 @@ export default function APCareLiveApp() {
       });
       const r = Array.isArray(rows) ? rows[0] : rows;
       if (r?.id) createdId = r.id;
+      setSyncStatusBanner("Enrolment synced to database.");
     } catch {
-      // Keep optimistic child
+      queueRetryOperation(`Enrol ${newFirstName.trim()}`, async () => {
+        await supabaseFetch("/rest/v1/children", {
+          method: "POST",
+          body: JSON.stringify({
+            setting_id: activeSetting.id,
+            room_id: chosenRoom.id,
+            first_name: newFirstName.trim(),
+            last_name: newLastName.trim(),
+            date_of_birth: newDob,
+            allergies: newAllergies.trim() || "None",
+            funding_code: newFundingCode.trim() || null,
+            pickup_pin: newPickupPin.trim() || "4829",
+          }),
+        });
+      });
     }
 
     const childObj = {
@@ -2042,6 +2520,11 @@ export default function APCareLiveApp() {
     );
   }
 
+  const allActivities = useMemo(
+    () => [...customActivities, ...BUILTIN_ACTIVITIES],
+    [customActivities]
+  );
+
   async function handleAddObservation(e) {
     e.preventDefault();
     if (!obsWhatCanDo.trim() || !obsNextSteps.trim() || !activeSetting?.id) return;
@@ -2096,6 +2579,25 @@ export default function APCareLiveApp() {
       },
       ...prev,
     ]);
+
+    const matchedAct =
+      allActivities.find(
+        (a) =>
+          a.primaryArea.toLowerCase() === obsArea.trim().toLowerCase() ||
+          (obsSendArea && (a.sendAreas || []).includes(obsSendArea)) ||
+          (obsNextSteps.toLowerCase().includes("turn") &&
+            a.title.toLowerCase().includes("turn"))
+      ) || allActivities[0];
+    if (matchedAct) {
+      setSelectedActivityId(matchedAct.id);
+      setLinkChildId(targetChildId);
+      setSessionChildId(targetChildId);
+      setLinkIlpTargetText(obsNextSteps.trim());
+      setStatusBanner(
+        `Observation saved. Suggested activity: "${matchedAct.title}" — open Activity Library to link or log.`
+      );
+    }
+
     setObsWhatCanDo("");
     setObsNextSteps("");
     setObsCoetlTags([]);
@@ -2105,7 +2607,9 @@ export default function APCareLiveApp() {
     e.preventDefault();
     if (!homeObsMilestone.trim() || !activeSetting?.id) return;
     const targetChildId =
-      homeObsChildId || visibleChildrenRoster[0]?.id || activeChildrenRoster[0]?.id;
+      homeObsChildId ||
+      visibleChildrenRoster[0]?.id ||
+      activeChildrenRoster[0]?.id;
     if (!targetChildId) return;
 
     const fwLabel =
@@ -2159,8 +2663,32 @@ export default function APCareLiveApp() {
       },
       ...prev,
     ]);
+
+    const childObj = childrenRoster.find((c) => c.id === targetChildId);
+    const childShort = childObj
+      ? `${childObj.firstName} ${childObj.lastName}`
+      : "Child";
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `msg-hobs-${Date.now()}`,
+        childId: targetChildId,
+        senderId: sessionUser.id,
+        senderName: `${sessionUser.fullName} (Home Note)`,
+        senderRole: sessionUser.role,
+        text: `Home observation submitted for ${childShort} (${homeObsArea}): ${homeObsMilestone.trim()}`,
+        createdAt: new Date().toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+      },
+    ]);
+
     setHomeObsMilestone("");
     setHomeObsIlpNote("");
+    setStatusBanner(
+      "Home observation submitted (Pending Approval) and routed to the setting team."
+    );
   }
 
   async function handleApproveHomeObservation(obsId) {
@@ -2179,6 +2707,7 @@ export default function APCareLiveApp() {
     );
   }
 
+  // Generate an anonymised, human-in-the-loop SMART ILP draft
   function handleGenerateAiSencoDraft() {
     setIsGeneratingAiSenco(true);
     const child = childrenRoster.find((c) => c.id === ilpChildId);
@@ -2199,7 +2728,7 @@ export default function APCareLiveApp() {
           "Targeted small-group key person support (15 mins, 3x weekly).",
       });
       setIsGeneratingAiSenco(false);
-    }, 300);
+    }, 250);
   }
 
   function handleApplyAiSencoDraft() {
@@ -2233,6 +2762,7 @@ export default function APCareLiveApp() {
           provision_summary: ilpProvision.trim() || "Targeted key person support",
           responsible_lead: ilpLead,
           review_date: ilpReviewDate || null,
+          review_outcome: ilpReviewOutcomeNote.trim() || null,
           apdr_stage: "Assess",
           is_archived: false,
         }),
@@ -2254,12 +2784,14 @@ export default function APCareLiveApp() {
         provisionSummary: ilpProvision.trim() || "Targeted key person support",
         responsibleLead: ilpLead,
         reviewDate: ilpReviewDate || "",
+        reviewOutcome: ilpReviewOutcomeNote.trim(),
         apdrStage: "Assess",
         isArchived: false,
       },
       ...prev,
     ]);
     setIlpTargets("");
+    setIlpReviewOutcomeNote("");
   }
 
   const APDR_STAGES = ["Assess", "Plan", "Do", "Review"];
@@ -2267,17 +2799,29 @@ export default function APCareLiveApp() {
   async function handleAdvanceApdrStage(plan) {
     const idx = APDR_STAGES.indexOf(plan.apdrStage);
     const nextStage = APDR_STAGES[(idx + 1) % APDR_STAGES.length];
+    const outcomeText =
+      ilpReviewOutcomeNote.trim() ||
+      plan.reviewOutcome ||
+      `Progressed from ${plan.apdrStage} to ${nextStage}`;
     try {
       await supabaseFetch(`/rest/v1/ilp_plans?id=eq.${plan.id}`, {
         method: "PATCH",
-        body: JSON.stringify({ apdr_stage: nextStage }),
+        body: JSON.stringify({
+          apdr_stage: nextStage,
+          review_outcome: outcomeText,
+        }),
       });
     } catch {
       // Keep optimistic update
     }
     setIlpPlans((prev) =>
-      prev.map((p) => (p.id === plan.id ? { ...p, apdrStage: nextStage } : p))
+      prev.map((p) =>
+        p.id === plan.id
+          ? { ...p, apdrStage: nextStage, reviewOutcome: outcomeText }
+          : p
+      )
     );
+    setIlpReviewOutcomeNote("");
   }
 
   async function handleToggleArchiveIlp(plan) {
@@ -2287,14 +2831,30 @@ export default function APCareLiveApp() {
         method: "PATCH",
         body: JSON.stringify({ is_archived: nextArchived }),
       });
+      setSyncStatusBanner("ILP archive status synced.");
     } catch {
-      // Keep optimistic state
+      queueRetryOperation("Update ILP archive status", async () => {
+        await supabaseFetch(`/rest/v1/ilp_plans?id=eq.${plan.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ is_archived: nextArchived }),
+        });
+      });
     }
     setIlpPlans((prev) =>
       prev.map((p) =>
         p.id === plan.id ? { ...p, isArchived: nextArchived } : p
       )
     );
+    setLastUndoAction({
+      label: `${nextArchived ? "Archived" : "Unarchived"} ${plan.areaOfNeed} ILP`,
+      revertFn: async () => {
+        setIlpPlans((prev) =>
+          prev.map((p) =>
+            p.id === plan.id ? { ...p, isArchived: plan.isArchived } : p
+          )
+        );
+      },
+    });
   }
 
   async function handleAddProvisionRecord(e) {
@@ -2417,6 +2977,30 @@ export default function APCareLiveApp() {
       },
       ...prev,
     ]);
+
+    const balanceNow = receivedVal - spentVal;
+    const revDays = eyppReviewDate
+      ? Math.ceil((new Date(eyppReviewDate).getTime() - Date.now()) / 86400000)
+      : null;
+    if (balanceNow < 0) {
+      setStatusBanner(
+        `Funding logged, but ${eyppStream} spend exceeds allocation by ${currency}${Math.abs(
+          balanceNow
+        ).toFixed(2)}.`
+      );
+    } else if (
+      typeof revDays === "number" &&
+      !Number.isNaN(revDays) &&
+      revDays <= 30
+    ) {
+      setStatusBanner(
+        `Funding logged. Review date (${eyppReviewDate}) is within ${Math.max(
+          0,
+          revDays
+        )} days.`
+      );
+    }
+
     setEyppPlannedSpending("");
     setEyppPurchasedItems("");
     setEyppIntendedOutcomes("");
@@ -2437,7 +3021,11 @@ export default function APCareLiveApp() {
       0
     );
     const nextVersion =
-      existingForChild.length === 0 ? 1 : forceNewVersion ? maxVersion + 1 : maxVersion;
+      existingForChild.length === 0
+        ? 1
+        : forceNewVersion
+        ? maxVersion + 1
+        : maxVersion;
 
     let createdId = `opp-${Date.now()}`;
     try {
@@ -2591,11 +3179,68 @@ export default function APCareLiveApp() {
     } catch {
       // Keep optimistic status
     }
+    const matchedReq = extraRequests.find((ex) => ex.id === requestId);
     setExtraRequests((prev) =>
       prev.map((ex) =>
         ex.id === requestId ? { ...ex, status: nextStatus } : ex
       )
     );
+
+    if (matchedReq && nextStatus === "Approved & Billed") {
+      const ch = childrenRoster.find((c) => c.id === matchedReq.childId);
+      const familyLabel = ch
+        ? `${ch.lastName} Family (${ch.firstName})`
+        : "Family";
+      setPendingInvoiceDraft({
+        id: `inv-${Date.now()}`,
+        invoiceNumber: `INV-${new Date().getFullYear()}-${String(
+          invoices.length + 1
+        ).padStart(3, "0")}`,
+        familyLabel,
+        grossFee: Number(matchedReq.fee || 0),
+        fundedDeduction: 0,
+        tfcCredit: 0,
+        netDue: Number(matchedReq.fee || 0),
+        status: "Issued",
+        sessionLabel: matchedReq.requestedSession,
+      });
+      setStatusBanner(
+        `Extra session approved for ${familyLabel}. Ready to issue invoice ${currency}${Number(
+          matchedReq.fee || 0
+        ).toFixed(2)}.`
+      );
+    }
+  }
+
+  async function handleCreateInvoiceFromApprovedSession() {
+    if (!pendingInvoiceDraft || !activeSetting?.id) return;
+    let createdId = pendingInvoiceDraft.id;
+    try {
+      const rows = await supabaseFetch("/rest/v1/invoices", {
+        method: "POST",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          invoice_number: pendingInvoiceDraft.invoiceNumber,
+          family_label: pendingInvoiceDraft.familyLabel,
+          gross_fee: pendingInvoiceDraft.grossFee,
+          funded_deduction: pendingInvoiceDraft.fundedDeduction,
+          tfc_credit: pendingInvoiceDraft.tfcCredit,
+          net_due: pendingInvoiceDraft.netDue,
+          status: "Issued",
+        }),
+      });
+      const r = Array.isArray(rows) ? rows[0] : rows;
+      if (r?.id) createdId = r.id;
+    } catch {
+      // Keep optimistic invoice
+    }
+    setInvoices((prev) => [
+      { ...pendingInvoiceDraft, id: createdId },
+      ...prev,
+    ]);
+    setPendingInvoiceDraft(null);
+    setStatusBanner("Invoice issued from approved extra session.");
   }
 
   async function handleSendMessage(e) {
@@ -2661,6 +3306,35 @@ export default function APCareLiveApp() {
     );
   }
 
+  function handleGenerateProgressSummary() {
+    const ch =
+      childrenRoster.find((c) => c.id === digestChildId) ||
+      activeChildrenRoster[0];
+    const childName = ch ? `${ch.firstName} ${ch.lastName}` : "Child";
+    const childObs = observations.filter((o) => o.childId === ch?.id);
+    const childIlps = ilpPlans.filter(
+      (p) => p.childId === ch?.id && !p.isArchived
+    );
+    if (summaryReportType === "school_transition") {
+      setGeneratedSummaryText(
+        `School Transition Summary for ${childName}: Key person notes highlight strengths across ${
+          childObs[0]?.developmentalArea || "play and social routines"
+        }. Active SEND/ILP focus: ${
+          childIlps.map((p) => `${p.areaOfNeed} (${p.apdrStage})`).join("; ") ||
+          "Universal EYFS support"
+        }. Allergies/care: ${ch?.allergies || "None recorded"}.`
+      );
+    } else {
+      setGeneratedSummaryText(
+        `EYFS Progress Check at Age 2 Summary for ${childName}: Reviewed prime learning areas, communication, physical development, and personal/social wellbeing (${
+          childObs.length
+        } recorded observations; ${
+          childIlps.length
+        } targeted plan(s)) in partnership with families.`
+      );
+    }
+  }
+
   async function handleAddScrEntry(e) {
     e.preventDefault();
     if (!scrStaffName.trim() || !scrVettingRef.trim() || !activeSetting?.id) return;
@@ -2723,6 +3397,53 @@ export default function APCareLiveApp() {
     }.json`;
     link.click();
     URL.revokeObjectURL(url);
+  }
+
+  function handleExportRosterCsv() {
+    const rows = activeChildrenRoster.map((c) => {
+      const rm = rooms.find((r) => r.id === c.roomId);
+      return {
+        FirstName: c.firstName,
+        LastName: c.lastName,
+        DOB: c.dob,
+        Room: rm?.name || c.roomId,
+        Allergies: c.allergies,
+        FundingCode: c.fundingCode,
+        Present: c.present ? "Yes" : "No",
+      };
+    });
+    downloadCsvFile("ap-care-children-roster.csv", rows);
+  }
+
+  function handleExportScrCsv() {
+    const rows = scrEntries.map((s) => ({
+      StaffName: s.staffName,
+      Role: s.staffRole,
+      VettingRef: s.vettingRef,
+      PFAExpiry: s.pfaExpiry,
+      SafeguardingExpiry: s.sgExpiry,
+      VerifiedBy: s.verifiedBy,
+    }));
+    downloadCsvFile("ap-care-scr-vetting.csv", rows);
+  }
+
+  function handleExportFundingCsv() {
+    const rows = eyppRecords.map((er) => {
+      const ch = childrenRoster.find((c) => c.id === er.childId);
+      return {
+        Child: ch ? `${ch.firstName} ${ch.lastName}` : er.childId,
+        Stream: er.fundingStream,
+        Period: er.fundingPeriod,
+        Eligibility: er.eligibilityStatus,
+        Received: Number(er.fundingReceived || 0).toFixed(2),
+        Spent: Number(er.fundingSpent || 0).toFixed(2),
+        Remaining: (
+          Number(er.fundingReceived || 0) - Number(er.fundingSpent || 0)
+        ).toFixed(2),
+        ReviewDate: er.reviewDate || "",
+      };
+    });
+    downloadCsvFile("ap-care-eypp-daf-funding.csv", rows);
   }
 
   async function handleAddSafeguardingRecord(e) {
@@ -2806,30 +3527,54 @@ export default function APCareLiveApp() {
   }
 
   async function handleUpdateBankShiftStatus(shiftId, nextStatus) {
+    const prevShift = bankShifts.find((b) => b.id === shiftId);
     try {
       await supabaseFetch(`/rest/v1/bank_shifts?id=eq.${shiftId}`, {
         method: "PATCH",
         body: JSON.stringify({ status: nextStatus }),
       });
+      setSyncStatusBanner(`Bank shift marked ${nextStatus}.`);
     } catch {
-      // Keep optimistic status
+      queueRetryOperation(`Mark bank shift ${nextStatus}`, async () => {
+        await supabaseFetch(`/rest/v1/bank_shifts?id=eq.${shiftId}`, {
+          method: "PATCH",
+          body: JSON.stringify({ status: nextStatus }),
+        });
+      });
     }
     setBankShifts((prev) =>
       prev.map((bs) =>
         bs.id === shiftId ? { ...bs, status: nextStatus } : bs
       )
     );
+    if (prevShift) {
+      setLastUndoAction({
+        label: `${prevShift.roomName} shift (${nextStatus})`,
+        revertFn: async () => {
+          setBankShifts((prev) =>
+            prev.map((bs) =>
+              bs.id === shiftId ? { ...bs, status: prevShift.status } : bs
+            )
+          );
+        },
+      });
+    }
   }
 
   function getExpiryBadge(dateStr) {
-    if (!dateStr) return { label: "Check Date", tone: "bg-stone-200 text-stone-700" };
+    if (!dateStr) {
+      return { label: "Check Date", tone: "bg-stone-200 text-stone-700" };
+    }
     const parsed = new Date(dateStr);
     if (Number.isNaN(parsed.getTime())) {
       return { label: dateStr, tone: "bg-stone-100 text-stone-800" };
     }
     const daysLeft = Math.ceil((parsed.getTime() - nowTick) / 86400000);
     if (daysLeft < 0) {
-      return { label: `Expired (${dateStr})`, tone: "bg-rose-100 text-rose-800" };
+      return {
+        label: `Expired (${dateStr})`,
+        tone: "bg-rose-100 text-rose-800",
+      };
     }
     if (daysLeft <= 60) {
       return {
@@ -2837,7 +3582,10 @@ export default function APCareLiveApp() {
         tone: "bg-amber-100 text-amber-900",
       };
     }
-    return { label: `Valid (${dateStr})`, tone: "bg-emerald-100 text-emerald-900" };
+    return {
+      label: `Valid (${dateStr})`,
+      tone: "bg-emerald-100 text-emerald-900",
+    };
   }
 
   function handlePrintChildSendPack() {
@@ -2863,7 +3611,11 @@ export default function APCareLiveApp() {
         <h1>Child SEND &amp; Play Summary — ${child.firstName} ${child.lastName}</h1>
         <p><strong>Setting:</strong> ${activeSetting?.name || "Setting"} · <strong>Allergies:</strong> ${child.allergies}</p>
         <h2>One Page Profile</h2>
-        <p>${latestOpp ? `${latestOpp.admiredQualities} · Support: ${latestOpp.howBestToSupport}` : "No One Page Profile recorded yet."}</p>
+        <p>${
+          latestOpp
+            ? `${latestOpp.admiredQualities} · Support: ${latestOpp.howBestToSupport}`
+            : "No One Page Profile recorded yet."
+        }</p>
         <h2>Active ILPs (${childIlps.length})</h2>
         <ul>${
           childIlps.length > 0
@@ -3053,7 +3805,8 @@ export default function APCareLiveApp() {
           body: JSON.stringify({
             setting_id: activeSetting.id,
             child_id: targetChildId,
-            area_of_need: activityObj.sendAreas?.[0] || "Communication and Interaction",
+            area_of_need:
+              activityObj.sendAreas?.[0] || "Communication and Interaction",
             provision_tier: linkTier,
             support_description: desc,
             rationale: `Selected from Early Years Activity Library (${activityObj.primaryArea})`,
@@ -3218,16 +3971,63 @@ export default function APCareLiveApp() {
       ...prev,
     ]);
 
+    if (sessionSharedWithParent) {
+      const homeNote = `Home Play Idea (${activityObj.title}): ${
+        activityObj.parentHomeTip || activityObj.howToDoIt
+      }`;
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `msg-share-${Date.now()}`,
+          childId: targetChildId,
+          senderId: sessionUser.id,
+          senderName: sessionUser.fullName,
+          senderRole: sessionUser.role,
+          text: homeNote,
+          createdAt: new Date().toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
+        },
+      ]);
+    }
+
+    const matchingIlp = ilpPlans.find(
+      (p) => p.childId === targetChildId && !p.isArchived
+    );
+    const matchingProv = provisionRecords.find(
+      (pr) => pr.childId === targetChildId
+    );
+
     setSessionOutcomeNote("");
     setStatusBanner(
-      `Logged "${activityObj.title}" session & progress observation for ${childLabel}.`
+      `Logged "${activityObj.title}" & synced observation for ${childLabel}${
+        matchingIlp
+          ? ` · Active ILP (${matchingIlp.apdrStage}) available to advance`
+          : matchingProv
+          ? ` · Provision Map (${matchingProv.provisionTier}) linked`
+          : ""
+      }.`
+    );
+  }
+
+  async function handleQuickAdvanceChildIlpFromActivity(childId) {
+    const targetIlp = ilpPlans.find(
+      (p) => p.childId === childId && !p.isArchived
+    );
+    if (!targetIlp) return;
+    await handleAdvanceApdrStage(targetIlp);
+    setStatusBanner(
+      `Advanced ${targetIlp.areaOfNeed} ILP stage for selected child.`
     );
   }
 
   async function handleShareActivityWithParents(activityObj) {
     if (!activityObj || !activeSetting?.id) return;
     const targetChildId =
-      sessionChildId || visibleChildrenRoster[0]?.id || activeChildrenRoster[0]?.id;
+      sessionChildId ||
+      visibleChildrenRoster[0]?.id ||
+      activeChildrenRoster[0]?.id;
     if (!targetChildId) return;
 
     const shareSummary = `Shared Home Activity: ${activityObj.title} (${
@@ -3337,21 +4137,11 @@ export default function APCareLiveApp() {
     );
   }
 
-  const allActivities = useMemo(
-    () => [...customActivities, ...BUILTIN_ACTIVITIES],
-    [customActivities]
-  );
-
   const filteredActivities = useMemo(() => {
     const q = activitySearch.trim().toLowerCase();
     const ilpChild = activityIlpFilterChildId
       ? childrenRoster.find((c) => c.id === activityIlpFilterChildId)
       : null;
-    const childIlpAreas = ilpChild
-      ? ilpPlans
-          .filter((p) => p.childId === ilpChild.id && !p.isArchived)
-          .map((p) => p.areaOfNeed.toLowerCase())
-      : [];
 
     return allActivities.filter((act) => {
       if (showOnlyFavourites && !favouriteActivityIds.includes(act.id)) {
@@ -3363,7 +4153,9 @@ export default function APCareLiveApp() {
       if (
         activityCategory !== "All Categories" &&
         act.primaryArea !== activityCategory &&
-        !(act.otherAreas || "").toLowerCase().includes(activityCategory.toLowerCase())
+        !(act.otherAreas || "")
+          .toLowerCase()
+          .includes(activityCategory.toLowerCase())
       ) {
         return false;
       }
@@ -3395,10 +4187,7 @@ export default function APCareLiveApp() {
       } else if (activityLocationFilter === "Outdoor") {
         if (!act.indoorOutdoor.toLowerCase().includes("outdoor")) return false;
       }
-      if (
-        activityCostFilter !== "ALL" &&
-        act.costTier !== activityCostFilter
-      ) {
+      if (activityCostFilter !== "ALL" && act.costTier !== activityCostFilter) {
         return false;
       }
       if (
@@ -3407,13 +4196,28 @@ export default function APCareLiveApp() {
       ) {
         return false;
       }
-      if (ilpChild && childIlpAreas.length > 0) {
+      if (ilpChild) {
+        const childActiveIlps = ilpPlans.filter(
+          (p) => p.childId === ilpChild.id && !p.isArchived
+        );
+        if (childActiveIlps.length === 0) {
+          return false;
+        }
+        const ilpTerms = childActiveIlps
+          .flatMap((p) =>
+            `${p.areaOfNeed || ""} ${p.targets || ""} ${p.strategies || ""}`
+              .toLowerCase()
+              .split(/[^a-z0-9]+/)
+          )
+          .filter((word) => word.length >= 4);
+
         const hay = `${act.primaryArea} ${act.otherAreas || ""} ${(
           act.sendAreas || []
-        ).join(" ")} ${act.whatItSupports.join(" ")}`.toLowerCase();
-        const matchesIlp = childIlpAreas.some((area) =>
-          hay.includes(area.split(" ")[0])
-        );
+        ).join(" ")} ${(act.whatItSupports || []).join(" ")} ${
+          act.howToDoIt || ""
+        }`.toLowerCase();
+
+        const matchesIlp = ilpTerms.some((term) => hay.includes(term));
         if (!matchesIlp) return false;
       }
       if (q) {
@@ -3461,121 +4265,176 @@ export default function APCareLiveApp() {
     [filteredActivities, allActivities, selectedActivityId]
   );
 
-  const incidentPatterns = useMemo(() => {
-    const locationCounts = {};
-    const childCounts = {};
-    accidentReports.forEach((r) => {
-      const loc = (r.location || "Main Room").trim();
-      locationCounts[loc] = (locationCounts[loc] || 0) + 1;
-      const ch = (r.childLabel || "Unknown Child").trim();
-      childCounts[ch] = (childCounts[ch] || 0) + 1;
+  const managerActionItems = useMemo(() => {
+    const items = [];
+
+    ratioCards
+      .filter((r) => r.overRatio)
+      .forEach((r) => {
+        items.push({
+          id: `mgr-ratio-${r.id}`,
+          severity: "high",
+          title: `${r.name} is over statutory ratio (${r.presentCount}/${r.maxChildrenAllowed})`,
+          detail: `Target 1:${r.baseRatio} · ${r.staffCount} staff on floor`,
+          targetTab: "bank_shifts",
+          actionLabel: "Manage Cover",
+        });
+      });
+
+    overdueSleepChecks.forEach((sl) => {
+      items.push({
+        id: `mgr-sleep-${sl.id}`,
+        severity: "high",
+        title: `Safer Sleep check overdue for ${sl.childLabel} (${sl.cotIdentifier})`,
+        detail: "10-minute check window exceeded",
+        targetTab: "health",
+        actionLabel: "Open Sleep Log",
+      });
     });
-    return {
-      recurringLocations: Object.entries(locationCounts)
-        .filter(([, count]) => count >= 2)
-        .map(([label, count]) => ({ label, count })),
-      recurringChildren: Object.entries(childCounts)
-        .filter(([, count]) => count >= 2)
-        .map(([label, count]) => ({ label, count })),
-    };
-  }, [accidentReports]);
 
-  const filteredAccidentReports = useMemo(() => {
-    if (incidentFilterType === "ALL") return accidentReports;
-    return accidentReports.filter((r) => r.incidentType === incidentFilterType);
-  }, [accidentReports, incidentFilterType]);
+    accidentReports
+      .filter((a) => !a.guardianSigned)
+      .forEach((inc) => {
+        items.push({
+          id: `mgr-inc-${inc.id}`,
+          severity: "medium",
+          title: `Unsigned ${inc.incidentType} for ${inc.childLabel}`,
+          detail: `${inc.location} (${inc.incidentDate}) · Awaiting guardian sign-off`,
+          targetTab: "health",
+          actionLabel: "Review Incident",
+        });
+      });
 
-  const settingWideProvisionSummary = useMemo(() => {
-    const totalCost = provisionRecords.reduce(
-      (sum, r) => sum + Number(r.costAmount || 0),
-      0
-    );
-    const effectiveCount = provisionRecords.filter(
-      (r) => r.impactStatus === "Making a Difference ✓"
-    ).length;
-    const effectivenessPct =
-      provisionRecords.length > 0
-        ? Math.round((effectiveCount / provisionRecords.length) * 100)
-        : 0;
+    urgentScrAlerts.forEach((scr) => {
+      items.push({
+        id: `mgr-scr-${scr.id}`,
+        severity: "medium",
+        title: `SCR renewal alert: ${scr.staffName}`,
+        detail: scr.issues.join(" · "),
+        targetTab: "scr",
+        actionLabel: "Open SCR",
+      });
+    });
 
-    const coveredAreas = new Set(provisionRecords.map((r) => r.areaOfNeed));
-    const uncoveredSendAreas = SEND_AREAS.filter((a) => !coveredAreas.has(a));
+    dueSoonIlps.forEach((plan) => {
+      const ch = childrenRoster.find((c) => c.id === plan.childId);
+      items.push({
+        id: `mgr-ilp-${plan.id}`,
+        severity: "info",
+        title: `ILP review due soon: ${
+          ch ? `${ch.firstName} ${ch.lastName}` : "Child"
+        } (${plan.areaOfNeed})`,
+        detail: `Review date: ${plan.reviewDate} · Stage: ${plan.apdrStage}`,
+        targetTab: "send",
+        actionLabel: "Open ILPs",
+      });
+    });
 
-    const childrenWithProvision = new Set(
-      provisionRecords.map((r) => r.childId)
-    );
-    const activeIlpChildrenIds = new Set(
-      ilpPlans.filter((p) => !p.isArchived).map((p) => p.childId)
-    );
-    const ilpChildrenMissingProvision = activeChildrenRoster.filter(
-      (c) =>
-        activeIlpChildrenIds.has(c.id) && !childrenWithProvision.has(c.id)
-    );
-
-    return {
-      totalCost,
-      effectivenessPct,
-      uncoveredSendAreas,
-      ilpChildrenMissingProvision,
-    };
-  }, [provisionRecords, ilpPlans, activeChildrenRoster]);
-
-  const selectedOppChild = useMemo(
-    () =>
-      activeChildrenRoster.find(
-        (c) => c.id === (oppChildId || activeChildrenRoster[0]?.id)
-      ) || null,
-    [activeChildrenRoster, oppChildId]
-  );
-
-  const oppVersionsForChild = useMemo(() => {
-    if (!selectedOppChild) return [];
-    return onePageProfiles.filter((p) => p.childId === selectedOppChild.id);
-  }, [onePageProfiles, selectedOppChild]);
-
-  const displayedOppProfile = useMemo(() => {
-    if (viewingOppVersionId) {
-      return (
-        oppVersionsForChild.find((p) => p.id === viewingOppVersionId) ||
-        oppVersionsForChild[0] ||
-        null
-      );
+    if (endOfDayChecklist.pendingHomeObsCount > 0) {
+      items.push({
+        id: "mgr-home-obs",
+        severity: "info",
+        title: `${endOfDayChecklist.pendingHomeObsCount} parent home observation(s) awaiting approval`,
+        detail: "Review and link to developmental framework",
+        targetTab: "send",
+        actionLabel: "Approve Notes",
+      });
     }
-    return oppVersionsForChild[0] || null;
-  }, [oppVersionsForChild, viewingOppVersionId]);
 
-  const filteredEyppRecords = useMemo(() => {
-    if (eyppFilterStream === "ALL") return eyppRecords;
-    return eyppRecords.filter((r) => r.fundingStream === eyppFilterStream);
-  }, [eyppRecords, eyppFilterStream]);
+    const pendingExtraCount = extraRequests.filter(
+      (ex) => ex.status === "Pending"
+    ).length;
+    if (pendingExtraCount > 0) {
+      items.push({
+        id: "mgr-extra-sess",
+        severity: "info",
+        title: `${pendingExtraCount} extra session request(s) pending decision`,
+        detail: "Approve to prepare invoice prompt",
+        targetTab: "family",
+        actionLabel: "Open Billing",
+      });
+    }
 
-  const eyppSummary = useMemo(() => {
-    const eligibleChildrenSet = new Set(
-      eyppRecords
-        .filter((r) => r.eligibilityStatus === "Eligible")
-        .map((r) => r.childId)
-    );
-    const eyppCount = eyppRecords.filter((r) => r.fundingStream === "EYPP").length;
-    const dafCount = eyppRecords.filter((r) => r.fundingStream === "DAF").length;
-    const totalReceived = eyppRecords.reduce(
-      (sum, r) => sum + Number(r.fundingReceived || 0),
-      0
-    );
-    const totalSpent = eyppRecords.reduce(
-      (sum, r) => sum + Number(r.fundingSpent || 0),
-      0
-    );
-    const remainingBalance = totalReceived - totalSpent;
+    return items;
+  }, [
+    ratioCards,
+    overdueSleepChecks,
+    accidentReports,
+    urgentScrAlerts,
+    dueSoonIlps,
+    childrenRoster,
+    endOfDayChecklist.pendingHomeObsCount,
+    extraRequests,
+  ]);
 
-    return {
-      eligibleChildrenCount: eligibleChildrenSet.size,
-      eyppCount,
-      dafCount,
-      totalReceived,
-      totalSpent,
-      remainingBalance,
-    };
-  }, [eyppRecords]);
+  const navItems = useMemo(() => {
+    if (isGuardian) {
+      return [
+        { id: "family", label: "Parent Home & Messages", icon: MessageSquare },
+        { id: "send", label: "Home Notes & Learning", icon: Sparkles },
+        { id: "activity_library", label: "Home Activity Ideas", icon: BookOpen },
+        { id: "one_page_profiles", label: "All About Me", icon: UserCheck },
+      ];
+    }
+    if (isBankCandidate) {
+      return [
+        { id: "bank_shifts", label: "Open Bank Shifts", icon: ClipboardCheck },
+        { id: "activity_library", label: "Activity Library", icon: BookOpen },
+      ];
+    }
+    return [
+      {
+        id: "manager_dashboard",
+        label: "Manager Dashboard",
+        icon: ClipboardCheck,
+      },
+      { id: "floor", label: "Floor & Ratios", icon: Users },
+      { id: "health", label: "Sleep, Incidents & MAR", icon: Moon },
+      { id: "send", label: "Observations & SEND", icon: Sparkles },
+      { id: "provision_maps", label: "Provision Maps", icon: Layers },
+      { id: "eypp_funding", label: "EYPP & Funding", icon: Coins },
+      {
+        id: "activity_library",
+        label: "Activity Library",
+        icon: BookOpen,
+      },
+      {
+        id: "one_page_profiles",
+        label: "One Page Profiles",
+        icon: UserCheck,
+      },
+      {
+        id: "family",
+        label: "Parents & Billing",
+        icon: MessageSquare,
+      },
+      { id: "scr", label: "SCR Vetting", icon: Shield },
+      { id: "audit", label: "Audit & Inspection", icon: FileText },
+      ...(isManagerOrDsl
+        ? [
+            {
+              id: "safeguarding",
+              label: "DSL Vault",
+              icon: ShieldAlert,
+            },
+          ]
+        : []),
+      {
+        id: "bank_shifts",
+        label: "Bank Cover",
+        icon: ClipboardCheck,
+      },
+      ...(isSiteOwner
+        ? [
+            {
+              id: "site_owner",
+              label: "Site Owner",
+              icon: Building2,
+            },
+          ]
+        : []),
+    ];
+  }, [isGuardian, isBankCandidate, isManagerOrDsl, isSiteOwner]);
 
   if (!sessionUser) {
     return (
@@ -3641,6 +4500,62 @@ export default function APCareLiveApp() {
               {isAuthenticating ? "Signing In..." : "Sign In"}
             </button>
           </form>
+
+          <div className="rounded-xl border border-stone-200 bg-stone-50 p-3 space-y-2 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-stone-800">
+                Available Portal &amp; View Options
+              </span>
+              <span className="text-[10px] font-semibold text-stone-500">
+                Sign-in required for live data
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                { id: "setting_manager_dsl", label: "Manager & DSL" },
+                { id: "guardian", label: "Parent / Guardian" },
+                { id: "candidate", label: "Bank Candidate" },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setPreviewRoleMode(opt.id)}
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+                    previewRoleMode === opt.id
+                      ? "bg-stone-900 text-white"
+                      : "bg-white border border-stone-300 text-stone-700"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-1 pt-0.5">
+              {[
+                { id: "manager_dashboard", label: "Manager Dashboard" },
+                { id: "floor", label: "Floor & Ratios" },
+                { id: "send", label: "Observations & SEND" },
+                { id: "activity_library", label: "Activity Library" },
+                { id: "one_page_profiles", label: "One Page Profiles" },
+              ].map((tabOpt) => (
+                <button
+                  key={tabOpt.id}
+                  type="button"
+                  onClick={() => {
+                    setPreviewQuickTab(tabOpt.id);
+                    setActiveTab(tabOpt.id);
+                  }}
+                  className={`rounded-md px-2 py-0.5 text-[10px] font-semibold ${
+                    previewQuickTab === tabOpt.id
+                      ? "bg-emerald-700 text-white"
+                      : "bg-white border border-stone-200 text-stone-600"
+                  }`}
+                >
+                  {tabOpt.label}
+                </button>
+              ))}
+            </div>
+          </div>
 
           <div className="flex items-center justify-between text-[11px] text-stone-500 pt-1">
             <span>Zero browser storage · PostgreSQL RLS</span>
@@ -3710,16 +4625,240 @@ export default function APCareLiveApp() {
       </header>
 
       <main className="max-w-7xl mx-auto p-4 space-y-5">
-        {statusBanner && (
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs text-emerald-950 flex items-center justify-between gap-2">
-            <span>{statusBanner}</span>
-            <button
-              type="button"
-              onClick={() => setStatusBanner("")}
-              className="font-semibold underline"
-            >
-              Dismiss
-            </button>
+        {(statusBanner || lastUndoAction || pendingSyncQueue.length > 0) && (
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs text-emerald-950 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-3">
+              {statusBanner && <span>{statusBanner}</span>}
+              {pendingSyncQueue.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleRetryPendingSyncs}
+                  className="rounded-lg bg-amber-700 text-white px-2.5 py-1 text-[11px] font-semibold"
+                >
+                  Retry Sync ({pendingSyncQueue.length})
+                </button>
+              )}
+              {lastUndoAction && (
+                <button
+                  type="button"
+                  onClick={handleRevertLastAction}
+                  className="rounded-lg border border-emerald-800 bg-white text-emerald-950 px-2.5 py-1 text-[11px] font-semibold"
+                >
+                  Undo: {lastUndoAction.label}
+                </button>
+              )}
+            </div>
+            {statusBanner && (
+              <button
+                type="button"
+                onClick={() => setStatusBanner("")}
+                className="font-semibold underline"
+              >
+                Dismiss
+              </button>
+            )}
+          </div>
+        )}
+
+        {activeSetting && activeChildrenRoster.length > 0 && !isBankCandidate && (
+          <div className="rounded-2xl border border-stone-200 bg-white px-4 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-bold text-stone-800">Active Child:</span>
+              <select
+                value={activeSharedChild?.id || ""}
+                onChange={(e) => handleSelectSharedChild(e.target.value)}
+                className="rounded-xl border border-stone-300 bg-stone-50 px-3 py-1.5 text-xs font-semibold text-stone-900"
+              >
+                {visibleChildrenRoster.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.firstName} {c.lastName}
+                  </option>
+                ))}
+              </select>
+              {syncStatusBanner && (
+                <span className="text-[11px] text-stone-500">
+                  · {syncStatusBanner}
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setActiveTab("send")}
+                className="rounded-lg border border-stone-200 bg-stone-50 hover:bg-stone-100 px-2.5 py-1 text-[11px] font-semibold text-stone-800"
+              >
+                SEND &amp; ILPs
+              </button>
+              {!isGuardian && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("provision_maps")}
+                  className="rounded-lg border border-stone-200 bg-stone-50 hover:bg-stone-100 px-2.5 py-1 text-[11px] font-semibold text-stone-800"
+                >
+                  Provision Map
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  if (activeSharedChild?.id) {
+                    setActivityIlpFilterChildId(activeSharedChild.id);
+                  }
+                  setActiveTab("activity_library");
+                }}
+                className="rounded-lg border border-stone-200 bg-stone-50 hover:bg-stone-100 px-2.5 py-1 text-[11px] font-semibold text-stone-800"
+              >
+                Suggested Activities
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("one_page_profiles")}
+                className="rounded-lg border border-stone-200 bg-stone-50 hover:bg-stone-100 px-2.5 py-1 text-[11px] font-semibold text-stone-800"
+              >
+                One Page Profile
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowChildSnapshot((v) => !v)}
+                className="rounded-lg bg-stone-900 text-white px-2.5 py-1 text-[11px] font-semibold"
+              >
+                {showChildSnapshot ? "Hide Snapshot" : "Child Snapshot"}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {showChildSnapshot && activeSharedChild && (
+          <div className="rounded-2xl border border-stone-300 bg-stone-50 p-4 text-xs space-y-2 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-bold text-stone-900">
+                Child Handover Snapshot — {activeSharedChild.firstName}{" "}
+                {activeSharedChild.lastName}
+              </h3>
+              <button
+                type="button"
+                onClick={() => {
+                  setSendPackChildId(activeSharedChild.id);
+                  handlePrintChildSendPack();
+                }}
+                className="rounded-lg bg-stone-900 text-white px-2.5 py-1 text-[11px] font-semibold"
+              >
+                Print Full Pack
+              </button>
+            </div>
+            <p className="text-stone-700">
+              <strong>Allergies / Care:</strong> {activeSharedChild.allergies} ·{" "}
+              <strong>Pickup PIN:</strong> {activeSharedChild.pickupPin}
+            </p>
+            <p className="text-stone-700">
+              <strong>Active ILPs:</strong>{" "}
+              {ilpPlans
+                .filter((p) => p.childId === activeSharedChild.id && !p.isArchived)
+                .map((p) => `${p.areaOfNeed} (${p.apdrStage})`)
+                .join(", ") || "None"}
+            </p>
+            <p className="text-stone-700">
+              <strong>Recent Activity / Observation Notes:</strong>{" "}
+              {observations
+                .filter((o) => o.childId === activeSharedChild.id)
+                .slice(0, 2)
+                .map((o) => `${o.developmentalArea}: ${o.whatChildCanDo}`)
+                .join(" | ") || "No recent observations logged."}
+            </p>
+          </div>
+        )}
+
+        {activeSetting && !isGuardian && !isBankCandidate && (
+          <div className="space-y-2">
+            {activeContextChild &&
+              !automationDismissed[`allergy-${activeContextChild.id}`] && (
+                <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-xs text-amber-950 flex items-center justify-between gap-2">
+                  <span>
+                    <strong>Care &amp; Allergy Alert:</strong>{" "}
+                    {activeContextChild.firstName} {activeContextChild.lastName}{" "}
+                    — {activeContextChild.allergies}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setAutomationDismissed((prev) => ({
+                        ...prev,
+                        [`allergy-${activeContextChild.id}`]: true,
+                      }))
+                    }
+                    className="text-[11px] font-semibold underline"
+                  >
+                    Hide
+                  </button>
+                </div>
+              )}
+
+            {overdueSleepChecks.length > 0 && (
+              <div className="rounded-xl border border-rose-300 bg-rose-50 px-4 py-2 text-xs text-rose-950 flex items-center justify-between gap-2">
+                <span>
+                  <strong>Safer Sleep Escalation:</strong>{" "}
+                  {overdueSleepChecks.length} active sleep check
+                  {overdueSleepChecks.length === 1 ? "" : "s"} overdue past 10
+                  minutes (
+                  {overdueSleepChecks.map((s) => s.childLabel).join(", ")}).
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("health")}
+                  className="rounded-lg bg-rose-700 text-white px-2.5 py-1 text-[11px] font-semibold"
+                >
+                  Open Sleep Log
+                </button>
+              </div>
+            )}
+
+            {ratioRemedies.length > 0 && (
+              <div className="rounded-xl border border-rose-200 bg-white px-4 py-2.5 text-xs text-stone-900 flex flex-wrap items-center justify-between gap-2 shadow-sm">
+                <div className="space-y-0.5">
+                  <p className="font-bold text-rose-800">
+                    Automatic Ratio Action Needed
+                  </p>
+                  {ratioRemedies.map((rem) => (
+                    <p key={rem.roomId} className="text-stone-700">
+                      • {rem.suggestion}
+                    </p>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("bank_shifts")}
+                  className="rounded-lg bg-stone-900 text-white px-3 py-1.5 text-[11px] font-semibold"
+                >
+                  Post Bank Cover
+                </button>
+              </div>
+            )}
+
+            {(dueSoonIlps.length > 0 || urgentScrAlerts.length > 0) && (
+              <div className="flex flex-wrap gap-2">
+                {dueSoonIlps.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("send")}
+                    className="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-950"
+                  >
+                    ILP Review Due: {dueSoonIlps.length} plan
+                    {dueSoonIlps.length === 1 ? "" : "s"} within 14 days →
+                  </button>
+                )}
+                {urgentScrAlerts.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("scr")}
+                    className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-950"
+                  >
+                    SCR Renewal Alert: {urgentScrAlerts.length} staff record
+                    {urgentScrAlerts.length === 1 ? "" : "s"} expiring/expired →
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
 
@@ -3798,53 +4937,7 @@ export default function APCareLiveApp() {
             </div>
 
             <nav className="flex flex-wrap gap-1.5">
-              {[
-                { id: "floor", label: "Floor & Ratios", icon: Users },
-                { id: "health", label: "Sleep, Incidents & MAR", icon: Moon },
-                { id: "send", label: "Observations & SEND", icon: Sparkles },
-                { id: "provision_maps", label: "Provision Maps", icon: Layers },
-                { id: "eypp_funding", label: "EYPP & Funding", icon: Coins },
-                {
-                  id: "activity_library",
-                  label: "Activity Library",
-                  icon: BookOpen,
-                },
-                {
-                  id: "one_page_profiles",
-                  label: "One Page Profiles",
-                  icon: UserCheck,
-                },
-                {
-                  id: "family",
-                  label: "Parents & Billing",
-                  icon: MessageSquare,
-                },
-                { id: "scr", label: "SCR Vetting", icon: Shield },
-                { id: "audit", label: "Audit & Inspection", icon: FileText },
-                ...(isManagerOrDsl
-                  ? [
-                      {
-                        id: "safeguarding",
-                        label: "DSL Vault",
-                        icon: ShieldAlert,
-                      },
-                    ]
-                  : []),
-                {
-                  id: "bank_shifts",
-                  label: "Bank Cover",
-                  icon: ClipboardCheck,
-                },
-                ...(isSiteOwner
-                  ? [
-                      {
-                        id: "site_owner",
-                        label: "Site Owner",
-                        icon: Building2,
-                      },
-                    ]
-                  : []),
-              ].map((t) => {
+              {navItems.map((t) => {
                 const IconComp = t.icon;
                 const active = activeTab === t.id;
                 return (
@@ -3865,8 +4958,226 @@ export default function APCareLiveApp() {
               })}
             </nav>
 
-            {activeTab === "floor" && (
+            {activeTab === "manager_dashboard" && !isGuardian && !isBankCandidate && (
               <div className="space-y-6">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm space-y-1">
+                    <p className="text-[11px] font-semibold uppercase text-stone-500">
+                      Floor &amp; Ratio Status
+                    </p>
+                    <p className="text-xl font-bold text-stone-900">
+                      {totalPresentChildren} Children · {totalStaffOnFloor} Staff
+                    </p>
+                    <p
+                      className={`text-xs font-semibold ${
+                        anyRoomOverRatio ? "text-rose-700" : "text-emerald-800"
+                      }`}
+                    >
+                      {anyRoomOverRatio
+                        ? `${ratioRemedies.length} room(s) over ratio`
+                        : "All rooms within statutory ratio"}
+                    </p>
+                  </div>
+
+                  <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm space-y-1">
+                    <p className="text-[11px] font-semibold uppercase text-stone-500">
+                      Care &amp; Safeguarding Queue
+                    </p>
+                    <p className="text-xl font-bold text-stone-900">
+                      {endOfDayChecklist.unsignedIncidents} Unsigned ·{" "}
+                      {endOfDayChecklist.overdueSleepCount} Overdue Naps
+                    </p>
+                    <p className="text-xs text-stone-600">
+                      Active naps: {endOfDayChecklist.activeSleepCount} · MAR
+                      logs: {medicationLogs.length}
+                    </p>
+                  </div>
+
+                  <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm space-y-1">
+                    <p className="text-[11px] font-semibold uppercase text-stone-500">
+                      SEND &amp; Funding Health
+                    </p>
+                    <p className="text-xl font-bold text-stone-900">
+                      {ilpPlans.filter((p) => !p.isArchived).length} Active ILPs
+                    </p>
+                    <p className="text-xs text-stone-600">
+                      Due soon: {dueSoonIlps.length} · Funding balance:{" "}
+                      {currency}
+                      {eyppSummary.remainingBalance.toFixed(2)}
+                    </p>
+                  </div>
+
+                  <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm space-y-1">
+                    <p className="text-[11px] font-semibold uppercase text-stone-500">
+                      Families, SCR &amp; Cover
+                    </p>
+                    <p className="text-xl font-bold text-stone-900">
+                      {managerActionItems.length} Priority Item
+                      {managerActionItems.length === 1 ? "" : "s"}
+                    </p>
+                    <p className="text-xs text-stone-600">
+                      Open bank shifts: {endOfDayChecklist.openBankShiftsCount} ·
+                      SCR alerts: {urgentScrAlerts.length}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                  <div className="lg:col-span-2 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3">
+                    <div>
+                      <h2 className="text-sm font-bold text-stone-900">
+                        Needs Attention Today ({managerActionItems.length})
+                      </h2>
+                      <p className="text-xs text-stone-600">
+                        Actionable floor, compliance, SEND, and family items
+                        with direct shortcuts.
+                      </p>
+                    </div>
+
+                    {managerActionItems.length === 0 ? (
+                      <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-xs text-emerald-950 font-semibold">
+                        All clear — no urgent ratio breaches, overdue sleep
+                        checks, unsigned incidents, or expiring SCR items right
+                        now.
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {managerActionItems.map((item) => (
+                          <div
+                            key={item.id}
+                            className={`rounded-xl border p-3.5 text-xs flex flex-wrap items-center justify-between gap-3 ${
+                              item.severity === "high"
+                                ? "border-rose-200 bg-rose-50/60"
+                                : item.severity === "medium"
+                                ? "border-amber-200 bg-amber-50/60"
+                                : "border-stone-200 bg-stone-50"
+                            }`}
+                          >
+                            <div className="space-y-0.5">
+                              <p className="font-bold text-stone-900">
+                                {item.title}
+                              </p>
+                              <p className="text-stone-600">{item.detail}</p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setActiveTab(item.targetTab)}
+                              className="rounded-xl bg-stone-900 hover:bg-stone-800 text-white px-3 py-1.5 text-[11px] font-semibold"
+                            >
+                              {item.actionLabel} →
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
+                    <div className="space-y-2">
+                      <h3 className="text-sm font-bold text-stone-900">
+                        Room-by-Room Readiness
+                      </h3>
+                      {ratioCards.map((rm) => (
+                        <div
+                          key={rm.id}
+                          className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs flex items-center justify-between gap-2"
+                        >
+                          <div>
+                            <p className="font-bold text-stone-900">
+                              {rm.name}
+                            </p>
+                            <p className="text-[11px] text-stone-600">
+                              {rm.presentCount} present · {rm.staffCount} staff ·
+                              Cap {rm.maxChildrenAllowed}
+                            </p>
+                          </div>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              rm.overRatio
+                                ? "bg-rose-100 text-rose-800"
+                                : "bg-emerald-100 text-emerald-900"
+                            }`}
+                          >
+                            {rm.overRatio ? "Over Ratio" : "OK"}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs space-y-2">
+                      <p className="font-bold text-stone-900">
+                        Governance, CSV &amp; Sync Status
+                      </p>
+                      <p className="text-stone-700">
+                        {syncStatusBanner || "Workspace ready"} · Queued
+                        retries: {pendingSyncQueue.length}
+                      </p>
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        <button
+                          type="button"
+                          onClick={handleExportRosterCsv}
+                          className="rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-stone-800"
+                        >
+                          Roster CSV
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleExportScrCsv}
+                          className="rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-stone-800"
+                        >
+                          SCR CSV
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleExportFundingCsv}
+                          className="rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-stone-800"
+                        >
+                          Funding CSV
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === "floor" && !isGuardian && !isBankCandidate && (
+              <div className="space-y-6">
+                <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div>
+                    <h2 className="text-sm font-bold text-stone-900">
+                      End-of-Day Handover &amp; Readiness Check
+                    </h2>
+                    <p className="text-[11px] text-stone-600">
+                      Quick closing check before handover, sign-out, or inspection
+                      review.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <span className="rounded-full bg-stone-100 px-3 py-1 font-semibold text-stone-800">
+                      Unsigned Incidents: {endOfDayChecklist.unsignedIncidents}
+                    </span>
+                    <span className="rounded-full bg-stone-100 px-3 py-1 font-semibold text-stone-800">
+                      Active Naps: {endOfDayChecklist.activeSleepCount} (
+                      {endOfDayChecklist.overdueSleepCount} overdue)
+                    </span>
+                    <span className="rounded-full bg-stone-100 px-3 py-1 font-semibold text-stone-800">
+                      Pending Home Notes:{" "}
+                      {endOfDayChecklist.pendingHomeObsCount}
+                    </span>
+                    <span className="rounded-full bg-stone-100 px-3 py-1 font-semibold text-stone-800">
+                      Open Bank Shifts: {endOfDayChecklist.openBankShiftsCount}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleExportRosterCsv}
+                      className="rounded-full border border-stone-300 bg-white px-3 py-1 font-semibold text-stone-800"
+                    >
+                      Export Roster CSV
+                    </button>
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   {ratioCards.map((rm) => (
                     <div
@@ -4260,7 +5571,7 @@ export default function APCareLiveApp() {
               </div>
             )}
 
-            {activeTab === "health" && (
+            {activeTab === "health" && !isGuardian && !isBankCandidate && (
               <div className="space-y-6">
                 <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
                   <div>
@@ -4662,123 +5973,131 @@ export default function APCareLiveApp() {
               </div>
             )}
 
-            {activeTab === "send" && (
+            {activeTab === "send" && !isBankCandidate && (
               <div className="space-y-6">
-                <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm flex flex-wrap items-center gap-2">
-                  <span className="text-xs font-bold text-stone-900">
-                    Framework:
-                  </span>
-                  <select
-                    value={frameworkMode}
-                    onChange={(e) => setFrameworkMode(e.target.value)}
-                    className="rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs"
-                  >
-                    <option value="birth_to_5_matters">
-                      Birth to 5 Matters
-                    </option>
-                    <option value="development_matters">
-                      Development Matters
-                    </option>
-                    <option value="custom_setting_doc">
-                      Custom Setting Framework
-                    </option>
-                  </select>
-                  {frameworkMode === "custom_setting_doc" && (
-                    <input
-                      type="text"
-                      value={customFrameworkTitle}
-                      onChange={(e) => setCustomFrameworkTitle(e.target.value)}
-                      placeholder="Custom framework name"
-                      className="rounded-xl border border-stone-300 px-3 py-1.5 text-xs"
-                    />
-                  )}
-                </div>
-
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                  <form
-                    onSubmit={handleAddObservation}
-                    className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3"
-                  >
-                    <h3 className="text-sm font-bold text-stone-900">
-                      Practitioner Observation
-                    </h3>
+                {!isGuardian && (
+                  <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-bold text-stone-900">
+                      Framework:
+                    </span>
                     <select
-                      value={obsChildId}
-                      onChange={(e) => setObsChildId(e.target.value)}
-                      className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                      value={frameworkMode}
+                      onChange={(e) => setFrameworkMode(e.target.value)}
+                      className="rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs"
                     >
-                      {activeChildrenRoster.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.firstName} {c.lastName}
-                        </option>
-                      ))}
+                      <option value="birth_to_5_matters">
+                        Birth to 5 Matters
+                      </option>
+                      <option value="development_matters">
+                        Development Matters
+                      </option>
+                      <option value="custom_setting_doc">
+                        Custom Setting Framework
+                      </option>
                     </select>
-                    <div className="grid grid-cols-2 gap-2">
+                    {frameworkMode === "custom_setting_doc" && (
                       <input
                         type="text"
-                        value={obsArea}
-                        onChange={(e) => setObsArea(e.target.value)}
-                        placeholder="Developmental area"
-                        className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                        value={customFrameworkTitle}
+                        onChange={(e) =>
+                          setCustomFrameworkTitle(e.target.value)
+                        }
+                        placeholder="Custom framework name"
+                        className="rounded-xl border border-stone-300 px-3 py-1.5 text-xs"
                       />
+                    )}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                  {!isGuardian && (
+                    <form
+                      onSubmit={handleAddObservation}
+                      className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3"
+                    >
+                      <h3 className="text-sm font-bold text-stone-900">
+                        Practitioner Observation
+                      </h3>
                       <select
-                        value={obsSendArea}
-                        onChange={(e) => setObsSendArea(e.target.value)}
-                        className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                        value={obsChildId}
+                        onChange={(e) => setObsChildId(e.target.value)}
+                        className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
                       >
-                        {SEND_AREAS.map((a) => (
-                          <option key={a} value={a}>
-                            {a}
+                        {activeChildrenRoster.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.firstName} {c.lastName}
                           </option>
                         ))}
                       </select>
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {COETL_GROUPS.map((tag) => {
-                        const sel = obsCoetlTags.includes(tag);
-                        return (
-                          <button
-                            key={tag}
-                            type="button"
-                            onClick={() => toggleCoetlTag(tag)}
-                            className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${
-                              sel
-                                ? "bg-emerald-700 text-white"
-                                : "bg-stone-100 text-stone-700"
-                            }`}
-                          >
-                            {tag}
-                          </button>
-                        );
-                      })}
-                    </div>
-                    <textarea
-                      rows={2}
-                      required
-                      value={obsWhatCanDo}
-                      onChange={(e) => setObsWhatCanDo(e.target.value)}
-                      placeholder="What the child can do / strengths..."
-                      className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
-                    />
-                    <input
-                      type="text"
-                      required
-                      value={obsNextSteps}
-                      onChange={(e) => setObsNextSteps(e.target.value)}
-                      placeholder="Next steps..."
-                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                    />
-                    <button
-                      type="submit"
-                      className="rounded-xl bg-emerald-700 text-white font-semibold px-4 py-2 text-xs"
-                    >
-                      Save Observation
-                    </button>
-                  </form>
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          value={obsArea}
+                          onChange={(e) => setObsArea(e.target.value)}
+                          placeholder="Developmental area"
+                          className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                        />
+                        <select
+                          value={obsSendArea}
+                          onChange={(e) => setObsSendArea(e.target.value)}
+                          className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                        >
+                          {SEND_AREAS.map((a) => (
+                            <option key={a} value={a}>
+                              {a}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {COETL_GROUPS.map((tag) => {
+                          const sel = obsCoetlTags.includes(tag);
+                          return (
+                            <button
+                              key={tag}
+                              type="button"
+                              onClick={() => toggleCoetlTag(tag)}
+                              className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                                sel
+                                  ? "bg-emerald-700 text-white"
+                                  : "bg-stone-100 text-stone-700"
+                              }`}
+                            >
+                              {tag}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <textarea
+                        rows={2}
+                        required
+                        value={obsWhatCanDo}
+                        onChange={(e) => setObsWhatCanDo(e.target.value)}
+                        placeholder="What the child can do / strengths..."
+                        className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
+                      />
+                      <input
+                        type="text"
+                        required
+                        value={obsNextSteps}
+                        onChange={(e) => setObsNextSteps(e.target.value)}
+                        placeholder="Next steps..."
+                        className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                      />
+                      <button
+                        type="submit"
+                        className="rounded-xl bg-emerald-700 text-white font-semibold px-4 py-2 text-xs"
+                      >
+                        Save Observation
+                      </button>
+                    </form>
+                  )}
 
                   <form
                     onSubmit={handleSubmitParentHomeObservation}
-                    className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3"
+                    className={`rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3 ${
+                      isGuardian ? "lg:col-span-2" : ""
+                    }`}
                   >
                     <h3 className="text-sm font-bold text-stone-900">
                       Parent Home Observation Submission
@@ -4839,6 +6158,7 @@ export default function APCareLiveApp() {
                   </h3>
                   {observations.map((obs) => {
                     const ch = childrenRoster.find((c) => c.id === obs.childId);
+                    const isPending = obs.approvalStatus === "pending_approval";
                     return (
                       <div
                         key={obs.id}
@@ -4855,19 +6175,27 @@ export default function APCareLiveApp() {
                                 Home Observation (Parent Contribution)
                               </span>
                             )}
+                            <span
+                              className={`ml-2 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                isPending
+                                  ? "bg-amber-100 text-amber-900"
+                                  : "bg-emerald-100 text-emerald-900"
+                              }`}
+                            >
+                              {isPending ? "Pending Approval" : "Approved"}
+                            </span>
                           </div>
-                          {obs.approvalStatus === "pending_approval" &&
-                            isManagerOrDsl && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleApproveHomeObservation(obs.id)
-                                }
-                                className="rounded-lg bg-emerald-700 text-white px-2.5 py-1 text-[11px] font-semibold"
-                              >
-                                Approve
-                              </button>
-                            )}
+                          {isPending && isManagerOrDsl && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleApproveHomeObservation(obs.id)
+                              }
+                              className="rounded-lg bg-emerald-700 text-white px-2.5 py-1 text-[11px] font-semibold"
+                            >
+                              Approve
+                            </button>
+                          )}
                         </div>
                         <p className="text-stone-700">{obs.whatChildCanDo}</p>
                         <p className="text-stone-600">
@@ -4878,166 +6206,186 @@ export default function APCareLiveApp() {
                   })}
                 </div>
 
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                  <form
-                    onSubmit={handleAddIlp}
-                    className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-2.5"
-                  >
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-sm font-bold text-stone-900">
-                        Individual Learning Plan (APDR)
-                      </h3>
-                      <button
-                        type="button"
-                        onClick={handleGenerateAiSencoDraft}
-                        disabled={isGeneratingAiSenco}
-                        className="rounded-lg border border-stone-300 bg-stone-50 px-2.5 py-1 text-[11px] font-semibold"
-                      >
-                        {isGeneratingAiSenco
-                          ? "Drafting..."
-                          : "AI SENCO Co-Pilot Draft"}
-                      </button>
-                    </div>
-
-                    {aiSencoDraft && (
-                      <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3 text-xs space-y-1.5">
-                        <p className="font-bold text-indigo-950">
-                          Draft for {aiSencoDraft.childLabel}
-                        </p>
-                        <p className="text-indigo-900">
-                          Target: {aiSencoDraft.targets}
-                        </p>
+                {!isGuardian && (
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <form
+                      onSubmit={handleAddIlp}
+                      className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-2.5"
+                    >
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-sm font-bold text-stone-900">
+                          Individual Learning Plan (APDR)
+                        </h3>
                         <button
                           type="button"
-                          onClick={handleApplyAiSencoDraft}
-                          className="rounded-lg bg-indigo-700 text-white px-2.5 py-1 text-[11px] font-semibold"
+                          onClick={handleGenerateAiSencoDraft}
+                          disabled={isGeneratingAiSenco}
+                          className="rounded-lg border border-stone-300 bg-stone-50 px-2.5 py-1 text-[11px] font-semibold"
                         >
-                          Apply Draft
+                          {isGeneratingAiSenco
+                            ? "Drafting..."
+                            : "AI SENCO Co-Pilot Draft"}
                         </button>
                       </div>
-                    )}
 
-                    <select
-                      value={ilpChildId}
-                      onChange={(e) => setIlpChildId(e.target.value)}
-                      className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
-                    >
-                      {activeChildrenRoster.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.firstName} {c.lastName}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      value={ilpArea}
-                      onChange={(e) => setIlpArea(e.target.value)}
-                      className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
-                    >
-                      {SEND_AREAS.map((a) => (
-                        <option key={a} value={a}>
-                          {a}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="text"
-                      value={ilpStrengths}
-                      onChange={(e) => setIlpStrengths(e.target.value)}
-                      placeholder="Strengths"
-                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                    />
-                    <input
-                      type="text"
-                      required
-                      value={ilpTargets}
-                      onChange={(e) => setIlpTargets(e.target.value)}
-                      placeholder="SMART targets"
-                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                    />
-                    <input
-                      type="text"
-                      value={ilpStrategies}
-                      onChange={(e) => setIlpStrategies(e.target.value)}
-                      placeholder="Strategies"
-                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                    />
-                    <input
-                      type="text"
-                      value={ilpProvision}
-                      onChange={(e) => setIlpProvision(e.target.value)}
-                      placeholder="Provision summary"
-                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                    />
-                    <button
-                      type="submit"
-                      className="rounded-xl bg-emerald-700 text-white font-semibold px-4 py-2 text-xs"
-                    >
-                      Save ILP
-                    </button>
-                  </form>
-
-                  <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-sm font-bold text-stone-900">
-                        Active ILPs (
-                        {ilpPlans.filter((p) => !p.isArchived).length})
-                      </h3>
-                      <button
-                        type="button"
-                        onClick={() => setShowArchivedIlps((v) => !v)}
-                        className="text-xs underline text-stone-600"
-                      >
-                        {showArchivedIlps ? "Hide Archived" : "Show Archived"}
-                      </button>
-                    </div>
-                    {ilpPlans
-                      .filter((p) => (showArchivedIlps ? true : !p.isArchived))
-                      .map((plan) => {
-                        const ch = childrenRoster.find(
-                          (c) => c.id === plan.childId
-                        );
-                        return (
-                          <div
-                            key={plan.id}
-                            className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs space-y-1.5"
+                      {aiSencoDraft && (
+                        <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3 text-xs space-y-1.5">
+                          <p className="font-bold text-indigo-950">
+                            Draft for {aiSencoDraft.childLabel}
+                          </p>
+                          <p className="text-indigo-900">
+                            Target: {aiSencoDraft.targets}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={handleApplyAiSencoDraft}
+                            className="rounded-lg bg-indigo-700 text-white px-2.5 py-1 text-[11px] font-semibold"
                           >
-                            <div className="flex items-center justify-between gap-2">
-                              <strong>
-                                {ch
-                                  ? `${ch.firstName} ${ch.lastName}`
-                                  : "Child"}{" "}
-                                · {plan.areaOfNeed}
-                              </strong>
-                              <span className="rounded-full bg-stone-200 px-2 py-0.5 text-[10px] font-bold">
-                                Stage: {plan.apdrStage}
-                              </span>
+                            Apply Draft
+                          </button>
+                        </div>
+                      )}
+
+                      <select
+                        value={ilpChildId}
+                        onChange={(e) => setIlpChildId(e.target.value)}
+                        className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                      >
+                        {activeChildrenRoster.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.firstName} {c.lastName}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        value={ilpArea}
+                        onChange={(e) => setIlpArea(e.target.value)}
+                        className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                      >
+                        {SEND_AREAS.map((a) => (
+                          <option key={a} value={a}>
+                            {a}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="text"
+                        value={ilpStrengths}
+                        onChange={(e) => setIlpStrengths(e.target.value)}
+                        placeholder="Strengths"
+                        className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                      />
+                      <input
+                        type="text"
+                        required
+                        value={ilpTargets}
+                        onChange={(e) => setIlpTargets(e.target.value)}
+                        placeholder="SMART targets"
+                        className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                      />
+                      <input
+                        type="text"
+                        value={ilpStrategies}
+                        onChange={(e) => setIlpStrategies(e.target.value)}
+                        placeholder="Strategies"
+                        className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                      />
+                      <input
+                        type="text"
+                        value={ilpProvision}
+                        onChange={(e) => setIlpProvision(e.target.value)}
+                        placeholder="Provision summary"
+                        className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                      />
+                      <input
+                        type="text"
+                        value={ilpReviewOutcomeNote}
+                        onChange={(e) =>
+                          setIlpReviewOutcomeNote(e.target.value)
+                        }
+                        placeholder="Optional APDR review outcome / next step note"
+                        className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                      />
+                      <button
+                        type="submit"
+                        className="rounded-xl bg-emerald-700 text-white font-semibold px-4 py-2 text-xs"
+                      >
+                        Save ILP
+                      </button>
+                    </form>
+
+                    <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-sm font-bold text-stone-900">
+                          Active ILPs (
+                          {ilpPlans.filter((p) => !p.isArchived).length})
+                        </h3>
+                        <button
+                          type="button"
+                          onClick={() => setShowArchivedIlps((v) => !v)}
+                          className="text-xs underline text-stone-600"
+                        >
+                          {showArchivedIlps
+                            ? "Hide Archived"
+                            : "Show Archived"}
+                        </button>
+                      </div>
+                      {ilpPlans
+                        .filter((p) =>
+                          showArchivedIlps ? true : !p.isArchived
+                        )
+                        .map((plan) => {
+                          const ch = childrenRoster.find(
+                            (c) => c.id === plan.childId
+                          );
+                          return (
+                            <div
+                              key={plan.id}
+                              className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs space-y-1.5"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <strong>
+                                  {ch
+                                    ? `${ch.firstName} ${ch.lastName}`
+                                    : "Child"}{" "}
+                                  · {plan.areaOfNeed}
+                                </strong>
+                                <span className="rounded-full bg-stone-200 px-2 py-0.5 text-[10px] font-bold">
+                                  Stage: {plan.apdrStage}
+                                </span>
+                              </div>
+                              <p className="text-stone-700">{plan.targets}</p>
+                              {plan.reviewOutcome && (
+                                <p className="text-[11px] text-stone-600">
+                                  Review note: {plan.reviewOutcome}
+                                </p>
+                              )}
+                              <div className="flex flex-wrap gap-2 pt-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleAdvanceApdrStage(plan)}
+                                  className="rounded-lg bg-stone-900 text-white px-2.5 py-1 text-[11px] font-semibold"
+                                >
+                                  Advance APDR
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleArchiveIlp(plan)}
+                                  className="rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-semibold"
+                                >
+                                  {plan.isArchived ? "Unarchive" : "Archive"}
+                                </button>
+                              </div>
                             </div>
-                            <p className="text-stone-700">{plan.targets}</p>
-                            <div className="flex flex-wrap gap-2 pt-1">
-                              <button
-                                type="button"
-                                onClick={() => handleAdvanceApdrStage(plan)}
-                                className="rounded-lg bg-stone-900 text-white px-2.5 py-1 text-[11px] font-semibold"
-                              >
-                                Advance APDR
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleToggleArchiveIlp(plan)}
-                                className="rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-semibold"
-                              >
-                                {plan.isArchived ? "Unarchive" : "Archive"}
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
+                          );
+                        })}
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
             )}
 
-            {activeTab === "provision_maps" && (
+            {activeTab === "provision_maps" && !isGuardian && !isBankCandidate && (
               <div className="space-y-6">
                 <div className="flex gap-2">
                   <button
@@ -5273,8 +6621,22 @@ export default function APCareLiveApp() {
               </div>
             )}
 
-            {activeTab === "eypp_funding" && (
+            {activeTab === "eypp_funding" && !isGuardian && !isBankCandidate && (
               <div className="space-y-6">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-sm font-bold text-stone-900">
+                    EYPP, DAF &amp; Inclusion Funding Summary
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={handleExportFundingCsv}
+                    className="inline-flex items-center gap-1 rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-stone-800"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Export Funding CSV
+                  </button>
+                </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                   <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
                     <p className="text-[11px] font-semibold uppercase text-stone-500">
@@ -5608,14 +6970,16 @@ export default function APCareLiveApp() {
                           ? "Parent Home View: ON"
                           : "Parent Home View"}
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setShowNewActivityForm((v) => !v)}
-                        className="inline-flex items-center gap-1 rounded-xl bg-stone-900 text-white px-3 py-1.5 text-xs font-semibold"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        Add Setting Activity
-                      </button>
+                      {!isGuardian && (
+                        <button
+                          type="button"
+                          onClick={() => setShowNewActivityForm((v) => !v)}
+                          className="inline-flex items-center gap-1 rounded-xl bg-stone-900 text-white px-3 py-1.5 text-xs font-semibold"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          Add Setting Activity
+                        </button>
+                      )}
                     </div>
                   </div>
 
@@ -5697,7 +7061,9 @@ export default function APCareLiveApp() {
                       }
                       className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
                     >
-                      <option value="ALL">Setting, Home, Indoor &amp; Outdoor</option>
+                      <option value="ALL">
+                        Setting, Home, Indoor &amp; Outdoor
+                      </option>
                       <option value="Home">Home Activities</option>
                       <option value="Setting">Setting Activities</option>
                       <option value="Indoor">Indoor</option>
@@ -5730,7 +7096,7 @@ export default function APCareLiveApp() {
                     </div>
                   </div>
 
-                  {showNewActivityForm && (
+                  {showNewActivityForm && !isGuardian && (
                     <form
                       onSubmit={handleCreateCustomActivity}
                       className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 space-y-2.5"
@@ -6002,16 +7368,20 @@ export default function APCareLiveApp() {
                                 ? "Saved"
                                 : "Favourite"}
                             </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleShareActivityWithParents(selectedActivity)
-                              }
-                              className="inline-flex items-center gap-1 rounded-xl bg-emerald-700 text-white px-3 py-1.5 text-xs font-semibold"
-                            >
-                              <Share2 className="w-3.5 h-3.5" />
-                              Share with Parents
-                            </button>
+                            {!isGuardian && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleShareActivityWithParents(
+                                    selectedActivity
+                                  )
+                                }
+                                className="inline-flex items-center gap-1 rounded-xl bg-emerald-700 text-white px-3 py-1.5 text-xs font-semibold"
+                              >
+                                <Share2 className="w-3.5 h-3.5" />
+                                Share with Parents
+                              </button>
+                            )}
                           </div>
                         </div>
 
@@ -6090,104 +7460,21 @@ export default function APCareLiveApp() {
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <form
-                          onSubmit={(e) =>
-                            handleLinkActivityToChildPlan(e, selectedActivity)
-                          }
-                          className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm space-y-2.5 text-xs"
-                        >
-                          <h4 className="font-bold text-stone-900">
-                            Link Activity to Provision Map or ILP
-                          </h4>
-                          <select
-                            value={linkChildId}
-                            onChange={(e) => setLinkChildId(e.target.value)}
-                            className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                      {!isGuardian && (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          <form
+                            onSubmit={(e) =>
+                              handleLinkActivityToChildPlan(e, selectedActivity)
+                            }
+                            className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm space-y-2.5 text-xs"
                           >
-                            {activeChildrenRoster.map((c) => (
-                              <option key={c.id} value={c.id}>
-                                {c.firstName} {c.lastName}
-                              </option>
-                            ))}
-                          </select>
-                          <select
-                            value={linkTargetMode}
-                            onChange={(e) => setLinkTargetMode(e.target.value)}
-                            className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
-                          >
-                            <option value="provision">
-                              Add to Child Provision Map
-                            </option>
-                            <option value="ilp">
-                              Add to Individual Learning Plan (ILP)
-                            </option>
-                          </select>
-                          {linkTargetMode === "provision" ? (
-                            <div className="grid grid-cols-3 gap-2">
-                              <select
-                                value={linkTier}
-                                onChange={(e) => setLinkTier(e.target.value)}
-                                className="rounded-xl border border-stone-300 bg-white px-2 py-2 text-xs"
-                              >
-                                {PROVISION_TIERS.map((t) => (
-                                  <option key={t} value={t}>
-                                    {t}
-                                  </option>
-                                ))}
-                              </select>
-                              <input
-                                type="text"
-                                value={linkFrequency}
-                                onChange={(e) =>
-                                  setLinkFrequency(e.target.value)
-                                }
-                                placeholder="Frequency"
-                                className="rounded-xl border border-stone-300 px-2 py-2 text-xs"
-                              />
-                              <input
-                                type="text"
-                                value={linkDuration}
-                                onChange={(e) => setLinkDuration(e.target.value)}
-                                placeholder="Duration"
-                                className="rounded-xl border border-stone-300 px-2 py-2 text-xs"
-                              />
-                            </div>
-                          ) : (
-                            <input
-                              type="text"
-                              value={linkIlpTargetText}
-                              onChange={(e) =>
-                                setLinkIlpTargetText(e.target.value)
-                              }
-                              placeholder="Optional custom ILP target..."
-                              className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                            />
-                          )}
-                          <button
-                            type="submit"
-                            className="w-full rounded-xl bg-stone-900 text-white font-semibold py-2 text-xs"
-                          >
-                            Add to Child Plan
-                          </button>
-                        </form>
-
-                        <form
-                          onSubmit={(e) =>
-                            handleLogActivityCompletion(e, selectedActivity)
-                          }
-                          className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm space-y-2.5 text-xs"
-                        >
-                          <h4 className="font-bold text-stone-900">
-                            Record Completed Session &amp; Progress
-                          </h4>
-                          <div className="grid grid-cols-2 gap-2">
+                            <h4 className="font-bold text-stone-900">
+                              Link Activity to Provision Map or ILP
+                            </h4>
                             <select
-                              value={sessionChildId}
-                              onChange={(e) =>
-                                setSessionChildId(e.target.value)
-                              }
-                              className="rounded-xl border border-stone-300 bg-white px-2.5 py-2 text-xs"
+                              value={linkChildId}
+                              onChange={(e) => setLinkChildId(e.target.value)}
+                              className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
                             >
                               {activeChildrenRoster.map((c) => (
                                 <option key={c.id} value={c.id}>
@@ -6195,41 +7482,146 @@ export default function APCareLiveApp() {
                                 </option>
                               ))}
                             </select>
-                            <input
-                              type="date"
-                              value={sessionDate}
-                              onChange={(e) => setSessionDate(e.target.value)}
-                              className="rounded-xl border border-stone-300 px-2.5 py-2 text-xs"
-                            />
-                          </div>
-                          <textarea
-                            rows={2}
-                            required
-                            value={sessionOutcomeNote}
-                            onChange={(e) =>
-                              setSessionOutcomeNote(e.target.value)
-                            }
-                            placeholder="Observation showing whether it helped..."
-                            className="w-full rounded-xl border border-stone-300 p-2 text-xs"
-                          />
-                          <label className="flex items-center gap-2 text-[11px] text-stone-700">
-                            <input
-                              type="checkbox"
-                              checked={sessionSharedWithParent}
+                            <select
+                              value={linkTargetMode}
                               onChange={(e) =>
-                                setSessionSharedWithParent(e.target.checked)
+                                setLinkTargetMode(e.target.value)
                               }
-                            />
-                            Share home idea with parent portal
-                          </label>
-                          <button
-                            type="submit"
-                            className="w-full rounded-xl bg-emerald-700 text-white font-semibold py-2 text-xs"
+                              className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                            >
+                              <option value="provision">
+                                Add to Child Provision Map
+                              </option>
+                              <option value="ilp">
+                                Add to Individual Learning Plan (ILP)
+                              </option>
+                            </select>
+                            {linkTargetMode === "provision" ? (
+                              <div className="grid grid-cols-3 gap-2">
+                                <select
+                                  value={linkTier}
+                                  onChange={(e) => setLinkTier(e.target.value)}
+                                  className="rounded-xl border border-stone-300 bg-white px-2 py-2 text-xs"
+                                >
+                                  {PROVISION_TIERS.map((t) => (
+                                    <option key={t} value={t}>
+                                      {t}
+                                    </option>
+                                  ))}
+                                </select>
+                                <input
+                                  type="text"
+                                  value={linkFrequency}
+                                  onChange={(e) =>
+                                    setLinkFrequency(e.target.value)
+                                  }
+                                  placeholder="Frequency"
+                                  className="rounded-xl border border-stone-300 px-2 py-2 text-xs"
+                                />
+                                <input
+                                  type="text"
+                                  value={linkDuration}
+                                  onChange={(e) =>
+                                    setLinkDuration(e.target.value)
+                                  }
+                                  placeholder="Duration"
+                                  className="rounded-xl border border-stone-300 px-2 py-2 text-xs"
+                                />
+                              </div>
+                            ) : (
+                              <input
+                                type="text"
+                                value={linkIlpTargetText}
+                                onChange={(e) =>
+                                  setLinkIlpTargetText(e.target.value)
+                                }
+                                placeholder="Optional custom ILP target..."
+                                className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                              />
+                            )}
+                            <button
+                              type="submit"
+                              className="w-full rounded-xl bg-stone-900 text-white font-semibold py-2 text-xs"
+                            >
+                              Add to Child Plan
+                            </button>
+                          </form>
+
+                          <form
+                            onSubmit={(e) =>
+                              handleLogActivityCompletion(e, selectedActivity)
+                            }
+                            className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm space-y-2.5 text-xs"
                           >
-                            Log Session &amp; Observation
-                          </button>
-                        </form>
-                      </div>
+                            <h4 className="font-bold text-stone-900">
+                              Record Completed Session &amp; Progress
+                            </h4>
+                            <div className="grid grid-cols-2 gap-2">
+                              <select
+                                value={sessionChildId}
+                                onChange={(e) =>
+                                  setSessionChildId(e.target.value)
+                                }
+                                className="rounded-xl border border-stone-300 bg-white px-2.5 py-2 text-xs"
+                              >
+                                {activeChildrenRoster.map((c) => (
+                                  <option key={c.id} value={c.id}>
+                                    {c.firstName} {c.lastName}
+                                  </option>
+                                ))}
+                              </select>
+                              <input
+                                type="date"
+                                value={sessionDate}
+                                onChange={(e) => setSessionDate(e.target.value)}
+                                className="rounded-xl border border-stone-300 px-2.5 py-2 text-xs"
+                              />
+                            </div>
+                            <textarea
+                              rows={2}
+                              required
+                              value={sessionOutcomeNote}
+                              onChange={(e) =>
+                                setSessionOutcomeNote(e.target.value)
+                              }
+                              placeholder="Observation showing whether it helped..."
+                              className="w-full rounded-xl border border-stone-300 p-2 text-xs"
+                            />
+                            <label className="flex items-center gap-2 text-[11px] text-stone-700">
+                              <input
+                                type="checkbox"
+                                checked={sessionSharedWithParent}
+                                onChange={(e) =>
+                                  setSessionSharedWithParent(e.target.checked)
+                                }
+                              />
+                              Share home idea with parent portal
+                            </label>
+                            <button
+                              type="submit"
+                              className="w-full rounded-xl bg-emerald-700 text-white font-semibold py-2 text-xs"
+                            >
+                              Log Session &amp; Observation
+                            </button>
+                            {ilpPlans.some(
+                              (p) =>
+                                p.childId === sessionChildId && !p.isArchived
+                            ) && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleQuickAdvanceChildIlpFromActivity(
+                                    sessionChildId
+                                  )
+                                }
+                                className="w-full rounded-xl border border-indigo-300 bg-indigo-50 text-indigo-950 font-semibold py-1.5 text-[11px]"
+                              >
+                                Advance Linked ILP APDR Stage
+                              </button>
+                            )}
+                          </form>
+                        </div>
+                      )}
 
                       <form
                         onSubmit={(e) =>
@@ -6285,7 +7677,8 @@ export default function APCareLiveApp() {
                       {activityCompletions.length > 0 && (
                         <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm space-y-2 text-xs">
                           <h4 className="font-bold text-stone-900">
-                            Recorded Activity Sessions ({activityCompletions.length})
+                            Recorded Activity Sessions ({activityCompletions.length}
+                            )
                           </h4>
                           {activityCompletions.map((comp) => {
                             const ch = childrenRoster.find(
@@ -6307,48 +7700,52 @@ export default function APCareLiveApp() {
                         </div>
                       )}
 
-                      <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <div>
-                          <p className="font-bold text-stone-900">
-                            Printable Child SEND &amp; Play Pack
-                          </p>
-                          <p className="text-[11px] text-stone-600">
-                            Combines One Page Profile, active ILPs, Provision
-                            Map, and recorded sessions.
-                          </p>
+                      {!isGuardian && (
+                        <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div>
+                            <p className="font-bold text-stone-900">
+                              Printable Child SEND &amp; Play Pack
+                            </p>
+                            <p className="text-[11px] text-stone-600">
+                              Combines One Page Profile, active ILPs, Provision
+                              Map, and recorded sessions.
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <select
+                              value={
+                                sendPackChildId ||
+                                activeChildrenRoster[0]?.id ||
+                                ""
+                              }
+                              onChange={(e) =>
+                                setSendPackChildId(e.target.value)
+                              }
+                              className="rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs"
+                            >
+                              {activeChildrenRoster.map((c) => (
+                                <option key={c.id} value={c.id}>
+                                  {c.firstName} {c.lastName}
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              onClick={handlePrintChildSendPack}
+                              className="rounded-xl bg-stone-900 text-white px-3 py-1.5 text-xs font-semibold"
+                            >
+                              Print SEND Pack
+                            </button>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-2">
-                          <select
-                            value={
-                              sendPackChildId ||
-                              activeChildrenRoster[0]?.id ||
-                              ""
-                            }
-                            onChange={(e) => setSendPackChildId(e.target.value)}
-                            className="rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs"
-                          >
-                            {activeChildrenRoster.map((c) => (
-                              <option key={c.id} value={c.id}>
-                                {c.firstName} {c.lastName}
-                              </option>
-                            ))}
-                          </select>
-                          <button
-                            type="button"
-                            onClick={handlePrintChildSendPack}
-                            className="rounded-xl bg-stone-900 text-white px-3 py-1.5 text-xs font-semibold"
-                          >
-                            Print SEND Pack
-                          </button>
-                        </div>
-                      </div>
+                      )}
                     </div>
                   )}
                 </div>
               </div>
             )}
 
-            {activeTab === "one_page_profiles" && (
+            {activeTab === "one_page_profiles" && !isBankCandidate && (
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <form
                   onSubmit={(e) => handleSaveOnePageProfile(e, false)}
@@ -6508,7 +7905,7 @@ export default function APCareLiveApp() {
               </div>
             )}
 
-            {activeTab === "family" && (
+            {activeTab === "family" && !isBankCandidate && (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <div className="space-y-4">
                   <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3">
@@ -6600,6 +7997,24 @@ export default function APCareLiveApp() {
                         )}
                       </div>
                     ))}
+
+                    {pendingInvoiceDraft && isManagerOrDsl && (
+                      <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-xs flex flex-wrap items-center justify-between gap-2">
+                        <span>
+                          <strong>Approved Session Invoice Prompt:</strong>{" "}
+                          {pendingInvoiceDraft.familyLabel} —{" "}
+                          {pendingInvoiceDraft.sessionLabel} ({currency}
+                          {Number(pendingInvoiceDraft.netDue).toFixed(2)})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleCreateInvoiceFromApprovedSession}
+                          className="rounded-lg bg-emerald-700 text-white px-2.5 py-1 text-[11px] font-semibold"
+                        >
+                          Add to Invoices
+                        </button>
+                      </div>
+                    )}
                   </form>
                 </div>
 
@@ -6624,7 +8039,7 @@ export default function APCareLiveApp() {
                         type="text"
                         value={newMessageText}
                         onChange={(e) => setNewMessageText(e.target.value)}
-                        placeholder="Write a message..."
+                        placeholder="Write a message or reply..."
                         className="flex-1 rounded-xl border border-stone-300 px-3 py-2 text-xs"
                       />
                       <button
@@ -6636,47 +8051,83 @@ export default function APCareLiveApp() {
                     </form>
                   </div>
 
-                  <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-2.5">
-                    <h3 className="text-sm font-bold text-stone-900">
-                      Friday Family Digest
-                    </h3>
-                    <div className="flex gap-2">
-                      <select
-                        value={digestChildId}
-                        onChange={(e) => setDigestChildId(e.target.value)}
-                        className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
-                      >
-                        {activeChildrenRoster.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.firstName} {c.lastName}
-                          </option>
-                        ))}
-                      </select>
-                      <input
-                        type="text"
-                        value={digestLanguage}
-                        onChange={(e) => setDigestLanguage(e.target.value)}
-                        className="rounded-xl border border-stone-300 px-3 py-2 text-xs w-28"
-                      />
-                      <button
-                        type="button"
-                        onClick={handleGenerateFridayDigest}
-                        className="rounded-xl bg-stone-900 text-white font-semibold px-3 py-2 text-xs"
-                      >
-                        Generate
-                      </button>
+                  {!isGuardian && (
+                    <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-2.5">
+                      <h3 className="text-sm font-bold text-stone-900">
+                        Friday Family Digest
+                      </h3>
+                      <div className="flex flex-wrap gap-2">
+                        <select
+                          value={digestChildId}
+                          onChange={(e) => setDigestChildId(e.target.value)}
+                          className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                        >
+                          {activeChildrenRoster.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.firstName} {c.lastName}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          type="text"
+                          value={digestLanguage}
+                          onChange={(e) => setDigestLanguage(e.target.value)}
+                          className="rounded-xl border border-stone-300 px-3 py-2 text-xs w-28"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleGenerateFridayDigest}
+                          className="rounded-xl bg-stone-900 text-white font-semibold px-3 py-2 text-xs"
+                        >
+                          Generate
+                        </button>
+                      </div>
+                      {generatedDigest && (
+                        <p className="rounded-xl bg-stone-50 border border-stone-200 p-3 text-xs text-stone-800">
+                          {generatedDigest}
+                        </p>
+                      )}
                     </div>
-                    {generatedDigest && (
-                      <p className="rounded-xl bg-stone-50 border border-stone-200 p-3 text-xs text-stone-800">
-                        {generatedDigest}
-                      </p>
-                    )}
-                  </div>
+                  )}
+
+                  {!isGuardian && (
+                    <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-2.5">
+                      <h3 className="text-sm font-bold text-stone-900">
+                        2-Year Progress Check &amp; School Transition Summary
+                      </h3>
+                      <div className="flex flex-wrap gap-2">
+                        <select
+                          value={summaryReportType}
+                          onChange={(e) => setSummaryReportType(e.target.value)}
+                          className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                        >
+                          <option value="two_year">
+                            EYFS Progress Check at Age 2
+                          </option>
+                          <option value="school_transition">
+                            Transition to School Summary
+                          </option>
+                        </select>
+                        <button
+                          type="button"
+                          onClick={handleGenerateProgressSummary}
+                          className="rounded-xl bg-emerald-700 text-white font-semibold px-3 py-2 text-xs"
+                        >
+                          Build Summary
+                        </button>
+                      </div>
+                      {generatedSummaryText && (
+                        <p className="rounded-xl bg-stone-50 border border-stone-200 p-3 text-xs text-stone-800">
+                          {generatedSummaryText}
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             )}
 
-            {activeTab === "scr" && (
+            {activeTab === "scr" && !isGuardian && !isBankCandidate && (
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <form
                   onSubmit={handleAddScrEntry}
@@ -6733,9 +8184,19 @@ export default function APCareLiveApp() {
                 </form>
 
                 <div className="lg:col-span-2 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-2.5">
-                  <h2 className="text-sm font-bold text-stone-900">
-                    Vetted Staff Register ({scrEntries.length})
-                  </h2>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-sm font-bold text-stone-900">
+                      Vetted Staff Register ({scrEntries.length})
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={handleExportScrCsv}
+                      className="inline-flex items-center gap-1 rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-stone-800"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      Export SCR CSV
+                    </button>
+                  </div>
                   {scrEntries.map((s) => {
                     const pfaBadge = getExpiryBadge(s.pfaExpiry);
                     const sgBadge = getExpiryBadge(s.sgExpiry);
@@ -6767,7 +8228,7 @@ export default function APCareLiveApp() {
               </div>
             )}
 
-            {activeTab === "audit" && (
+            {activeTab === "audit" && !isGuardian && !isBankCandidate && (
               <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-sm font-bold text-stone-900">
@@ -6822,69 +8283,74 @@ export default function APCareLiveApp() {
               </div>
             )}
 
-            {activeTab === "safeguarding" && isManagerOrDsl && (
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                <form
-                  onSubmit={handleAddSafeguardingRecord}
-                  className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-2.5"
-                >
-                  <h2 className="text-sm font-bold text-stone-900">
-                    Restricted DSL Chronology Entry
-                  </h2>
-                  <input
-                    type="text"
-                    required
-                    value={sgInitials}
-                    onChange={(e) => setSgInitials(e.target.value)}
-                    placeholder="Child initials (e.g. A.P.)"
-                    className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                  />
-                  <input
-                    type="text"
-                    value={sgZone}
-                    onChange={(e) => setSgZone(e.target.value)}
-                    placeholder="Observation / anatomical zone"
-                    className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                  />
-                  <textarea
-                    rows={3}
-                    required
-                    value={sgNote}
-                    onChange={(e) => setSgNote(e.target.value)}
-                    placeholder="Chronology note..."
-                    className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
-                  />
-                  <button
-                    type="submit"
-                    className="w-full rounded-xl bg-rose-800 text-white font-semibold py-2 text-xs"
+            {activeTab === "safeguarding" &&
+              isManagerOrDsl &&
+              !isGuardian &&
+              !isBankCandidate && (
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                  <form
+                    onSubmit={handleAddSafeguardingRecord}
+                    className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-2.5"
                   >
-                    Save DSL Note
-                  </button>
-                </form>
-
-                <div className="lg:col-span-2 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-2.5">
-                  <h2 className="text-sm font-bold text-stone-900">
-                    DSL Chronology Vault ({safeguardingRecords.length})
-                  </h2>
-                  {safeguardingRecords.map((rec) => (
-                    <div
-                      key={rec.id}
-                      className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs space-y-1"
+                    <h2 className="text-sm font-bold text-stone-900">
+                      Restricted DSL Chronology Entry
+                    </h2>
+                    <input
+                      type="text"
+                      required
+                      value={sgInitials}
+                      onChange={(e) => setSgInitials(e.target.value)}
+                      placeholder="Child initials (e.g. A.P.)"
+                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={sgZone}
+                      onChange={(e) => setSgZone(e.target.value)}
+                      placeholder="Observation / anatomical zone"
+                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                    />
+                    <textarea
+                      rows={3}
+                      required
+                      value={sgNote}
+                      onChange={(e) => setSgNote(e.target.value)}
+                      placeholder="Chronology note..."
+                      className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
+                    />
+                    <button
+                      type="submit"
+                      className="w-full rounded-xl bg-rose-800 text-white font-semibold py-2 text-xs"
                     >
-                      <div className="flex justify-between">
-                        <strong>
-                          {rec.childInitials} · {rec.anatomicalZone}
-                        </strong>
-                        <span className="text-stone-500">{rec.createdAt}</span>
-                      </div>
-                      <p className="text-stone-700">{rec.chronologyNote}</p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
+                      Save DSL Note
+                    </button>
+                  </form>
 
-            {activeTab === "bank_shifts" && (
+                  <div className="lg:col-span-2 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-2.5">
+                    <h2 className="text-sm font-bold text-stone-900">
+                      DSL Chronology Vault ({safeguardingRecords.length})
+                    </h2>
+                    {safeguardingRecords.map((rec) => (
+                      <div
+                        key={rec.id}
+                        className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs space-y-1"
+                      >
+                        <div className="flex justify-between">
+                          <strong>
+                            {rec.childInitials} · {rec.anatomicalZone}
+                          </strong>
+                          <span className="text-stone-500">
+                            {rec.createdAt}
+                          </span>
+                        </div>
+                        <p className="text-stone-700">{rec.chronologyNote}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+            {activeTab === "bank_shifts" && !isGuardian && (
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 {isManagerOrDsl && (
                   <form
@@ -6928,7 +8394,11 @@ export default function APCareLiveApp() {
                   </form>
                 )}
 
-                <div className="lg:col-span-2 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3">
+                <div
+                  className={`${
+                    isManagerOrDsl ? "lg:col-span-2" : "lg:col-span-3"
+                  } rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3`}
+                >
                   <h2 className="text-sm font-bold text-stone-900">
                     Bank Cover Shifts ({bankShifts.length})
                   </h2>
@@ -6952,11 +8422,14 @@ export default function APCareLiveApp() {
                           <button
                             type="button"
                             onClick={() =>
-                              handleUpdateBankShiftStatus(bs.id, "Filled")
+                              handleUpdateBankShiftStatus(
+                                bs.id,
+                                isBankCandidate ? "Accepted" : "Filled"
+                              )
                             }
                             className="rounded-lg bg-stone-900 text-white px-2.5 py-1 text-[11px] font-semibold"
                           >
-                            Mark Filled
+                            {isBankCandidate ? "Accept Shift" : "Mark Filled"}
                           </button>
                         )}
                       </div>
