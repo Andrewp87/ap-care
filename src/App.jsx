@@ -1733,9 +1733,11 @@ export default function APCareLiveApp() {
     e.preventDefault();
     const targetId = ilpChildId || selectedChild?.id;
     if (!ilpTargets.trim() || !targetId || !activeSetting?.id) return;
+    let insertedId = `ilp-${Date.now()}`;
     try {
-      await supabaseFetch("/rest/v1/ilp_plans", {
+      const created = await supabaseFetch("/rest/v1/ilp_plans", {
         method: "POST",
+        headers: { Prefer: "return=representation" },
         body: JSON.stringify({
           setting_id: activeSetting.id,
           child_id: targetId,
@@ -1750,10 +1752,74 @@ export default function APCareLiveApp() {
           is_archived: false,
         }),
       });
+      const row = Array.isArray(created) ? created[0] : created;
+      if (row?.id) insertedId = row.id;
     } catch {
       // Handled locally
     }
     setIlpPlans((prev) => [
+      {
+        id: insertedId,
+        childId: targetId,
+        areaOfNeed: ilpAreaOfNeed,
+        strengths: "Strengths-based observations linked",
+        targets: ilpTargets.trim(),
+        strategies: ilpStrategies.trim() || "Visual supports & key-person modelling",
+        provisionSummary: "Graduated Provision Map linked",
+        responsibleLead: currentUser?.name || "SENCO",
+        reviewDate: ilpReviewDate || "",
+        apdrStage: "Plan",
+        isArchived: false,
+      },
+      ...prev,
+    ]);
+    setIlpTargets("");
+    setIlpStrategies("");
+    setStatusBanner("Individual Learning Plan (ILP) saved.");
+    await appendAudit(
+      "SEND ILP",
+      `Saved ${ilpAreaOfNeed} ILP for child ${targetId}`,
+      "SEND Code of Practice 2015 (APDR)"
+    );
+  };
+
+  // Advance APDR stage (Assess -> Plan -> Do -> Review)
+  const handleAdvanceApdrStage = async (plan) => {
+    if (!plan) return;
+    const order = ["Assess", "Plan", "Do", "Review"];
+    const nextStage = order[(order.indexOf(plan.apdrStage) + 1) % order.length];
+    setIlpPlans((prev) =>
+      prev.map((p) => (p.id === plan.id ? { ...p, apdrStage: nextStage } : p))
+    );
+    try {
+      await supabaseFetch(`/rest/v1/ilp_plans?id=eq.${encodeURIComponent(plan.id)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ apdr_stage: nextStage }),
+      });
+    } catch {
+      // Updated locally
+    }
+    setStatusBanner(`Advanced ILP stage to "${nextStage}".`);
+  };
+
+  // Archive or restore an ILP
+  const handleToggleArchiveIlp = async (plan) => {
+    if (!plan) return;
+    const nextArchived = !plan.isArchived;
+    setIlpPlans((prev) =>
+      prev.map((p) => (p.id === plan.id ? { ...p, isArchived: nextArchived } : p))
+    );
+    try {
+      await supabaseFetch(`/rest/v1/ilp_plans?id=eq.${encodeURIComponent(plan.id)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ is_archived: nextArchived }),
+      });
+    } catch {
+      // Updated locally
+    }
+    setStatusBanner(nextArchived ? "Archived ILP." : "Restored ILP.");
+  };
+
   // Add Provision Record (Individual & Setting-Wide Provision Map)
   const handleAddProvision = async (e) => {
     e.preventDefault();
