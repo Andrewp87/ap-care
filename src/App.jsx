@@ -681,6 +681,14 @@ export default function App() {
   }, []);
 
   const currency = activeSetting?.currency || "£";
+  const roleLabel =
+    currentUser?.role === "setting_manager_dsl"
+      ? "Manager & DSL"
+      : currentUser?.role === "site_owner"
+      ? "Site Owner"
+      : currentUser?.role === "guardian"
+      ? "Parent / Guardian"
+      : "Practitioner";
   const canAccessSafeguardingVault =
     currentUser &&
     ["setting_manager_dsl", "site_owner"].includes(currentUser.role);
@@ -2367,54 +2375,38 @@ export default function App() {
 
   if (!currentUser) {
     return (
-      <div className="min-h-screen bg-stone-100 text-stone-900 flex items-center justify-center p-4">
-        <div className="w-full max-w-md rounded-3xl border border-stone-200 bg-white p-7 shadow-sm space-y-5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-3">
-              <div className="h-11 w-11 rounded-2xl bg-emerald-800 text-white flex items-center justify-center font-bold text-base">
-                AP
-              </div>
-              <div>
-                <h1 className="text-lg font-bold text-stone-900">
-                  AP Care — Early Years &amp; SEND
-                </h1>
-                <p className="text-xs text-stone-500">
-                  EYFS Sept 2026 · Safer Sleep · SEND APDR · DSL Vault
-                </p>
-              </div>
+      <div className="min-h-screen bg-gradient-to-br from-stone-100 via-stone-50 to-emerald-50/40 text-stone-900 flex items-center justify-center p-4">
+        <div className="w-full max-w-sm rounded-3xl border border-stone-200/80 bg-white/95 backdrop-blur p-8 shadow-lg shadow-stone-900/5 space-y-6">
+          <div className="flex flex-col items-center text-center space-y-2.5">
+            <div className="h-12 w-12 rounded-2xl bg-emerald-800 text-white flex items-center justify-center font-bold text-lg shadow-sm">
+              AP
             </div>
-            <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-[11px] font-bold text-emerald-900">
-              v{APP_VERSION}
-            </span>
-          </div>
-
-          <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3.5 text-xs text-emerald-950 space-y-1">
-            <p className="font-bold">
-              Shared-Device Zero Browser Storage (persistSession: false)
-            </p>
-            <p>
-              No tokens or child records are ever stored in{" "}
-              <code>localStorage</code> or <code>sessionStorage</code>. Sessions
-              stay strictly in RAM and clear automatically on lock or reload.
-            </p>
-          </div>
-
-          <form onSubmit={handleLiveSignIn} className="space-y-3 text-xs">
             <div>
-              <label className="block font-semibold text-stone-700 mb-1">
-                Staff / Guardian Email
+              <h1 className="text-xl font-bold tracking-tight text-stone-900">
+                AP Care
+              </h1>
+              <p className="text-xs text-stone-500 mt-0.5">
+                Early Years &amp; SEND Workspace
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={handleLiveSignIn} className="space-y-4 text-xs">
+            <div>
+              <label className="block font-semibold text-stone-700 mb-1.5">
+                Email
               </label>
               <input
                 type="email"
                 required
                 value={loginEmail}
                 onChange={(e) => setLoginEmail(e.target.value)}
-                placeholder="emma@oaktree-eyfs.co.uk"
-                className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                placeholder="name@nursery.co.uk"
+                className="w-full rounded-xl border border-stone-300 bg-stone-50/50 px-3.5 py-2.5 text-xs focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-700/20 focus:border-emerald-700 transition"
               />
             </div>
             <div>
-              <label className="block font-semibold text-stone-700 mb-1">
+              <label className="block font-semibold text-stone-700 mb-1.5">
                 Password
               </label>
               <input
@@ -2423,94 +2415,100 @@ export default function App() {
                 value={loginPassword}
                 onChange={(e) => setLoginPassword(e.target.value)}
                 placeholder="••••••••••••"
-                className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                className="w-full rounded-xl border border-stone-300 bg-stone-50/50 px-3.5 py-2.5 text-xs focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-700/20 focus:border-emerald-700 transition"
               />
             </div>
 
             {loginError && (
-              <p className="rounded-xl bg-rose-50 border border-rose-200 p-2.5 text-rose-900 font-medium">
+              <p className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2.5 text-rose-900 font-medium">
                 {loginError}
               </p>
             )}
             <button
               type="submit"
               disabled={loginLoading}
-              className="w-full rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-semibold py-2.5 text-xs"
+              className="w-full rounded-xl bg-emerald-800 hover:bg-emerald-900 disabled:opacity-60 text-white font-semibold py-2.5 text-xs shadow-sm transition"
             >
-              {loginLoading ? "Signing In..." : "Sign In"}
+              {loginLoading ? "Signing in..." : "Sign In"}
             </button>
           </form>
+
+          <p className="text-center text-[11px] text-stone-400">
+            Shared-device session · Clears automatically on lock
+          </p>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-stone-100 text-stone-900 pb-12">
-      <header className="sticky top-0 z-30 bg-white border-b border-stone-200 px-4 py-3">
+    <div className="min-h-screen bg-stone-50 text-stone-900 pb-12">
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-stone-200/80 px-4 py-3">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="h-9 w-9 rounded-xl bg-emerald-800 text-white flex items-center justify-center font-bold text-sm">
+            <div className="h-9 w-9 rounded-xl bg-emerald-800 text-white flex items-center justify-center font-bold text-sm shadow-xs">
               AP
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-sm sm:text-base font-bold text-stone-900">
+                <h1 className="text-sm sm:text-base font-bold tracking-tight text-stone-900">
                   {activeSetting.name}
                 </h1>
-                <span className="rounded-full bg-stone-100 border border-stone-200 px-2 py-0.5 text-[11px] font-semibold text-stone-700">
-                  URN: {activeSetting.urn}
-                </span>
-                <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-bold text-emerald-900">
-                  v{APP_VERSION}
+                <span className="rounded-full bg-stone-100 border border-stone-200/80 px-2 py-0.5 text-[11px] font-medium text-stone-600">
+                  URN {activeSetting.urn}
                 </span>
               </div>
               <p className="text-xs text-stone-500">
-                Signed in as <strong>{currentUser.name}</strong> ({currentUser.role})
+                {currentUser.name} · {roleLabel}
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <span
-              className={`rounded-full px-2.5 py-1 text-[11px] font-semibold border ${
+              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium border ${
                 isOnline
-                  ? "bg-emerald-50 border-emerald-200 text-emerald-900"
-                  : "bg-amber-50 border-amber-300 text-amber-950"
+                  ? "bg-emerald-50/70 border-emerald-200/80 text-emerald-800"
+                  : "bg-amber-50 border-amber-300 text-amber-900"
               }`}
             >
-              {isOnline ? "Online · RAM Session" : "Offline"}
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  isOnline ? "bg-emerald-500" : "bg-amber-500"
+                }`}
+              />
+              {isOnline ? "Online" : "Offline"}
             </span>
             <button
               type="button"
               onClick={handleExportCsvPack}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white hover:bg-stone-50 px-3 py-1.5 text-xs font-semibold text-stone-800"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white hover:bg-stone-50 px-3 py-1.5 text-xs font-semibold text-stone-700 transition"
             >
               <Icon name="download" />
-              Export CSV Pack
+              Export CSV
             </button>
             <button
               type="button"
               onClick={handleSignOutAndWipe}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white px-3 py-1.5 text-xs font-semibold"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white px-3 py-1.5 text-xs font-semibold transition"
             >
               <Icon name="logout" />
-              Lock &amp; Wipe
+              Lock
             </button>
           </div>
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 pt-4 space-y-5">
+      <main className="max-w-7xl mx-auto px-4 pt-5 space-y-5">
         {statusBanner && (
-          <div className="rounded-2xl bg-stone-900 text-white px-4 py-3 text-xs flex items-center justify-between gap-3">
+          <div className="rounded-2xl bg-stone-900 text-white px-4 py-2.5 text-xs flex items-center justify-between gap-3 shadow-sm">
             <span>{statusBanner}</span>
             <button
               type="button"
               onClick={() => setStatusBanner("")}
-              className="text-stone-300 hover:text-white font-semibold"
+              className="text-stone-400 hover:text-white font-semibold"
             >
-              Dismiss
+              ✕
             </button>
           </div>
         )}
@@ -2557,64 +2555,64 @@ export default function App() {
           </div>
         )}
 
-        <nav className="flex flex-wrap gap-2">
+        <nav className="inline-flex flex-wrap gap-1.5 rounded-2xl bg-white border border-stone-200/80 p-1.5 shadow-xs">
           {currentUser.role !== "guardian" ? (
             <>
               <button
                 type="button"
                 onClick={() => setActiveTab("floor")}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold ${
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
                   activeTab === "floor"
-                    ? "bg-stone-900 text-white"
-                    : "bg-white border border-stone-200 text-stone-700 hover:bg-stone-50"
+                    ? "bg-emerald-800 text-white shadow-xs"
+                    : "text-stone-600 hover:text-stone-900 hover:bg-stone-100/70"
                 }`}
               >
                 <Icon name="users" />
-                Floor, Ratios &amp; Absence
+                Floor &amp; Ratios
               </button>
               <button
                 type="button"
                 onClick={() => setActiveTab("health")}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold ${
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
                   activeTab === "health"
-                    ? "bg-stone-900 text-white"
-                    : "bg-white border border-stone-200 text-stone-700 hover:bg-stone-50"
+                    ? "bg-emerald-800 text-white shadow-xs"
+                    : "text-stone-600 hover:text-stone-900 hover:bg-stone-100/70"
                 }`}
               >
                 <Icon name="moon" />
-                Safer Sleep, Ofsted 14d &amp; MAR
+                Sleep, Health &amp; MAR
               </button>
               <button
                 type="button"
                 onClick={() => setActiveTab("send")}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold ${
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
                   activeTab === "send"
-                    ? "bg-stone-900 text-white"
-                    : "bg-white border border-stone-200 text-stone-700 hover:bg-stone-50"
+                    ? "bg-emerald-800 text-white shadow-xs"
+                    : "text-stone-600 hover:text-stone-900 hover:bg-stone-100/70"
                 }`}
               >
                 <Icon name="sparkles" />
-                SEND APDR, 2-Yr Check &amp; EYPP
+                SEND &amp; 2-Yr Check
               </button>
               <button
                 type="button"
                 onClick={() => setActiveTab("family")}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold ${
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
                   activeTab === "family"
-                    ? "bg-stone-900 text-white"
-                    : "bg-white border border-stone-200 text-stone-700 hover:bg-stone-50"
+                    ? "bg-emerald-800 text-white shadow-xs"
+                    : "text-stone-600 hover:text-stone-900 hover:bg-stone-100/70"
                 }`}
               >
                 <Icon name="message" />
-                Families &amp; Itemised Invoices
+                Families &amp; Billing
               </button>
               <button
                 type="button"
                 onClick={() => setActiveTab("bank_cover")}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold ${
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
                   activeTab === "bank_cover"
-                    ? "bg-stone-900 text-white"
-                    : "bg-white border border-stone-200 text-stone-700 hover:bg-stone-50"
+                    ? "bg-emerald-800 text-white shadow-xs"
+                    : "text-stone-600 hover:text-stone-900 hover:bg-stone-100/70"
                 }`}
               >
                 <Icon name="briefcase" />
@@ -2623,24 +2621,24 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setActiveTab("safeguarding")}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold ${
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
                   activeTab === "safeguarding"
-                    ? "bg-stone-900 text-white"
-                    : "bg-white border border-stone-200 text-stone-700 hover:bg-stone-50"
+                    ? "bg-emerald-800 text-white shadow-xs"
+                    : "text-stone-600 hover:text-stone-900 hover:bg-stone-100/70"
                 }`}
               >
                 <Icon name="shield" />
-                DSL Vault, SCR &amp; Audit
+                DSL &amp; SCR
               </button>
             </>
           ) : (
             <button
               type="button"
               onClick={() => setActiveTab("guardian_portal")}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-stone-900 text-white px-3.5 py-2 text-xs font-semibold"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-800 text-white px-3.5 py-2 text-xs font-semibold"
             >
               <Icon name="heart" />
-              Parent &amp; Guardian Portal
+              Parent Portal
             </button>
           )}
         </nav>
@@ -2653,14 +2651,14 @@ export default function App() {
               className="rounded-3xl border border-stone-200 bg-white p-6 shadow-xl max-w-sm w-full space-y-4"
             >
               <h3 className="text-base font-bold text-stone-900">
-                Verify Guardian Collection PIN
+                Collection PIN
               </h3>
               <p className="text-xs text-stone-600">
-                Enter the 4-digit Collection PIN for{" "}
+                Enter the 4-digit PIN for{" "}
                 <strong>
                   {pinSignOutChild.firstName} {pinSignOutChild.lastName}
-                </strong>{" "}
-                (Demo PIN: {pinSignOutChild.pickupPin}).
+                </strong>
+                .
               </p>
               <input
                 type="password"
@@ -2670,7 +2668,7 @@ export default function App() {
                 value={pinVerifyInput}
                 onChange={(e) => setPinVerifyInput(e.target.value)}
                 placeholder="••••"
-                className="w-full rounded-xl border border-stone-300 px-3 py-2 text-center font-mono text-base tracking-widest"
+                className="w-full rounded-xl border border-stone-300 px-3 py-2.5 text-center font-mono text-base tracking-widest focus:outline-none focus:ring-2 focus:ring-emerald-700/20 focus:border-emerald-700"
               />
               {pinVerifyError && (
                 <p className="text-xs font-semibold text-rose-700">
@@ -3244,17 +3242,12 @@ export default function App() {
             )}
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              <div className="lg:col-span-2 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
+              <div className="lg:col-span-2 rounded-2xl border border-stone-200/80 bg-white p-5 shadow-xs space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h2 className="text-sm font-bold text-stone-900">
-                      Live Room &amp; Fire Register ({checkedInChildIds.length}{" "}
-                      Signed In)
+                      Live Register ({checkedInChildIds.length} Signed In)
                     </h2>
-                    <p className="text-xs text-stone-500">
-                      Tap any child&apos;s name to open their Consolidated Child
-                      Profile.
-                    </p>
                   </div>
                   <div className="flex items-center gap-2">
                     <button
@@ -3626,38 +3619,78 @@ export default function App() {
         {/* TAB 2: SAFER SLEEP (EYFS SEPT 2026), SERIOUS ACCIDENTS (14-DAY OFSTED) & MAR */}
         {activeTab === "health" && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-bold text-stone-900">
-                  Safer Sleep (EYFS Sept 2026)
-                </h2>
-                <span className="rounded bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[10px] font-bold text-indigo-900">
-                  Para 3.86
-                </span>
-              </div>
+            <div className="rounded-2xl border border-stone-200/80 bg-white p-5 shadow-xs space-y-4">
+              <h2 className="text-sm font-bold text-stone-900">Safer Sleep</h2>
 
-              <form
-                onSubmit={handleStartSaferSleep}
-                className="space-y-2.5 text-xs"
-              >
+              <form onSubmit={handleStartSaferSleep} className="space-y-2.5 text-xs">
                 <select
                   value={newSleepChildId}
-                  onChange={(e) => {
-                    setNewSleepChildId(e.target.value);
-                    setNewSleepUnder6SameRoomConfirmed(false);
-                  }}
+                  onChange={(e) => setNewSleepChildId(e.target.value)}
                   className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2"
                 >
-                  {activeChildrenRoster.map((c) => {
-                    const m = calculateAgeInMonths(c.dob);
-                    return (
-                      <option key={c.id} value={c.id}>
-                        {c.firstName} {c.lastName}{" "}
-                        {m !== null ? `(${m} months)` : ""}
-                      </option>
-                    );
-                  })}
+                  {activeChildrenRoster.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.firstName} {c.lastName}
+                    </option>
+                  ))}
                 </select>
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    value={newSleepCotType}
+                    onChange={(e) => setNewSleepCotType(e.target.value)}
+                    className="rounded-xl border border-stone-300 bg-white px-2.5 py-2"
+                  >
+                    {COT_TYPES.map((ct) => (
+                      <option key={ct} value={ct}>
+                        {ct}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    value={newSleepCotLabel}
+                    onChange={(e) => setNewSleepCotLabel(e.target.value)}
+                    placeholder="Cot / Mat ID"
+                    className="rounded-xl border border-stone-300 px-2.5 py-2"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    value={newSleepPosition}
+                    onChange={(e) => setNewSleepPosition(e.target.value)}
+                    className="rounded-xl border border-stone-300 bg-white px-2.5 py-2"
+                  >
+                    <option value="Supine (On Back)">Supine (On Back)</option>
+                    <option value="Rolled Independently (>6m)">
+                      Rolled Independently (&gt;6m)
+                    </option>
+                  </select>
+                  <input
+                    type="number"
+                    value={newSleepTempC}
+                    onChange={(e) => setNewSleepTempC(e.target.value)}
+                    placeholder="Room °C"
+                    className="rounded-xl border border-stone-300 px-2.5 py-2"
+                  />
+                </div>
+                <div className="flex flex-wrap gap-3 text-[11px]">
+                  <label className="flex items-center gap-1.5 font-medium">
+                    <input
+                      type="checkbox"
+                      checked={newSleepBreathingOk}
+                      onChange={(e) => setNewSleepBreathingOk(e.target.checked)}
+                    />
+                    Breathing regular
+                  </label>
+                  <label className="flex items-center gap-1.5 font-medium">
+                    <input
+                      type="checkbox"
+                      checked={newSleepHeadUncovered}
+                      onChange={(e) => setNewSleepHeadUncovered(e.target.checked)}
+                    />
+                    Head uncovered
+                  </label>
+                </div>
 
                 {selectedSleepChildAgeMonths !== null &&
                   selectedSleepChildAgeMonths < 6 && (
@@ -3667,11 +3700,7 @@ export default function App() {
                           name="alert"
                           className="h-3.5 w-3.5 text-rose-700"
                         />
-                        Under 6 Months Statutory Rule
-                      </p>
-                      <p className="text-[11px]">
-                        An adult MUST remain in the same room at all times for
-                        every sleep (monitors alone are not permitted).
+                        Under 6 Months — Adult in Room Required
                       </p>
                       <label className="flex items-center gap-1.5 font-semibold">
                         <input
@@ -3686,78 +3715,11 @@ export default function App() {
                     </div>
                   )}
 
-                <div className="grid grid-cols-2 gap-2">
-                  <select
-                    value={newSleepCotType}
-                    onChange={(e) => setNewSleepCotType(e.target.value)}
-                    className="rounded-xl border border-stone-300 bg-white px-2.5 py-2"
-                  >
-                    {COT_TYPES.filter((ct) => {
-                      if (
-                        selectedSleepChildAgeMonths !== null &&
-                        selectedSleepChildAgeMonths <= 12
-                      ) {
-                        return !ct.includes(">12m only");
-                      }
-                      return true;
-                    }).map((ct) => (
-                      <option key={ct} value={ct}>
-                        {ct}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="text"
-                    value={newSleepCotLabel}
-                    onChange={(e) => setNewSleepCotLabel(e.target.value)}
-                    placeholder="Cot ID (e.g. Cot 1)"
-                    className="rounded-xl border border-stone-300 px-2.5 py-2"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    value={newSleepPosition}
-                    onChange={(e) => setNewSleepPosition(e.target.value)}
-                    placeholder="Position (Supine)"
-                    className="rounded-xl border border-stone-300 px-2.5 py-2"
-                  />
-                  <input
-                    type="number"
-                    value={newSleepTempC}
-                    onChange={(e) => setNewSleepTempC(e.target.value)}
-                    placeholder="Room °C (16-20)"
-                    className="rounded-xl border border-stone-300 px-2.5 py-2"
-                  />
-                </div>
-
-                <div className="flex gap-3">
-                  <label className="flex items-center gap-1 font-semibold">
-                    <input
-                      type="checkbox"
-                      checked={newSleepBreathingOk}
-                      onChange={(e) => setNewSleepBreathingOk(e.target.checked)}
-                    />
-                    Breathing Regular
-                  </label>
-                  <label className="flex items-center gap-1 font-semibold">
-                    <input
-                      type="checkbox"
-                      checked={newSleepHeadUncovered}
-                      onChange={(e) =>
-                        setNewSleepHeadUncovered(e.target.checked)
-                      }
-                    />
-                    Head Uncovered
-                  </label>
-                </div>
-
                 <button
                   type="submit"
-                  className="w-full rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white font-semibold py-2"
+                  className="w-full rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-semibold py-2"
                 >
-                  Start Sleep &amp; Log Check ✓
+                  Start Safer Sleep Session
                 </button>
               </form>
 
@@ -3767,21 +3729,24 @@ export default function App() {
                     key={sl.id}
                     className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs space-y-1"
                   >
-                    <div className="flex justify-between font-bold text-stone-900">
+                    <div className="flex justify-between items-center font-bold text-stone-900">
                       <span>{sl.childLabel}</span>
-                      <span>{sl.checkedAt}</span>
+                      <span className="text-stone-500">
+                        {sl.endedAt
+                          ? `${sl.startedAt}–${sl.endedAt}`
+                          : `Started ${sl.startedAt}`}
+                      </span>
                     </div>
-                    <p className="text-[11px] font-semibold text-indigo-900">
-                      {sl.cotIdentifier}
+                    <p className="text-[11px] text-stone-600">
+                      {sl.cotIdentifier} · {sl.sleepPosition}
                     </p>
-                    <p className="text-stone-700">{sl.sleepPosition}</p>
                     {!sl.endedAt && (
                       <button
                         type="button"
                         onClick={() => handleEndSaferSleep(sl.id)}
-                        className="mt-1 rounded-lg bg-stone-900 text-white px-2.5 py-1 text-[11px] font-semibold"
+                        className="rounded-lg bg-stone-900 text-white px-2.5 py-1 text-[11px] font-semibold"
                       >
-                        End Sleep / Woke Up
+                        End Sleep ✓
                       </button>
                     )}
                   </div>
@@ -3789,12 +3754,10 @@ export default function App() {
               </div>
             </div>
 
-            <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-bold text-stone-900">
-                  Accidents &amp; Ofsted 14-Day Tracker
-                </h2>
-              </div>
+            <div className="rounded-2xl border border-stone-200/80 bg-white p-5 shadow-xs space-y-4">
+              <h2 className="text-sm font-bold text-stone-900">
+                Accidents &amp; Ofsted 14-Day Tracker
+              </h2>
 
               <form onSubmit={handleLogAccident} className="space-y-2.5 text-xs">
                 <select
@@ -3821,7 +3784,7 @@ export default function App() {
                     required
                     value={accLocation}
                     onChange={(e) => setAccLocation(e.target.value)}
-                    placeholder="Exact Location (Blank default)"
+                    placeholder="Exact location"
                     className="rounded-xl border border-stone-300 px-2.5 py-2"
                   />
                 </div>
@@ -3846,7 +3809,7 @@ export default function App() {
                     checked={accIsSeriousOfsted}
                     onChange={(e) => setAccIsSeriousOfsted(e.target.checked)}
                   />
-                  Serious Incident (Requires Ofsted notification within 14 days)
+                  Serious Incident (14-day Ofsted notification)
                 </label>
                 <button
                   type="submit"
@@ -3859,7 +3822,7 @@ export default function App() {
               <div className="space-y-2 pt-2 border-t border-stone-100">
                 {accidentReports.length === 0 ? (
                   <p className="text-xs text-stone-500">
-                    No accidents or serious incidents recorded today.
+                    No accidents recorded today.
                   </p>
                 ) : (
                   accidentReports.map((a) => (
@@ -3871,25 +3834,25 @@ export default function App() {
                         <span>
                           {a.childName} · {a.time}
                         </span>
-                        <span>{a.location}</span>
+                        <span className="text-stone-500">{a.location}</span>
                       </div>
                       <p className="text-stone-700">{a.summary}</p>
+                      <p className="text-[11px] text-stone-500">
+                        First Aid: {a.firstAid}
+                      </p>
                       {a.isSeriousOfsted && (
-                        <div className="rounded-lg bg-rose-100 border border-rose-300 p-2 text-rose-950 space-y-1">
-                          <p className="font-bold">
-                            Ofsted 14-Day Deadline: {a.ofstedDeadlineIso}
-                          </p>
+                        <div className="pt-1">
                           {a.ofstedNotifiedAt ? (
-                            <p className="text-emerald-900 font-semibold">
-                              Ofsted Notified on {a.ofstedNotifiedAt} ✓
-                            </p>
+                            <span className="text-[11px] font-bold text-emerald-800">
+                              Ofsted Notified: {a.ofstedNotifiedAt} ✓
+                            </span>
                           ) : (
                             <button
                               type="button"
                               onClick={() => handleMarkOfstedNotified(a.id)}
-                              className="rounded bg-rose-800 text-white px-2.5 py-1 text-[11px] font-semibold"
+                              className="rounded-lg bg-rose-700 text-white px-2.5 py-1 text-[11px] font-semibold"
                             >
-                              Mark Ofsted Notified ✓
+                              Mark Ofsted Notified (Due {a.ofstedDeadlineIso})
                             </button>
                           )}
                         </div>
@@ -3900,23 +3863,16 @@ export default function App() {
               </div>
             </div>
 
-            <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-bold text-stone-900">
-                  Medication (MAR) &amp; Written Consent
-                </h2>
-                <span className="rounded bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-900">
-                  Paras 3.55–3.56
-                </span>
-              </div>
+            <div className="rounded-2xl border border-stone-200/80 bg-white p-5 shadow-xs space-y-4">
+              <h2 className="text-sm font-bold text-stone-900">
+                Medication (MAR)
+              </h2>
 
               <form
                 onSubmit={handleSaveMedicationConsent}
-                className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 space-y-2 text-xs"
+                className="rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-3 space-y-2 text-xs"
               >
-                <p className="font-bold text-emerald-950">
-                  Step 1: Record Prior Written Parental Consent
-                </p>
+                <p className="font-bold text-emerald-950">1. Parental Consent</p>
                 <select
                   value={consentChildId}
                   onChange={(e) => setConsentChildId(e.target.value)}
@@ -3973,14 +3929,14 @@ export default function App() {
                   required
                   value={consentParentSig}
                   onChange={(e) => setConsentParentSig(e.target.value)}
-                  placeholder="Parent/Carer Written Signature Name"
+                  placeholder="Parent/Carer Signature Name"
                   className="w-full rounded-xl border border-stone-300 bg-white px-2.5 py-1.5"
                 />
                 <button
                   type="submit"
-                  className="w-full rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold py-1.5"
+                  className="w-full rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-semibold py-2"
                 >
-                  Save Written Parental Consent ✓
+                  Save Written Consent ✓
                 </button>
               </form>
 
@@ -3988,9 +3944,7 @@ export default function App() {
                 onSubmit={handleLogMarDose}
                 className="space-y-2 text-xs border-t border-stone-100 pt-3"
               >
-                <p className="font-bold text-stone-900">
-                  Step 2: Log Administered Dose (Requires Consent)
-                </p>
+                <p className="font-bold text-stone-900">2. Log Dose</p>
                 <select
                   value={marChildId}
                   onChange={(e) => {
@@ -4012,8 +3966,7 @@ export default function App() {
 
                 {validConsentsForSelectedMarChild.length === 0 ? (
                   <p className="rounded-xl bg-rose-50 border border-rose-200 p-2 text-rose-900 font-semibold">
-                    No written parental consent on file for this child. Record
-                    consent above before administering.
+                    No written parental consent on file for this child.
                   </p>
                 ) : (
                   <>
@@ -4270,100 +4223,88 @@ export default function App() {
               </div>
             </div>
 
-            <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
-              <div>
-                <h2 className="text-sm font-bold text-stone-900">
-                  EYFS Progress Check at Age Two (24–36 Months) &amp; Health
-                  Visitor Review
-                </h2>
-                <p className="text-[11px] text-stone-500 mt-0.5">
-                  Covers the three EYFS Prime Areas (Communication &amp;
-                  Language, PSED, Physical Development) and links with the Health
-                  Visitor integrated review.
-                </p>
-              </div>
+            <div className="rounded-2xl border border-stone-200/80 bg-white p-5 shadow-xs space-y-4">
+              <h2 className="text-sm font-bold text-stone-900">
+                Progress Check at Age Two (24–36 Months)
+              </h2>
 
               <form
                 onSubmit={handleSaveTwoYearCheck}
-                className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs"
+                className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs"
               >
-                <div className="space-y-2">
-                  <select
-                    value={twoYearChildId}
-                    onChange={(e) => setTwoYearChildId(e.target.value)}
-                    className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2"
-                  >
-                    {activeChildrenRoster.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.firstName} {c.lastName}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="date"
-                    value={twoYearHvReviewDate}
-                    onChange={(e) => setTwoYearHvReviewDate(e.target.value)}
-                    className="w-full rounded-xl border border-stone-300 px-3 py-2"
-                  />
-                  <label className="flex items-center gap-1.5 font-semibold text-stone-700">
+                <select
+                  value={twoYearChildId}
+                  onChange={(e) => setTwoYearChildId(e.target.value)}
+                  className="rounded-xl border border-stone-300 bg-white px-3 py-2"
+                >
+                  {activeChildrenRoster.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.firstName} {c.lastName}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="date"
+                  value={twoYearHvReviewDate}
+                  onChange={(e) => setTwoYearHvReviewDate(e.target.value)}
+                  className="rounded-xl border border-stone-300 px-3 py-2"
+                  title="Health Visitor Integrated Review Date"
+                />
+                <textarea
+                  rows={2}
+                  required
+                  value={twoYearCommSummary}
+                  onChange={(e) => setTwoYearCommSummary(e.target.value)}
+                  placeholder="Communication & Language summary..."
+                  className="rounded-xl border border-stone-300 px-3 py-2"
+                />
+                <textarea
+                  rows={2}
+                  required
+                  value={twoYearPsedSummary}
+                  onChange={(e) => setTwoYearPsedSummary(e.target.value)}
+                  placeholder="Personal, Social & Emotional Development summary..."
+                  className="rounded-xl border border-stone-300 px-3 py-2"
+                />
+                <textarea
+                  rows={2}
+                  required
+                  value={twoYearPhysSummary}
+                  onChange={(e) => setTwoYearPhysSummary(e.target.value)}
+                  placeholder="Physical Development summary..."
+                  className="md:col-span-2 rounded-xl border border-stone-300 px-3 py-2"
+                />
+                <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-2">
+                  <label className="flex items-center gap-1.5 font-medium text-stone-700">
                     <input
                       type="checkbox"
                       checked={twoYearParentShared}
                       onChange={(e) => setTwoYearParentShared(e.target.checked)}
                     />
-                    Share written summary with parents/carers
+                    Shared written summary with parent/carer
                   </label>
-                </div>
-                <div className="space-y-2">
-                  <textarea
-                    rows={2}
-                    required
-                    value={twoYearCommSummary}
-                    onChange={(e) => setTwoYearCommSummary(e.target.value)}
-                    placeholder="Prime Area 1: Communication & Language..."
-                    className="w-full rounded-xl border border-stone-300 px-3 py-2"
-                  />
-                  <textarea
-                    rows={2}
-                    required
-                    value={twoYearPsedSummary}
-                    onChange={(e) => setTwoYearPsedSummary(e.target.value)}
-                    placeholder="Prime Area 2: Personal, Social & Emotional..."
-                    className="w-full rounded-xl border border-stone-300 px-3 py-2"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <textarea
-                    rows={2}
-                    required
-                    value={twoYearPhysSummary}
-                    onChange={(e) => setTwoYearPhysSummary(e.target.value)}
-                    placeholder="Prime Area 3: Physical Development..."
-                    className="w-full rounded-xl border border-stone-300 px-3 py-2"
-                  />
                   <button
                     type="submit"
-                    className="w-full rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold py-2"
+                    className="rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-semibold px-4 py-2"
                   >
-                    Save Progress Check at Age Two ✓
+                    Save Progress Check ✓
                   </button>
                 </div>
               </form>
 
               {twoYearChecks.length > 0 && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-1">
-                  {twoYearChecks.map((tyc) => (
+                <div className="space-y-2 pt-2 border-t border-stone-100">
+                  {twoYearChecks.map((chk) => (
                     <div
-                      key={tyc.id}
-                      className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 text-xs space-y-1"
+                      key={chk.id}
+                      className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs space-y-0.5"
                     >
-                      <div className="flex justify-between font-bold text-emerald-950">
-                        <span>{tyc.childName} — 2-Year Check</span>
-                        <span>{tyc.createdAt}</span>
-                      </div>
-                      <p className="text-stone-800">{tyc.primeSummary}</p>
-                      <p className="text-[11px] font-semibold text-indigo-900">
-                        {tyc.hvLink}
+                      <p className="font-bold text-stone-900">
+                        {chk.childName} · {chk.createdAt}
+                      </p>
+                      <p className="text-stone-700">{chk.primeSummary}</p>
+                      <p className="text-[11px] text-emerald-800 font-medium">
+                        {chk.hvLink}
                       </p>
                     </div>
                   ))}
@@ -4376,13 +4317,10 @@ export default function App() {
         {/* TAB 4: FAMILIES, ITEMISED FUNDED INVOICES & DIGEST */}
         {activeTab === "family" && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
-              <div className="flex items-center gap-2">
-                <Icon name="message" className="h-4 w-4 text-amber-700" />
-                <h2 className="text-sm font-bold text-stone-900">
-                  Parent &amp; Key Person Direct Feed
-                </h2>
-              </div>
+            <div className="rounded-2xl border border-stone-200/80 bg-white p-5 shadow-xs space-y-4">
+              <h2 className="text-sm font-bold text-stone-900">
+                Family &amp; Key Person Feed
+              </h2>
 
               <div className="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
                 {messages.map((m) => (
@@ -4419,25 +4357,17 @@ export default function App() {
               </form>
             </div>
 
-            <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
+            <div className="rounded-2xl border border-stone-200/80 bg-white p-5 shadow-xs space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Icon name="card" className="h-4 w-4 text-emerald-700" />
                   <h2 className="text-sm font-bold text-stone-900">
-                    Itemised Funded &amp; TFC Invoices
+                    Funded &amp; TFC Invoices
                   </h2>
                 </div>
-                <span className="rounded bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-900">
-                  DfE 2026–27
-                </span>
               </div>
 
               <form onSubmit={handleCreateInvoice} className="space-y-2.5">
-                <p className="text-[11px] text-stone-600">
-                  DfE 2026-27 Rule: Free entitlement hours shown as hours at{" "}
-                  <strong>{currency}0.00</strong> separate from private hours,
-                  food &amp; consumables.
-                </p>
                 <div className="grid grid-cols-2 gap-2">
                   <input
                     type="text"
@@ -4833,18 +4763,17 @@ export default function App() {
         {activeTab === "safeguarding" && (
           <div className="space-y-6">
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
+              <div className="rounded-2xl border border-stone-200/80 bg-white p-5 shadow-xs space-y-4">
                 <div className="flex items-center justify-between">
                   <h2 className="text-sm font-bold text-stone-900 flex items-center gap-1.5">
                     <Icon name="lock" className="h-4 w-4 text-rose-700" />
-                    DSL Vault (Sept 2026)
+                    DSL Vault
                   </h2>
                 </div>
 
                 {!canAccessSafeguardingVault ? (
                   <p className="rounded-xl bg-stone-100 p-3 text-xs text-stone-700">
-                    Restricted to Designated Safeguarding Lead (DSL) &amp; Site
-                    Owner accounts.
+                    Restricted to DSL &amp; Site Owner accounts.
                   </p>
                 ) : (
                   <>
@@ -4858,10 +4787,10 @@ export default function App() {
                         className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2"
                       >
                         <option value="child_welfare">
-                          Child Welfare / Concern Chronology
+                          Child Welfare / Concern
                         </option>
                         <option value="staff_allegation_2026">
-                          Staff / Volunteer Allegation of Harm (Sept 2026)
+                          Staff / Volunteer Allegation of Harm
                         </option>
                       </select>
 
@@ -4872,8 +4801,8 @@ export default function App() {
                         onChange={(e) => setSgInitials(e.target.value)}
                         placeholder={
                           sgRecordCategory === "staff_allegation_2026"
-                            ? "Child Initials Affected (Blank default)"
-                            : "Child Initials (Blank default)"
+                            ? "Child initials affected"
+                            : "Child initials"
                         }
                         className="w-full rounded-xl border border-stone-300 px-3 py-2"
                       />
@@ -4887,12 +4816,12 @@ export default function App() {
                             onChange={(e) =>
                               setSgAllegationSubject(e.target.value)
                             }
-                            placeholder="Person Subject of Allegation (Staff/Volunteer)"
+                            placeholder="Person subject of allegation"
                             className="w-full rounded-xl border border-rose-300 bg-rose-50/40 px-3 py-2"
                           />
                           <div>
                             <label className="block text-[10px] font-semibold text-rose-900 mb-0.5">
-                              Date Ofsted &amp; LADO Notified (Sept 2026 Duty)
+                              Date Ofsted &amp; LADO Notified
                             </label>
                             <input
                               type="date"
@@ -4909,7 +4838,7 @@ export default function App() {
                           type="text"
                           value={sgZone}
                           onChange={(e) => setSgZone(e.target.value)}
-                          placeholder="Injury / Body Location (Blank default)"
+                          placeholder="Injury / body location"
                           className="w-full rounded-xl border border-stone-300 px-3 py-2"
                         />
                       )}
@@ -4954,11 +4883,11 @@ export default function App() {
                 )}
               </div>
 
-              <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
+              <div className="rounded-2xl border border-stone-200/80 bg-white p-5 shadow-xs space-y-4">
                 <div>
                   <h2 className="text-sm font-bold text-stone-900 flex items-center gap-2">
                     <Icon name="shield" className="h-4 w-4 text-emerald-700" />
-                    Single Central Record (SCR — Sept 2026)
+                    Single Central Record (SCR)
                   </h2>
                 </div>
 
@@ -5142,24 +5071,13 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
+              <div className="rounded-2xl border border-stone-200/80 bg-white p-5 shadow-xs space-y-4">
                 <h2 className="text-sm font-bold text-stone-900 flex items-center gap-1.5">
                   <Icon name="file" className="h-4 w-4 text-stone-700" />
-                  Audit Trail &amp; DfE AI DPIA Notice
+                  Audit Trail
                 </h2>
 
-                <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3 text-xs space-y-1">
-                  <p className="font-bold text-indigo-950">
-                    DfE AI &amp; Digital Devices DPIA + Parent Privacy Notice
-                  </p>
-                  <p className="text-indigo-900 text-[11px]">
-                    AI SENCO &amp; Friday Family Digest run local deterministic
-                    playbooks by default (zero external LLM calls). Full
-                    surnames, DOBs, and DSL notes are never transmitted.
-                  </p>
-                </div>
-
-                <div className="space-y-2 max-h-[340px] overflow-y-auto">
+                <div className="space-y-2 max-h-[380px] overflow-y-auto">
                   {auditLogs.map((al) => (
                     <div
                       key={al.id}
