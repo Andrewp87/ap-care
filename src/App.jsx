@@ -190,26 +190,31 @@ function getSupabaseConfig() {
   const winEnv = typeof window !== "undefined" && window.__ENV__ ? window.__ENV__ : {};
   const runtimeEnv = gScope.__VITE_ENV__ || winEnv;
 
-  const url =
+  const rawUrl =
     runtimeEnv.VITE_SUPABASE_URL ||
     procEnv.VITE_SUPABASE_URL ||
     procEnv.NEXT_PUBLIC_SUPABASE_URL ||
     procEnv.REACT_APP_SUPABASE_URL ||
     winEnv.SUPABASE_URL ||
-    "";
-  const anonKey =
+    "https://znyvqgtzzfgwddvoixgd.supabase.co";
+  const url = String(rawUrl).trim().replace(/\/+$/, "");
+
+  const rawKey =
     runtimeEnv.VITE_SUPABASE_ANON_KEY ||
     procEnv.VITE_SUPABASE_ANON_KEY ||
     procEnv.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
     procEnv.REACT_APP_SUPABASE_ANON_KEY ||
     winEnv.SUPABASE_ANON_KEY ||
-    "";
-  const aiEndpoint =
+    "sb_publishable_SNS5TID7TmDhJV82uEy9vg_Jf0lRZ0Z";
+  const anonKey = String(rawKey).trim();
+
+  const aiEndpoint = String(
     runtimeEnv.VITE_AI_SENCO_ENDPOINT ||
-    procEnv.VITE_AI_SENCO_ENDPOINT ||
-    procEnv.NEXT_PUBLIC_AI_SENCO_ENDPOINT ||
-    winEnv.AI_SENCO_ENDPOINT ||
-    "";
+      procEnv.VITE_AI_SENCO_ENDPOINT ||
+      procEnv.NEXT_PUBLIC_AI_SENCO_ENDPOINT ||
+      winEnv.AI_SENCO_ENDPOINT ||
+      ""
+  ).trim();
 
   return { url, anonKey, aiEndpoint };
 }
@@ -999,9 +1004,11 @@ export default function App() {
 
       setCurrentUser(authenticatedUser);
       await loadTenantFromSupabase(authenticatedUser);
-    } catch {
+    } catch (err) {
       setAuthError(
-        "Unable to reach authentication server. Please check your internet connection."
+        `Unable to reach authentication server (${supabaseUrl || "no URL"}): ${
+          err?.message || "Network error"
+        }`
       );
     } finally {
       setAuthLoading(false);
