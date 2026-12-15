@@ -113,7 +113,10 @@ function getSupabaseConfig() {
 }
 
 function normalizeSupabaseUrl(rawValue) {
-  const trimmed = String(rawValue || "").trim().replace(/\/+$/, "");
+  const rawStr = String(rawValue || "").trim();
+  const mdMatch = rawStr.match(/\[?(https?:\/\/[a-z0-9-]+\.supabase\.co)\b/i);
+  const candidate = mdMatch ? mdMatch[1] : rawStr;
+  const trimmed = candidate.replace(/^["'<\s]+|["'>)\]\s]+$/g, "").replace(/\/+$/, "");
   if (!trimmed) return "";
   const withProtocol = /^https?:\/\//i.test(trimmed)
     ? trimmed
