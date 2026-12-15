@@ -48,6 +48,34 @@ const urlGlobal = gScope.URL || winGlobal?.URL || null;
 const blobCtor = gScope.Blob || winGlobal?.Blob || null;
 const navigatorGlobal = gScope.navigator || winGlobal?.navigator || null;
 
+// Enforce zero browser persistence (Issue #8: matches persistSession: false)
+const ZERO_STORAGE_AUTH_OPTIONS = Object.freeze({
+  persistSession: false,
+  autoRefreshToken: false,
+  detectSessionInUrl: false,
+});
+
+function wipeBrowserStorageAndAuthCookies() {
+  try {
+    winGlobal?.localStorage?.clear?.();
+  } catch {
+    // Ignore storage access errors in sandboxed iframes
+  }
+  try {
+    winGlobal?.sessionStorage?.clear?.();
+  } catch {
+    // Ignore storage access errors in sandboxed iframes
+  }
+  if (docGlobal?.cookie) {
+    docGlobal.cookie.split(";").forEach((rawCookie) => {
+      const name = rawCookie.split("=")[0]?.trim();
+      if (name && (name.startsWith("sb-") || name.includes("supabase") || name.includes("auth"))) {
+        docGlobal.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`;
+      }
+    });
+  }
+}
+
 const TERRITORIES = {
   england: { label: "England (EYFS / Ofsted)", ratios: { baby: 3, toddler: 4, preschool: 8 } },
   scotland: { label: "Scotland (Care Inspectorate)", ratios: { baby: 3, toddler: 5, preschool: 8 } },
@@ -104,46 +132,50 @@ function downloadCsvFile(filename, rows) {
 
 export default function APCareLiveApp() {
   const [sessionRole, setSessionRole] = useState("setting_manager_dsl");
+  const [isSessionLocked, setIsSessionLocked] = useState(false);
   const [activeTab, setActiveTab] = useState("manager_dashboard");
   const [territory, setTerritory] = useState("england");
   const [statusBanner, setStatusBanner] = useState(
-    "Inspection-ready mode active: live attendance sync, full immutable audit log, blank safeguarding defaults & masked PINs."
+    "Zero-storage mode active (persistSession: false): no tokens saved to localStorage, sessionStorage, or cookies."
   );
 
-  // Core Roster (Issue #1: Single source of truth for present/signed-out headcount)
+  // Core Roster, Rooms & Audit Trail State
+  const [rooms] = useState([
+    { id: "rm-baby", name: "Little Acorns (0–2s)", band: "baby", staffOnFloor: 2 },
+    { id: "rm-toddler", name: "Two-Year-Old Studio", band: "toddler", staffOnFloor: 2 },
+    { id: "rm-preschool", name: "Oak Explorers (3–5s)", band: "preschool", staffOnFloor: 2 },
+  ]);
+
   const [childrenRoster, setChildrenRoster] = useState([
     {
       id: "c-arthur",
       firstName: "Arthur",
       lastName: "Pendleton",
       room: "Two-Year-Old Studio",
-      ageBand: "toddler",
-      allergies: "Dairy (Carry EpiPen / Allergy Plan)",
-      pickupPin: "4829",
       isPresent: true,
-      lastAttendanceEvent: "Signed In at 08:15 (Morning Door)",
+      lastAttendanceEvent: "Signed In at 08:15 (Guardian PIN)",
+      allergies: "Dairy (Anaphylaxis — EpiPen in Red Box)",
+      pickupPin: "4829",
     },
     {
       id: "c-maya",
       firstName: "Maya",
-      lastName: "Lin",
-      room: "Pre-School Discovery",
-      ageBand: "preschool",
-      allergies: "None recorded",
-      pickupPin: "7310",
+      lastName: "Patel",
+      room: "Oak Explorers (3–5s)",
       isPresent: true,
-      lastAttendanceEvent: "Signed In at 08:30 (Morning Door)",
+      lastAttendanceEvent: "Signed In at 08:30 (Staff Register)",
+      allergies: "None recorded",
+      pickupPin: "7314",
     },
     {
       id: "c-leo",
       firstName: "Leo",
       lastName: "Okafor",
-      room: "Baby Nest",
-      ageBand: "baby",
-      allergies: "Egg (baked & raw)",
-      pickupPin: "9154",
+      room: "Little Acorns (0–2s)",
       isPresent: true,
-      lastAttendanceEvent: "Signed In at 08:45 (Morning Door)",
+      lastAttendanceEvent: "Signed In at 08:45 (Staff Register)",
+      allergies: "Sesame",
+      pickupPin: "9150",
     },
   ]);
 
@@ -151,53 +183,78 @@ export default function APCareLiveApp() {
   const [showSnapshot, setShowSnapshot] = useState(false);
   const [snapshotCopied, setSnapshotCopied] = useState(false);
 
-  // Rooms & Staff Counts
-  const [rooms, setRooms] = useState([
-    { id: "r-baby", name: "Baby Nest", band: "baby", staffOnFloor: 2 },
-    { id: "r-toddler", name: "Two-Year-Old Studio", band: "toddler", staffOnFloor: 2 },
-    { id: "r-preschool", name: "Pre-School Discovery", band: "preschool", staffOnFloor: 2 },
-  ]);
-
-  // Issue #2: Comprehensive Immutable Audit Log (every action writes here)
   const [auditLogs, setAuditLogs] = useState([
     {
       id: "aud-init-1",
-      timestamp: "2026-12-15 08:15:00",
-      actor: "Emma Lee (Manager / DSL)",
+      timestamp: "2026-12-15 08:15",
       category: "Attendance & Fire Register",
-      action: "Morning register opened; 3 children signed in across 3 rooms",
-      legalBasis: "EYFS Safeguarding & Welfare — Daily Register",
-      hash: "9F3A1C7E2B40",
+      action: "Arthur Pendleton signed in via Guardian PIN at 08:15",
+      actor: "Emma Lee (Manager / DSL)",
+      legalBasis: "EYFS Safeguarding & Welfare — Daily Attendance & Fire Register",
+      hash: "9f84c2e1",
+    },
+    {
+      id: "aud-init-2",
+      timestamp: "2026-12-15 08:30",
+      category: "Attendance & Fire Register",
+      action: "Maya Patel signed in via Staff Register at 08:30",
+      actor: "Emma Lee (Manager / DSL)",
+      legalBasis: "EYFS Safeguarding & Welfare — Daily Attendance & Fire Register",
+      hash: "4b71a9d0",
     },
   ]);
 
   function appendAudit(category, action, legalBasis) {
     const now = new Date();
-    const stamp = `${now.toISOString().slice(0, 10)} ${now.toTimeString().slice(0, 8)}`;
+    const stamp = `${now.toISOString().slice(0, 10)} ${now.toTimeString().slice(0, 5)}`;
     const hash = Math.abs(
-      Array.from(`${stamp}|${category}|${action}`).reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) | 0, 7)
+      `${stamp}|${category}|${action}`.split("").reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) | 0, 7)
     )
       .toString(16)
-      .toUpperCase()
       .padStart(8, "0");
+    const actorLabel =
+      sessionRole === "setting_manager_dsl"
+        ? "Manager / DSL"
+        : sessionRole === "floor_practitioner"
+        ? "Floor Practitioner"
+        : "Parent / Guardian";
 
     setAuditLogs((prev) => [
       {
-        id: `aud-${Date.now()}-${prev.length + 1}`,
+        id: `aud-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         timestamp: stamp,
-        actor:
-          sessionRole === "guardian"
-            ? "Parent / Guardian"
-            : sessionRole === "candidate"
-            ? "Bank Practitioner"
-            : "Emma Lee (Manager / DSL)",
         category,
         action,
+        actor: actorLabel,
         legalBasis,
         hash,
       },
       ...prev,
     ]);
+  }
+
+  useEffect(() => {
+    wipeBrowserStorageAndAuthCookies();
+  }, []);
+
+  function handleLockAndWipeSession() {
+    wipeBrowserStorageAndAuthCookies();
+    setShowSnapshot(false);
+    setPinInput("");
+    setPinError("");
+    setIsSessionLocked(true);
+    appendAudit(
+      "Session & Device Security",
+      "Session locked and browser storage wiped (persistSession: false)",
+      "UK GDPR & ICO Shared Device Safeguarding"
+    );
+  }
+
+  function handleResumeInMemorySession(role) {
+    wipeBrowserStorageAndAuthCookies();
+    setSessionRole(role);
+    setIsSessionLocked(false);
+    setStatusBanner("Signed in using pure in-memory session (zero browser storage). Reloading or locking clears session.");
   }
 
   // Issue #1 & #4: PIN-Verified Sign-Out & Live Attendance Sync
@@ -575,6 +632,54 @@ export default function APCareLiveApp() {
     }
   }
 
+  if (isSessionLocked) {
+    return (
+      <div className="min-h-screen bg-stone-100 text-stone-900 font-sans flex items-center justify-center p-4">
+        <div className="w-full max-w-md rounded-2xl bg-white border border-stone-200 shadow-sm p-6 space-y-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-emerald-800 text-white flex items-center justify-center font-bold text-sm">
+              AP
+            </div>
+            <div>
+              <h1 className="text-base font-bold text-stone-900">AP Care — Shared Device Sign-In</h1>
+              <p className="text-xs text-stone-500">{APP_VERSION} · Zero Browser Storage Enforced</p>
+            </div>
+          </div>
+          <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-950 space-y-1">
+            <p className="font-semibold">Zero Browser Storage Active (persistSession: false)</p>
+            <p className="text-emerald-900">
+              All localStorage, sessionStorage, and auth cookies have been wiped. Sessions exist strictly in RAM and clear automatically on reload or tab close.
+            </p>
+          </div>
+          <div className="space-y-2">
+            <p className="text-xs font-semibold text-stone-700">Start an In-Memory Session:</p>
+            <button
+              type="button"
+              onClick={() => handleResumeInMemorySession("setting_manager_dsl")}
+              className="w-full rounded-xl bg-stone-900 hover:bg-stone-800 text-white py-2.5 text-xs font-semibold"
+            >
+              Sign In as Manager &amp; DSL
+            </button>
+            <button
+              type="button"
+              onClick={() => handleResumeInMemorySession("floor_practitioner")}
+              className="w-full rounded-xl border border-stone-300 bg-white hover:bg-stone-50 text-stone-800 py-2 text-xs font-semibold"
+            >
+              Sign In as Floor Practitioner
+            </button>
+            <button
+              type="button"
+              onClick={() => handleResumeInMemorySession("guardian")}
+              className="w-full rounded-xl border border-stone-300 bg-white hover:bg-stone-50 text-stone-800 py-2 text-xs font-semibold"
+            >
+              Sign In as Parent / Guardian
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-stone-100 text-stone-900 font-sans">
       {/* Top Header */}
@@ -627,6 +732,16 @@ export default function APCareLiveApp() {
               <option value="floor_practitioner">Role: Floor Practitioner</option>
               <option value="guardian">Role: Parent / Guardian</option>
             </select>
+
+            <button
+              type="button"
+              onClick={handleLockAndWipeSession}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white px-3 py-1.5 text-xs font-semibold"
+              title={`Auth config: persistSession=${String(ZERO_STORAGE_AUTH_OPTIONS.persistSession)}`}
+            >
+              <UiIcon name="logout" className="w-3.5 h-3.5" />
+              Lock &amp; Wipe Session
+            </button>
           </div>
         </div>
       </header>
