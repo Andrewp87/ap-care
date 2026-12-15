@@ -37,7 +37,7 @@ import {
   Globe,
 } from "lucide-react";
 
-const APP_VERSION = "4.8.3-EYFS-2026-SAFER-SLEEP";
+const APP_VERSION = "4.8.4-EYFS-MAR-CONSENT";
 
 const COT_TYPES_UNDER_12M = [
   "Standard Cot",
@@ -368,11 +368,30 @@ export default function App() {
   const [newAccidentInjury, setNewAccidentInjury] = useState("");
   const [newAccidentFirstAid, setNewAccidentFirstAid] = useState("");
 
+  // Medication Administration Record (EYFS Statutory Framework: Written Parental Consent + Same-Day Notification)
+  const [medicationConsents, setMedicationConsents] = useState([]);
+  const [newConsentChildId, setNewConsentChildId] = useState("");
+  const [newConsentMedName, setNewConsentMedName] = useState("");
+  const [newConsentDose, setNewConsentDose] = useState("");
+  const [newConsentReason, setNewConsentReason] = useState("");
+  const [newConsentStartDate, setNewConsentStartDate] = useState(() =>
+    new Date().toISOString().slice(0, 10)
+  );
+  const [newConsentEndDate, setNewConsentEndDate] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 7);
+    return d.toISOString().slice(0, 10);
+  });
+  const [newConsentParentSig, setNewConsentParentSig] = useState("");
+
   const [medicationLogs, setMedicationLogs] = useState([]);
   const [newMedChildId, setNewMedChildId] = useState("");
-  const [newMedName, setNewMedName] = useState("");
-  const [newMedDosage, setNewMedDosage] = useState("");
+  const [selectedConsentId, setSelectedConsentId] = useState("");
+  const [newMedTimeGiven, setNewMedTimeGiven] = useState(() =>
+    new Date().toTimeString().slice(0, 5)
+  );
   const [newMedWitness, setNewMedWitness] = useState("");
+  const [newMedParentToldNow, setNewMedParentToldNow] = useState(false);
 
   // Framework, Observations, ILPs (APDR) & Provision Mapping
   const [frameworkMode, setFrameworkMode] = useState("birth_to_5_matters");
@@ -763,6 +782,7 @@ export default function App() {
         setNewLogChildId(firstChildId);
         setNewSleepChildId(firstChildId);
         setNewAccidentChildId(firstChildId);
+        setNewConsentChildId(firstChildId);
         setNewMedChildId(firstChildId);
         setObsChildId(firstChildId);
         setIlpChildId(firstChildId);
@@ -770,21 +790,48 @@ export default function App() {
         setDigestChildId(firstChildId);
         setNewChildRoomId(resolvedRooms[0]?.id || "r-baby");
 
+        // Restore persisted Written Parental Medication Consents from daily_logs
+        const parsedConsents = (dbLogs || [])
+          .filter((l) => l.log_type === "Medication Consent" && l.child_id)
+          .map((l) => {
+            const raw = String(l.note || "");
+            const medMatch = raw.match(/Medicine:\s*([^|]+)/i);
+            const doseMatch = raw.match(/Dose:\s*([^|]+)/i);
+            const reasonMatch = raw.match(/Reason:\s*([^|]+)/i);
+            const datesMatch = raw.match(/Dates:\s*([0-9-]+)\s*to\s*([0-9-]+)/i);
+            const sigMatch = raw.match(/Parent Signature:\s*(.+)$/i);
+            const ch = mappedChildren.find((mc) => mc.id === l.child_id);
+            return {
+              id: l.id,
+              childId: l.child_id,
+              childLabel: ch ? `${ch.firstName} ${ch.lastName}` : "Child",
+              medicationName: medMatch ? medMatch[1].trim() : "Prescribed Medicine",
+              authorisedDose: doseMatch ? doseMatch[1].trim() : "As prescribed",
+              reason: reasonMatch ? reasonMatch[1].trim() : "Parental request",
+              startDate: datesMatch ? datesMatch[1].trim() : "2026-01-01",
+              endDate: datesMatch ? datesMatch[2].trim() : "2027-12-31",
+              parentSignature: sigMatch ? sigMatch[1].trim() : "Signed on file",
+            };
+          });
+        setMedicationConsents(parsedConsents);
+
         setDailyLogs(
-          (dbLogs || []).map((l) => ({
-            id: l.id,
-            childId: l.child_id,
-            childName:
-              mappedChildren.find((mc) => mc.id === l.child_id)?.firstName ||
-              "Child",
-            type: l.log_type,
-            note: l.note,
-            time: new Date(l.created_at).toLocaleTimeString([], {
-              hour: "2-digit",
-              minute: "2-digit",
-            }),
-            by: "Practitioner",
-          }))
+          (dbLogs || [])
+            .filter((l) => l.log_type !== "Medication Consent")
+            .map((l) => ({
+              id: l.id,
+              childId: l.child_id,
+              childName:
+                mappedChildren.find((mc) => mc.id === l.child_id)?.firstName ||
+                "Child",
+              type: l.log_type,
+              note: l.note,
+              time: new Date(l.created_at).toLocaleTimeString([], {
+                hour: "2-digit",
+                minute: "2-digit",
+              }),
+              by: "Practitioner",
+            }))
         );
 
         setSleepLogs(
@@ -824,18 +871,26 @@ export default function App() {
         );
 
         setMedicationLogs(
-          (dbMeds || []).map((m) => ({
-            id: m.id,
-            childLabel: m.child_label,
-            medicationName: m.medication_name,
-            dosage: m.dosage,
-            administeredBy: m.administered_by,
-            witnessedBy: m.witnessed_by,
-            time: new Date(m.created_at).toLocaleTimeString([], {
-              hour: "2-digit",
-              minute: "2-digit",
-            }),
-          }))
+          (dbMeds || []).map((m) => {
+            const witnessStr = String(m.witnessed_by || "");
+            const toldMatch = witnessStr.match(/Parent Told:\s*([^|]+)/i);
+            const cleanWitness = witnessStr.split("|")[0]?.trim() || "";
+            return {
+              id: m.id,
+              childLabel: m.child_label,
+              medicationName: m.medication_name,
+              dosage: m.dosage,
+              administeredBy: m.administered_by,
+              witnessedBy: cleanWitness,
+              parentInformedAt: toldMatch
+                ? toldMatch[1].trim()
+                : "Pending — Inform Same Day",
+              time: new Date(m.created_at).toLocaleTimeString([], {
+                hour: "2-digit",
+                minute: "2-digit",
+              }),
+            };
+          })
         );
 
         setIlpPlans(
@@ -1108,6 +1163,7 @@ export default function App() {
     setDailyLogs([]);
     setSleepLogs([]);
     setAccidentReports([]);
+    setMedicationConsents([]);
     setMedicationLogs([]);
     setIlpPlans([]);
     setChildObservations([]);
@@ -1454,6 +1510,7 @@ export default function App() {
       setNewLogChildId(createdChild.id);
       setNewSleepChildId(createdChild.id);
       setNewAccidentChildId(createdChild.id);
+      setNewConsentChildId(createdChild.id);
       setNewMedChildId(createdChild.id);
       setObsChildId(createdChild.id);
       setIlpChildId(createdChild.id);
@@ -1957,62 +2014,216 @@ export default function App() {
     }
   };
 
-  // Two-Witness Medication Log
-  const handleAddMedication = async (e) => {
+  // EYFS Statutory Medication Consent Record (Prerequisite before any dose can be logged)
+  const handleAddMedicationConsent = async (e) => {
     e.preventDefault();
     if (
-      !newMedName.trim() ||
-      !newMedDosage.trim() ||
-      !newMedWitness.trim() ||
+      !newConsentMedName.trim() ||
+      !newConsentDose.trim() ||
+      !newConsentReason.trim() ||
+      !newConsentParentSig.trim() ||
       !activeSetting?.id
-    )
+    ) {
       return;
+    }
     const child =
-      childrenRoster.find((c) => c.id === newMedChildId) || childrenRoster[0];
+      activeChildrenRoster.find((c) => c.id === newConsentChildId) ||
+      activeChildrenRoster[0];
+    if (!child) {
+      setStatusBanner("Please enrol a child first before recording medication consent.");
+      return;
+    }
+
+    const childLabel = `${child.firstName} ${child.lastName}`;
+    const consentSummary = `Medicine: ${newConsentMedName.trim()} | Dose: ${newConsentDose.trim()} | Reason: ${newConsentReason.trim()} | Dates: ${newConsentStartDate} to ${newConsentEndDate} | Parent Signature: ${newConsentParentSig.trim()}`;
+
+    let insertedId = `mc-${Date.now()}`;
+    try {
+      const inserted = await supabaseFetch("/rest/v1/daily_logs", {
+        method: "POST",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_id: child.id,
+          logged_by: currentUser.id,
+          log_type: "Medication Consent",
+          note: consentSummary,
+          statutory_basis: "EYFS Statutory Framework — Written Parental Permission for Medicines",
+        }),
+      });
+      if (Array.isArray(inserted) && inserted[0]?.id) {
+        insertedId = inserted[0].id;
+      }
+    } catch (err) {
+      setStatusBanner(`Database save failed (Medication Consent): ${err.message}`);
+      return;
+    }
+
+    const newConsent = {
+      id: insertedId,
+      childId: child.id,
+      childLabel,
+      medicationName: newConsentMedName.trim(),
+      authorisedDose: newConsentDose.trim(),
+      reason: newConsentReason.trim(),
+      startDate: newConsentStartDate,
+      endDate: newConsentEndDate,
+      parentSignature: newConsentParentSig.trim(),
+    };
+
+    setMedicationConsents((prev) => [newConsent, ...prev]);
+    setNewMedChildId(child.id);
+    setSelectedConsentId(newConsent.id);
+    setNewConsentMedName("");
+    setNewConsentDose("");
+    setNewConsentReason("");
+    setNewConsentParentSig("");
+    setStatusBanner(
+      `Written parental consent recorded for ${childLabel} (${newConsent.medicationName}) signed by ${newConsent.parentSignature}.`
+    );
+    await appendAudit(
+      "Medication Consent (EYFS)",
+      `Recorded written parental consent for ${childLabel}: ${newConsent.medicationName} (${newConsent.authorisedDose}), signed by ${newConsent.parentSignature}`,
+      "EYFS Statutory Framework — Administering Medicines"
+    );
+  };
+
+  // Consent-Gated Medication Administration Record (MAR) + Same-Day Parent Notification
+  const handleAddMedication = async (e) => {
+    e.preventDefault();
+    if (!activeSetting?.id) return;
+
+    const child =
+      activeChildrenRoster.find((c) => c.id === newMedChildId) ||
+      activeChildrenRoster[0];
     if (!child) {
       setStatusBanner("Please enrol a child first before logging medication.");
       return;
     }
 
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const validConsentsForChild = medicationConsents.filter(
+      (c) =>
+        c.childId === child.id &&
+        (!c.startDate || c.startDate <= todayIso) &&
+        (!c.endDate || c.endDate >= todayIso)
+    );
+    const activeConsent =
+      validConsentsForChild.find((c) => c.id === selectedConsentId) ||
+      validConsentsForChild[0];
+
+    if (!activeConsent) {
+      setStatusBanner(
+        `EYFS Statutory Block: No active written parental consent exists for ${child.firstName} ${child.lastName}. Record written parental permission first.`
+      );
+      return;
+    }
+
     const childLabel = `${child.firstName} ${child.lastName}`;
+    const timeGivenStr =
+      newMedTimeGiven.trim() ||
+      new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const witnessClean = newMedWitness.trim() || "Sole Practitioner (Consent Verified)";
+    const parentToldStatus = newMedParentToldNow
+      ? `Informed at ${timeGivenStr} ✓`
+      : "Pending — Inform Same Day";
+
+    const dbDosageField = `${activeConsent.authorisedDose} · Given ${timeGivenStr} · Consent: ${activeConsent.parentSignature}`;
+    const dbWitnessField = `${witnessClean} | Parent Told: ${parentToldStatus}`;
+
+    let insertedId = `mar-${Date.now()}`;
     try {
-      await supabaseFetch("/rest/v1/medication_logs", {
+      const inserted = await supabaseFetch("/rest/v1/medication_logs", {
         method: "POST",
+        headers: { Prefer: "return=representation" },
         body: JSON.stringify({
           setting_id: activeSetting.id,
           child_id: child.id,
           child_label: childLabel,
-          medication_name: newMedName.trim(),
-          dosage: newMedDosage.trim(),
+          medication_name: activeConsent.medicationName,
+          dosage: dbDosageField,
           administered_by: currentUser?.name || "Key Person",
-          witnessed_by: newMedWitness.trim(),
+          witnessed_by: dbWitnessField,
         }),
       });
+      if (Array.isArray(inserted) && inserted[0]?.id) {
+        insertedId = inserted[0].id;
+      }
     } catch (err) {
       setStatusBanner(`Database save failed (Medication MAR): ${err.message}`);
       return;
     }
 
     const med = {
-      id: `mar-${Date.now()}`,
+      id: insertedId,
       childLabel,
-      medicationName: newMedName.trim(),
-      dosage: newMedDosage.trim(),
+      medicationName: activeConsent.medicationName,
+      dosage: dbDosageField,
       administeredBy: currentUser?.name || "Key Person",
-      witnessedBy: newMedWitness.trim(),
-      time: new Date().toLocaleTimeString([], {
-        hour: "2-digit",
-        minute: "2-digit",
-      }),
+      witnessedBy: witnessClean,
+      parentInformedAt: parentToldStatus,
+      time: timeGivenStr,
     };
     setMedicationLogs((prev) => [med, ...prev]);
-    setNewMedName("");
-    setNewMedDosage("");
-    setStatusBanner(`Two-witness MAR entry saved for ${med.childLabel}.`);
+    setNewMedWitness("");
+    setNewMedParentToldNow(false);
+    setStatusBanner(
+      `MAR dose recorded for ${med.childLabel} (${med.medicationName} at ${timeGivenStr}) under signed consent from ${activeConsent.parentSignature}.`
+    );
     await appendAudit(
-      "Medication MAR",
-      `${med.medicationName} (${med.dosage}) given to ${med.childLabel}`,
-      "EYFS 3.46 Medicines"
+      "Medication MAR (EYFS)",
+      `${med.medicationName} (${activeConsent.authorisedDose}) given to ${med.childLabel} at ${timeGivenStr} under consent (${activeConsent.parentSignature}); Parent notification: ${parentToldStatus}`,
+      "EYFS Statutory Framework — Administering Medicines"
+    );
+  };
+
+  const handleMarkParentInformedMed = async (medEntry) => {
+    const informedTime = new Date().toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    const nextParentStatus = `Informed at ${informedTime} ✓`;
+    const nextDbWitness = `${medEntry.witnessedBy} | Parent Told: ${nextParentStatus}`;
+
+    try {
+      if (!String(medEntry.id).startsWith("mar-")) {
+        await supabaseFetch(
+          `/rest/v1/medication_logs?id=eq.${encodeURIComponent(medEntry.id)}`,
+          {
+            method: "PATCH",
+            body: JSON.stringify({ witnessed_by: nextDbWitness }),
+          }
+        );
+      }
+      if (activeSetting?.id && currentUser?.id) {
+        await supabaseFetch("/rest/v1/messages", {
+          method: "POST",
+          body: JSON.stringify({
+            setting_id: activeSetting.id,
+            sender_id: currentUser.id,
+            sender_name: `${currentUser.name} (MAR Notice)`,
+            sender_role: currentUser.role,
+            message_text: `Same-day EYFS Medication Notification: ${medEntry.childLabel} was given ${medEntry.medicationName} (${medEntry.dosage}) at ${medEntry.time}.`,
+          }),
+        }).catch(() => {});
+      }
+    } catch (err) {
+      setStatusBanner(`Could not update parent notification: ${err.message}`);
+      return;
+    }
+
+    setMedicationLogs((prev) =>
+      prev.map((m) =>
+        m.id === medEntry.id ? { ...m, parentInformedAt: nextParentStatus } : m
+      )
+    );
+    setStatusBanner(
+      `Recorded same-day parent notification for ${medEntry.childLabel} at ${informedTime}.`
+    );
+    await appendAudit(
+      "Medication Parent Notification",
+      `Parent/carer informed at ${informedTime} regarding ${medEntry.medicationName} given to ${medEntry.childLabel}`,
+      "EYFS Statutory Framework — Same-Day Parent Notification"
     );
   };
 
@@ -4827,6 +5038,21 @@ export default function App() {
             ? COT_TYPES_UNDER_12M
             : COT_TYPES_OVER_12M;
 
+          const todayIso = new Date().toISOString().slice(0, 10);
+          const selectedMedChild =
+            activeChildrenRoster.find((c) => c.id === newMedChildId) ||
+            activeChildrenRoster[0];
+          const activeConsentsForMedChild = medicationConsents.filter(
+            (c) =>
+              c.childId === selectedMedChild?.id &&
+              (!c.startDate || c.startDate <= todayIso) &&
+              (!c.endDate || c.endDate >= todayIso)
+          );
+          const currentSelectedConsent =
+            activeConsentsForMedChild.find((c) => c.id === selectedConsentId) ||
+            activeConsentsForMedChild[0] ||
+            null;
+
           return (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
@@ -5113,20 +5339,21 @@ export default function App() {
               </div>
             </div>
 
+            {/* COLUMN 2: PAEDIATRIC FIRST AID & ACCIDENT REGISTER */}
             <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
               <div className="flex items-center gap-2">
-                <Stethoscope className="h-4 w-4 text-emerald-700" />
+                <HeartPulse className="h-4 w-4 text-rose-700" />
                 <h2 className="text-sm font-bold text-stone-900">
-                  Two-Witness Medication (MAR)
+                  Paediatric First Aid &amp; Accidents
                 </h2>
               </div>
-              <form onSubmit={handleAddMedication} className="space-y-2.5">
+              <form onSubmit={handleAddAccident} className="space-y-2.5">
                 <select
-                  value={newMedChildId}
-                  onChange={(e) => setNewMedChildId(e.target.value)}
+                  value={newAccidentChildId}
+                  onChange={(e) => setNewAccidentChildId(e.target.value)}
                   className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs bg-white"
                 >
-                  {childrenRoster.map((c) => (
+                  {activeChildrenRoster.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.firstName} {c.lastName}
                     </option>
@@ -5135,60 +5362,298 @@ export default function App() {
                 <input
                   type="text"
                   required
-                  value={newMedName}
-                  onChange={(e) => setNewMedName(e.target.value)}
-                  placeholder="Medication name (e.g. Calpol / Inhaler)"
+                  value={newAccidentInjury}
+                  onChange={(e) => setNewAccidentInjury(e.target.value)}
+                  placeholder="Exact injury & location (e.g. Small graze on left knee in garden)"
                   className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
                 />
+                <input
+                  type="text"
+                  required
+                  value={newAccidentFirstAid}
+                  onChange={(e) => setNewAccidentFirstAid(e.target.value)}
+                  placeholder="First aid given & who witnessed"
+                  className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                />
+                <button
+                  type="submit"
+                  className="w-full rounded-xl bg-rose-700 hover:bg-rose-800 text-white font-semibold py-2 text-xs"
+                >
+                  Record Accident &amp; Notify Parent
+                </button>
+              </form>
+
+              <div className="space-y-2.5 pt-2 max-h-[420px] overflow-y-auto">
+                {accidentReports.length === 0 ? (
+                  <p className="text-xs text-stone-500 italic">
+                    No accidents or incidents logged today.
+                  </p>
+                ) : (
+                  accidentReports.map((a) => (
+                    <div
+                      key={a.id}
+                      className="rounded-xl border border-rose-100 bg-rose-50/60 p-3 text-xs space-y-1.5"
+                    >
+                      <div className="flex justify-between font-semibold text-stone-900">
+                        <span>{a.childLabel}</span>
+                        <span>{a.time}</span>
+                      </div>
+                      <p className="text-stone-800">{a.injurySummary}</p>
+                      <p className="text-stone-600">
+                        First Aid: {a.firstAidGiven}
+                      </p>
+                      {a.guardianSigned ? (
+                        <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
+                          <CheckCircle2 className="h-3.5 w-3.5" /> Signed by{" "}
+                          {a.signedByName}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleSignAccident(a.id)}
+                          className="rounded-lg bg-amber-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-800"
+                        >
+                          Parent Sign-Off ✓
+                        </button>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+
+            {/* COLUMN 3: EYFS MEDICATION CONSENT & ADMINISTRATION RECORD (MAR) */}
+            <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Stethoscope className="h-4 w-4 text-emerald-700" />
+                  <h2 className="text-sm font-bold text-stone-900">
+                    Medication Consent &amp; MAR
+                  </h2>
+                </div>
+                <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-900">
+                  EYFS 3.55
+                </span>
+              </div>
+
+              {/* STEP 1: WRITTEN PARENTAL CONSENT PREREQUISITE */}
+              <form
+                onSubmit={handleAddMedicationConsent}
+                className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 space-y-2"
+              >
+                <p className="text-[11px] font-bold text-amber-950">
+                  1. Written Parental Consent (Required Before Any Dose)
+                </p>
+                <select
+                  value={newConsentChildId}
+                  onChange={(e) => setNewConsentChildId(e.target.value)}
+                  className="w-full rounded-xl border border-stone-300 px-2.5 py-1.5 text-xs bg-white"
+                >
+                  {activeChildrenRoster.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      Child: {c.firstName} {c.lastName}
+                    </option>
+                  ))}
+                </select>
                 <div className="grid grid-cols-2 gap-2">
                   <input
                     type="text"
                     required
-                    value={newMedDosage}
-                    onChange={(e) => setNewMedDosage(e.target.value)}
-                    placeholder="Dosage (e.g. 5ml)"
-                    className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                    value={newConsentMedName}
+                    onChange={(e) => setNewConsentMedName(e.target.value)}
+                    placeholder="Medicine name (e.g. Calpol)"
+                    className="w-full rounded-xl border border-stone-300 px-2.5 py-1.5 text-xs bg-white"
                   />
                   <input
                     type="text"
                     required
-                    value={newMedWitness}
-                    onChange={(e) => setNewMedWitness(e.target.value)}
-                    placeholder="2nd Staff Witness"
-                    className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                    value={newConsentDose}
+                    onChange={(e) => setNewConsentDose(e.target.value)}
+                    placeholder="Authorised dose (e.g. 5ml)"
+                    className="w-full rounded-xl border border-stone-300 px-2.5 py-1.5 text-xs bg-white"
                   />
                 </div>
+                <input
+                  type="text"
+                  required
+                  value={newConsentReason}
+                  onChange={(e) => setNewConsentReason(e.target.value)}
+                  placeholder="Reason / condition (e.g. Fever > 38°C / Prescribed antibiotic)"
+                  className="w-full rounded-xl border border-stone-300 px-2.5 py-1.5 text-xs bg-white"
+                />
+                <div className="grid grid-cols-2 gap-2 text-[10px] text-stone-600">
+                  <div>
+                    <label className="block mb-0.5">Valid From</label>
+                    <input
+                      type="date"
+                      required
+                      value={newConsentStartDate}
+                      onChange={(e) => setNewConsentStartDate(e.target.value)}
+                      className="w-full rounded-xl border border-stone-300 px-2 py-1 text-xs bg-white text-stone-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block mb-0.5">Valid Until</label>
+                    <input
+                      type="date"
+                      required
+                      value={newConsentEndDate}
+                      onChange={(e) => setNewConsentEndDate(e.target.value)}
+                      className="w-full rounded-xl border border-stone-300 px-2 py-1 text-xs bg-white text-stone-900"
+                    />
+                  </div>
+                </div>
+                <input
+                  type="text"
+                  required
+                  value={newConsentParentSig}
+                  onChange={(e) => setNewConsentParentSig(e.target.value)}
+                  placeholder="Parent / Carer Written Signature (Full Name)"
+                  className="w-full rounded-xl border border-stone-300 px-2.5 py-1.5 text-xs bg-white"
+                />
                 <button
                   type="submit"
-                  className="w-full rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold py-2 text-xs"
+                  className="w-full rounded-xl bg-amber-800 hover:bg-amber-900 text-white font-semibold py-1.5 text-xs"
                 >
-                  Record Witnessed Dose
+                  Save Written Parental Consent ✓
                 </button>
               </form>
 
-              <div className="space-y-2.5 pt-2">
+              {/* STEP 2: CONSENT-GATED DOSE ADMINISTRATION LOG */}
+              <form onSubmit={handleAddMedication} className="space-y-2.5 pt-1">
+                <p className="text-[11px] font-bold text-stone-800">
+                  2. Log Administered Dose (Requires Active Consent Above)
+                </p>
+                <select
+                  value={newMedChildId}
+                  onChange={(e) => {
+                    setNewMedChildId(e.target.value);
+                    setSelectedConsentId("");
+                  }}
+                  className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs bg-white"
+                >
+                  {activeChildrenRoster.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.firstName} {c.lastName}
+                    </option>
+                  ))}
+                </select>
+
+                {activeConsentsForMedChild.length === 0 ? (
+                  <div className="rounded-xl border border-rose-200 bg-rose-50 p-2.5 text-[11px] text-rose-900">
+                    <strong>Blocked by EYFS Rule:</strong> No valid written
+                    parental consent on file for{" "}
+                    {selectedMedChild?.firstName || "this child"}. Save written
+                    parental permission in Step 1 first.
+                  </div>
+                ) : (
+                  <>
+                    <select
+                      value={currentSelectedConsent?.id || ""}
+                      onChange={(e) => setSelectedConsentId(e.target.value)}
+                      className="w-full rounded-xl border border-emerald-300 bg-emerald-50/60 px-3 py-2 text-xs font-medium text-emerald-950"
+                    >
+                      {activeConsentsForMedChild.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          Consent: {c.medicationName} ({c.authorisedDose}) ·
+                          Signed: {c.parentSignature} (to {c.endDate})
+                        </option>
+                      ))}
+                    </select>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[10px] font-semibold text-stone-600 mb-0.5">
+                          Time Given
+                        </label>
+                        <input
+                          type="time"
+                          required
+                          value={newMedTimeGiven}
+                          onChange={(e) => setNewMedTimeGiven(e.target.value)}
+                          className="w-full rounded-xl border border-stone-300 px-2.5 py-1.5 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-semibold text-stone-600 mb-0.5">
+                          2nd Witness (Best Practice)
+                        </label>
+                        <input
+                          type="text"
+                          value={newMedWitness}
+                          onChange={(e) => setNewMedWitness(e.target.value)}
+                          placeholder="Optional witness name"
+                          className="w-full rounded-xl border border-stone-300 px-2.5 py-1.5 text-xs"
+                        />
+                      </div>
+                    </div>
+                    <label className="flex items-center gap-2 text-xs text-stone-700">
+                      <input
+                        type="checkbox"
+                        checked={newMedParentToldNow}
+                        onChange={(e) =>
+                          setNewMedParentToldNow(e.target.checked)
+                        }
+                      />
+                      Parent / carer already informed of this dose today ✓
+                    </label>
+                    <button
+                      type="submit"
+                      className="w-full rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold py-2 text-xs"
+                    >
+                      Record Consented Dose
+                    </button>
+                  </>
+                )}
+              </form>
+
+              <div className="space-y-2.5 pt-2 max-h-[300px] overflow-y-auto">
                 {medicationLogs.length === 0 ? (
                   <p className="text-xs text-stone-500 italic">
                     No medication doses recorded yet.
                   </p>
                 ) : (
-                  medicationLogs.map((m) => (
-                    <div
-                      key={m.id}
-                      className="rounded-xl border border-emerald-100 bg-emerald-50/60 p-3 text-xs"
-                    >
-                      <div className="flex justify-between font-semibold text-stone-900">
-                        <span>{m.childLabel}</span>
-                        <span>{m.time}</span>
+                  medicationLogs.map((m) => {
+                    const isParentInformed = String(
+                      m.parentInformedAt || ""
+                    ).includes("Informed");
+                    return (
+                      <div
+                        key={m.id}
+                        className="rounded-xl border border-emerald-100 bg-emerald-50/60 p-3 text-xs space-y-1"
+                      >
+                        <div className="flex justify-between font-semibold text-stone-900">
+                          <span>{m.childLabel}</span>
+                          <span>Given {m.time}</span>
+                        </div>
+                        <p className="font-medium text-emerald-950">
+                          {m.medicationName} · {m.dosage}
+                        </p>
+                        <p className="text-stone-600">
+                          By: {m.administeredBy} · {m.witnessedBy}
+                        </p>
+                        <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              isParentInformed
+                                ? "bg-emerald-100 text-emerald-900"
+                                : "bg-amber-100 text-amber-950"
+                            }`}
+                          >
+                            Parent: {m.parentInformedAt}
+                          </span>
+                          {!isParentInformed && (
+                            <button
+                              type="button"
+                              onClick={() => handleMarkParentInformedMed(m)}
+                              className="rounded-lg bg-stone-900 text-white px-2 py-0.5 text-[10px] font-semibold hover:bg-stone-800"
+                            >
+                              Mark Parent Informed ✓
+                            </button>
+                          )}
+                        </div>
                       </div>
-                      <p className="font-medium text-emerald-950 mt-1">
-                        {m.medicationName} · {m.dosage}
-                      </p>
-                      <p className="text-stone-600 mt-0.5">
-                        Given by: {m.administeredBy} · Witnessed: {m.witnessedBy}
-                      </p>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
             </div>
