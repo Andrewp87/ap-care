@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from "react";
 
-const APP_VERSION = "4.9.1-EYFS-2026-FULL-COMPLIANCE";
+const APP_VERSION = "4.9.2-CHILD-AND-STAFF-PROFILES";
 const WEEKDAYS_LIST = ["Mon", "Tue", "Wed", "Thu", "Fri"];
 const QUALIFICATION_LEVELS = [
   "Level 3+ Early Years",
@@ -404,6 +404,9 @@ export default function App() {
 
   // Consolidated Child Profile Drawer/Modal State
   const [profileChildId, setProfileChildId] = useState(null);
+
+  // Staff Vetting & Qualification Profile Modal State (4.9.2)
+  const [profileStaffId, setProfileStaffId] = useState(null);
 
   // Edit Child Modal State
   const [editingChild, setEditingChild] = useState(null);
@@ -896,6 +899,7 @@ export default function App() {
     setRevealedInitialPin(null);
     setShowInitialPinDigits(false);
     setProfileChildId(null);
+    setProfileStaffId(null);
   }
 
   function recomputeRoomHeadcounts(activeChildren, checkedIds, roomList) {
@@ -2392,6 +2396,14 @@ export default function App() {
     [profileChildId, childrenRoster]
   );
 
+  const profStaff = useMemo(
+    () =>
+      profileStaffId
+        ? scrEntries.find((s) => s.id === profileStaffId) || null
+        : null,
+    [profileStaffId, scrEntries]
+  );
+
   if (!currentUser) {
     return (
       <div className="min-h-screen bg-stone-100 text-stone-900 flex items-center justify-center p-4">
@@ -3057,6 +3069,98 @@ export default function App() {
           </div>
         )}
 
+        {/* Staff Vetting & Qualification Profile Modal (4.9.2) */}
+        {profStaff && (
+          <div className="fixed inset-0 z-50 bg-stone-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-xl max-w-xl w-full space-y-4">
+              <div className="flex items-start justify-between gap-2 border-b border-stone-100 pb-3">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-base font-bold text-stone-900">
+                      {profStaff.staffName}
+                    </h3>
+                    <span className="rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-xs font-semibold text-indigo-900">
+                      {profStaff.qualificationLevel}
+                    </span>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                        profStaff.clearedToStart
+                          ? "bg-emerald-100 text-emerald-900"
+                          : "bg-rose-100 text-rose-900"
+                      }`}
+                    >
+                      {profStaff.clearedToStart
+                        ? "Cleared to Start ✓"
+                        : "Checks Pending"}
+                    </span>
+                  </div>
+                  <p className="text-xs text-stone-500 mt-0.5">
+                    {profStaff.staffRole} · Category: {profStaff.personType}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setProfileStaffId(null)}
+                  className="rounded-xl border border-stone-300 px-3 py-1 text-xs font-semibold text-stone-700 hover:bg-stone-100"
+                >
+                  Close ✕
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div className="rounded-2xl border border-stone-200 bg-stone-50 p-3.5 space-y-1">
+                  <p className="font-bold text-stone-900">
+                    Safer Recruitment &amp; DBS
+                  </p>
+                  <p>
+                    DBS / Vetting Ref:{" "}
+                    <strong>{profStaff.vettingRef}</strong>
+                  </p>
+                  <p>DBS Issue Date: {profStaff.dbsIssueDate}</p>
+                  <p>
+                    Room Shift:{" "}
+                    <strong>
+                      {rooms.find((r) =>
+                        (onShiftStaffByRoom[r.id] || []).some(
+                          (st) => st.id === profStaff.id
+                        )
+                      )?.name || "Not currently assigned to a room"}
+                    </strong>
+                  </p>
+                </div>
+
+                <div className="rounded-2xl border border-stone-200 bg-stone-50 p-3.5 space-y-1.5">
+                  <p className="font-bold text-stone-900">
+                    Statutory Training Expiry
+                  </p>
+                  <p>
+                    Paediatric First Aid (PFA):{" "}
+                    <strong>
+                      {evaluateExpiryTrafficLight(profStaff.pfaExpiry).label}
+                    </strong>
+                  </p>
+                  <p>
+                    Safeguarding (SG):{" "}
+                    <strong>
+                      {evaluateExpiryTrafficLight(profStaff.sgExpiry).label}
+                    </strong>
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex justify-end pt-2 border-t border-stone-100">
+                <button
+                  type="button"
+                  onClick={() => setProfileStaffId(null)}
+                  className="rounded-xl bg-stone-900 text-white px-4 py-2 text-xs font-semibold hover:bg-stone-800"
+                >
+                  Done
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Edit Child Modal */}
         {editingChild && (
           <div className="fixed inset-0 z-50 bg-stone-900/50 backdrop-blur-sm flex items-center justify-center p-4">
@@ -3226,12 +3330,15 @@ export default function App() {
                     </p>
                     <div className="flex flex-wrap gap-1">
                       {staffAssigned.map((st) => (
-                        <span
+                        <button
                           key={st.id}
-                          className="rounded-md bg-stone-100 px-2 py-0.5 text-[11px] font-medium text-stone-700"
+                          type="button"
+                          onClick={() => setProfileStaffId(st.id)}
+                          className="rounded-md bg-stone-100 hover:bg-stone-200 px-2 py-0.5 text-[11px] font-medium text-stone-700 underline decoration-stone-300"
+                          title="Open Staff Vetting & Qualification Profile"
                         >
                           {st.staffName} ({st.qualificationLevel.split(" ")[0]})
-                        </span>
+                        </button>
                       ))}
                     </div>
                   </div>
@@ -5116,12 +5223,17 @@ export default function App() {
                         className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs space-y-1.5"
                       >
                         <div className="flex justify-between font-bold text-stone-900">
-                          <span>
+                          <button
+                            type="button"
+                            onClick={() => setProfileStaffId(s.id)}
+                            className="text-left hover:text-emerald-800 underline decoration-stone-300"
+                            title="Open Staff Profile"
+                          >
                             {s.staffName}{" "}
                             <span className="font-normal text-stone-500">
                               ({s.personType})
                             </span>
-                          </span>
+                          </button>
                           <span
                             className={
                               s.clearedToStart
