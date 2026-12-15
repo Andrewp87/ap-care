@@ -1,5 +1,3 @@
-"use client";
-
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import {
   Shield,
@@ -37,10 +35,9 @@ import {
   ShieldCheck,
   Briefcase,
   Globe,
-  FileDown,
 } from "lucide-react";
 
-const APP_VERSION = "4.8.1-INSPECTION-READY";
+const APP_VERSION = "4.8.2-INSPECTION-READY";
 
 const DIGEST_LANGUAGES = [
   { code: "en", label: "English", greeting: "Hello", closing: "Warm wishes from the team" },
@@ -186,7 +183,6 @@ const SENCO_STRATEGY_PLAYBOOKS = {
 
 function sanitizeEnvUrl(rawVal, fallback) {
   let cleaned = String(rawVal || "").trim();
-  // Strip accidental markdown link formatting e.g. [https://...](https://...)
   const mdMatch = cleaned.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
   if (mdMatch) {
     cleaned = mdMatch[2].trim();
@@ -295,8 +291,10 @@ export default function App() {
   const [selectedChildId, setSelectedChildId] = useState("");
   const [rosterSearch, setRosterSearch] = useState("");
 
-  // Enrol New Child Form State
+  // Enrol New Child Form State (with double-click save guard & one-time PIN reveal)
   const [showAddChildForm, setShowAddChildForm] = useState(false);
+  const [isSavingChild, setIsSavingChild] = useState(false);
+  const [revealedInitialPin, setRevealedInitialPin] = useState(null);
   const [newChildFirstName, setNewChildFirstName] = useState("");
   const [newChildLastName, setNewChildLastName] = useState("");
   const [newChildDob, setNewChildDob] = useState("2024-01-15");
@@ -620,6 +618,11 @@ export default function App() {
           setActiveTab("guardian_portal");
         }
 
+        const isPrivilegedManagerOrOwner = [
+          "setting_manager_dsl",
+          "site_owner",
+        ].includes(resolvedRole);
+
         const settingFilter = `setting_id=eq.${encodeURIComponent(settingRow.id)}`;
         const [
           dbRooms,
@@ -638,6 +641,7 @@ export default function App() {
           dbScr,
           dbAudits,
           dbBankShifts,
+          dbSafeguarding,
         ] = await Promise.all([
           supabaseFetch(`/rest/v1/rooms?${settingFilter}&order=created_at.asc`, {}, userObj.accessToken).catch(() => []),
           supabaseFetch(`/rest/v1/children?${settingFilter}&order=created_at.asc`, {}, userObj.accessToken).catch(() => []),
@@ -652,19 +656,15 @@ export default function App() {
           supabaseFetch(`/rest/v1/invoices?${settingFilter}&order=created_at.desc`, {}, userObj.accessToken).catch(() => []),
           supabaseFetch(`/rest/v1/extra_session_requests?${settingFilter}&order=created_at.desc`, {}, userObj.accessToken).catch(() => []),
           supabaseFetch(`/rest/v1/messages?${settingFilter}&order=created_at.asc&limit=50`, {}, userObj.accessToken).catch(() => []),
-          supabaseFetch(`/rest/v1/scr_entries?${settingFilter}&order=created_at.desc`, {}, userObj.accessToken).catch(() => []),
+          isPrivilegedManagerOrOwner
+            ? supabaseFetch(`/rest/v1/scr_entries?${settingFilter}&order=created_at.desc`, {}, userObj.accessToken).catch(() => [])
+            : Promise.resolve([]),
           supabaseFetch(`/rest/v1/audit_logs?${settingFilter}&order=created_at.desc&limit=50`, {}, userObj.accessToken).catch(() => []),
           supabaseFetch(`/rest/v1/bank_shifts?order=created_at.desc&limit=30`, {}, userObj.accessToken).catch(() => []),
+          isPrivilegedManagerOrOwner
+            ? supabaseFetch(`/rest/v1/safeguarding_records?${settingFilter}&order=created_at.desc`, {}, userObj.accessToken).catch(() => [])
+            : Promise.resolve([]),
         ]);
-
-        let dbSafeguarding = [];
-        if (["setting_manager_dsl", "site_owner"].includes(resolvedRole)) {
-          dbSafeguarding = await supabaseFetch(
-            `/rest/v1/safeguarding_records?${settingFilter}&order=created_at.desc`,
-            {},
-            userObj.accessToken
-          ).catch(() => []);
-        }
 
         const resolvedRooms =
           Array.isArray(dbRooms) && dbRooms.length > 0
@@ -1064,6 +1064,7 @@ export default function App() {
     setAuthError("");
     setChildrenRoster([]);
     setCheckedInChildIds([]);
+    setRevealedInitialPin(null);
     setDailyLogs([]);
     setSleepLogs([]);
     setAccidentReports([]);
@@ -1356,12 +1357,14 @@ export default function App() {
     );
   };
 
-  // Enrol New Child into Supabase
+  // Enrol New Child into Supabase (Double-click protected + one-time PIN reveal)
   const handleAddChild = async (e) => {
     e.preventDefault();
+    if (isSavingChild) return;
     if (!newChildFirstName.trim() || !newChildLastName.trim() || !activeSetting?.id)
       return;
 
+    setIsSavingChild(true);
     const generatedPin = String(Math.floor(1000 + Math.random() * 9000));
     const isCustomRoom = newChildRoomId && !newChildRoomId.startsWith("r-");
 
@@ -1436,8 +1439,14 @@ export default function App() {
       setNewChildFundingCode("");
       setShowAddChildForm(false);
 
+      setRevealedInitialPin({
+        childName: `${createdChild.firstName} ${createdChild.lastName}`,
+        pin: generatedPin,
+        visible: false,
+      });
+
       setStatusBanner(
-        `Enrolled ${createdChild.firstName} ${createdChild.lastName} (Initial Collection PIN: ${generatedPin} — share securely with parent) into ${activeSetting.name}.`
+        `Enrolled ${createdChild.firstName} ${createdChild.lastName} into ${activeSetting.name}.`
       );
       await appendAudit(
         "Child Enrolment",
@@ -1446,6 +1455,8 @@ export default function App() {
       );
     } catch (err) {
       setStatusBanner(`Could not save child record: ${err.message}`);
+    } finally {
+      setIsSavingChild(false);
     }
   };
 
@@ -3095,7 +3106,13 @@ export default function App() {
     }
   };
 
-  // Export Roster & Statutory Retention CSV
+  // Export Roster & Statutory Retention CSV (with CSV formula injection neutralization)
+  const sanitizeCsvCell = (val) => {
+    const str = String(val ?? "");
+    const guarded = /^[=+\-@]/.test(str) ? `'${str}` : str;
+    return `"${guarded.replace(/"/g, '""')}"`;
+  };
+
   const handleExportCsvPack = () => {
     try {
       const headers = [
@@ -3119,9 +3136,7 @@ export default function App() {
         c.retentionUntilDate || "",
       ]);
       const csv = [headers, ...rows]
-        .map((row) =>
-          row.map((cell) => `"${String(cell ?? "").replace(/"/g, '""')}"`).join(",")
-        )
+        .map((row) => row.map(sanitizeCsvCell).join(","))
         .join("\n");
 
       const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
@@ -3678,7 +3693,7 @@ export default function App() {
               ) : (
                 <WifiOff className="h-3.5 w-3.5" />
               )}
-              {isOnline ? "RLS Verified" : "Offline"}
+              {isOnline ? "Online · RAM Session" : "Offline"}
             </span>
 
             <div className="flex items-center gap-2 rounded-xl bg-stone-100 px-3 py-1.5 text-xs">
@@ -3748,6 +3763,43 @@ export default function App() {
             >
               Dismiss
             </button>
+          </div>
+        )}
+
+        {/* One-Time Click-to-Reveal Initial Collection PIN (Shoulder-Surfing Protection) */}
+        {revealedInitialPin && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-xs text-emerald-950">
+            <div className="flex items-center gap-2">
+              <KeyRound className="h-4 w-4 text-emerald-700 shrink-0" />
+              <span>
+                Initial Collection PIN generated for{" "}
+                <strong>{revealedInitialPin.childName}</strong>:{" "}
+                <strong className="font-mono text-sm tracking-widest bg-white border border-emerald-200 px-2 py-0.5 rounded">
+                  {revealedInitialPin.visible ? revealedInitialPin.pin : "••••"}
+                </strong>{" "}
+                (Share privately with parent; never left visible on screen.)
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setRevealedInitialPin((prev) =>
+                    prev ? { ...prev, visible: !prev.visible } : null
+                  )
+                }
+                className="rounded-lg border border-emerald-300 bg-white px-2.5 py-1 text-xs font-semibold text-emerald-900 hover:bg-emerald-100"
+              >
+                {revealedInitialPin.visible ? "Hide PIN" : "Reveal PIN Once"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setRevealedInitialPin(null)}
+                className="rounded-lg bg-emerald-800 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-900"
+              >
+                Done &amp; Clear
+              </button>
+            </div>
           </div>
         )}
 
@@ -3953,7 +4005,7 @@ export default function App() {
 
         {/* Collection PIN Verification Modal at Check-Out */}
         {checkoutPinChild && (
-          <div className="fixed inset-0 z-50 bg-stone-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="fixed inset-0 z-50 bg-stone-900/50 backdrop-blur-sm flex items-center justify-center p-4">
             <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-xl max-w-md w-full space-y-4">
               <div className="flex items-center gap-2.5">
                 <div className="h-9 w-9 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center">
@@ -4028,7 +4080,7 @@ export default function App() {
 
         {/* Edit Child Modal */}
         {editingChild && (
-          <div className="fixed inset-0 z-50 bg-stone-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="fixed inset-0 z-50 bg-stone-900/50 backdrop-blur-sm flex items-center justify-center p-4">
             <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-xl max-w-lg w-full space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="text-base font-bold text-stone-900">
@@ -4325,9 +4377,12 @@ export default function App() {
                       />
                       <button
                         type="submit"
-                        className="rounded-xl bg-amber-700 hover:bg-amber-800 text-white font-semibold px-4 py-2 text-xs"
+                        disabled={isSavingChild}
+                        className="rounded-xl bg-amber-700 hover:bg-amber-800 disabled:opacity-60 disabled:cursor-not-allowed text-white font-semibold px-4 py-2 text-xs"
                       >
-                        Save & Sign In Child
+                        {isSavingChild
+                          ? "Saving child..."
+                          : "Save & Sign In Child"}
                       </button>
                     </div>
                   </form>
@@ -4424,7 +4479,7 @@ export default function App() {
                                 title="Export UK GDPR Article 15 Subject Access Request Pack"
                                 className="inline-flex items-center gap-1 rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-100"
                               >
-                                <FileDown className="h-3 w-3" />
+                                <Download className="h-3 w-3" />
                                 SAR Pack
                               </button>
                             )}
