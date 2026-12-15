@@ -811,7 +811,9 @@ export default function App() {
       const presentCount = activeChildren.filter(
         (c) => c.roomId === r.id && checkedIds.includes(c.id)
       ).length;
-      return { ...r, childCount: presentCount };
+      const shiftCount = (onShiftStaffByRoom[r.id] || []).length;
+      const effectiveStaff = Math.max(r.staffCount || 0, shiftCount);
+      return { ...r, childCount: presentCount, staffCount: effectiveStaff };
     });
   }
 
@@ -1789,9 +1791,7 @@ export default function App() {
   function handleExportChildSarPack(child) {
     const meta = childContactsByChildId[child.id] || {};
     const text = [
-      `UK GDPR SUBJECT ACCESS REQUEST (SAR) PACK — ${escapeHtml(
-        child.firstName
-      )} ${escapeHtml(child.lastName)}`,
+      `UK GDPR SUBJECT ACCESS REQUEST (SAR) PACK — ${child.firstName} ${child.lastName}`,
       `DOB: ${child.dob} | Allergies: ${child.allergies} | Funding: ${child.fundingCode}`,
       `Contacts: ${meta.contact1 || "N/A"} | ${meta.contact2 || "N/A"}`,
       `Retention Tier: Age ${computeGranularRetention(child).ageYears} (${
