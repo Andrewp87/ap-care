@@ -37,7 +37,34 @@ import {
   Globe,
 } from "lucide-react";
 
-const APP_VERSION = "4.8.2-INSPECTION-READY";
+const APP_VERSION = "4.8.3-EYFS-2026-SAFER-SLEEP";
+
+const COT_TYPES_UNDER_12M = [
+  "Standard Cot",
+  "Travel Cot",
+  "Moses Basket",
+  "Carrycot",
+];
+
+const COT_TYPES_OVER_12M = [
+  ...COT_TYPES_UNDER_12M,
+  "Floor Sleep Mat",
+  "Toddler Bed",
+];
+
+function calculateAgeInMonths(dobStr) {
+  if (!dobStr) return null;
+  const dob = new Date(dobStr);
+  if (Number.isNaN(dob.getTime())) return null;
+  const now = new Date();
+  let months =
+    (now.getFullYear() - dob.getFullYear()) * 12 +
+    (now.getMonth() - dob.getMonth());
+  if (now.getDate() < dob.getDate()) {
+    months -= 1;
+  }
+  return Math.max(0, months);
+}
 
 const DIGEST_LANGUAGES = [
   { code: "en", label: "English", greeting: "Hello", closing: "Warm wishes from the team" },
@@ -325,10 +352,16 @@ export default function App() {
   const [newLogType, setNewLogType] = useState("Nutrition & Hydration");
   const [newLogNote, setNewLogNote] = useState("");
 
-  // Safer Sleep (with 10-Min Live Countdown Timers), Accidents & Two-Witness Medication
+  // Safer Sleep (EYFS 1 Sept 2026 Compliant: Roster Child, Cot Type, <6m Same-Room Alert, Start/End & Structured Checks)
   const [sleepLogs, setSleepLogs] = useState([]);
-  const [newSleepChild, setNewSleepChild] = useState("");
+  const [newSleepChildId, setNewSleepChildId] = useState("");
+  const [newSleepCotType, setNewSleepCotType] = useState("Standard Cot");
   const [newSleepCot, setNewSleepCot] = useState("Cot 1");
+  const [newSleepPosition, setNewSleepPosition] = useState("Supine (On Back) ✓");
+  const [newSleepBreathingOk, setNewSleepBreathingOk] = useState(true);
+  const [newSleepHeadUncovered, setNewSleepHeadUncovered] = useState(true);
+  const [newSleepRoomTemp, setNewSleepRoomTemp] = useState("18.5");
+  const [newSleepSameRoomConfirmed, setNewSleepSameRoomConfirmed] = useState(false);
 
   const [accidentReports, setAccidentReports] = useState([]);
   const [newAccidentChildId, setNewAccidentChildId] = useState("");
@@ -728,6 +761,7 @@ export default function App() {
         const firstChildId = activeChildrenOnly[0]?.id || mappedChildren[0]?.id || "";
         setSelectedChildId(firstChildId);
         setNewLogChildId(firstChildId);
+        setNewSleepChildId(firstChildId);
         setNewAccidentChildId(firstChildId);
         setNewMedChildId(firstChildId);
         setObsChildId(firstChildId);
@@ -756,10 +790,16 @@ export default function App() {
         setSleepLogs(
           (dbSleep || []).map((s) => ({
             id: s.id,
+            childId: s.child_id || null,
             childLabel: s.child_label,
             cotIdentifier: s.cot_identifier,
             sleepPosition: s.sleep_position,
             lastCheckSummary: s.last_check_summary,
+            isActive: s.is_active !== false,
+            startedAt: new Date(s.created_at).toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+            }),
             createdAtMs: new Date(s.created_at).getTime(),
             checkedAt: new Date(s.created_at).toLocaleTimeString([], {
               hour: "2-digit",
@@ -1412,6 +1452,7 @@ export default function App() {
       );
       setSelectedChildId(createdChild.id);
       setNewLogChildId(createdChild.id);
+      setNewSleepChildId(createdChild.id);
       setNewAccidentChildId(createdChild.id);
       setNewMedChildId(createdChild.id);
       setObsChildId(createdChild.id);
@@ -1654,19 +1695,41 @@ export default function App() {
     );
   };
 
-  // Safer Sleep Check (with 10-minute timer reset)
-  const logSleepCheckForLabel = async (childLabel, cotIdentifier) => {
-    if (!activeSetting?.id) return;
-    const summary = "10-min respiratory check clear · Supine position verified";
+  // EYFS 1 Sept 2026 Safer Sleep Check & Start/End Session Management
+  const logStructuredSleepCheck = async ({
+    child,
+    cotType,
+    cotIdentifier,
+    sleepPosition,
+    breathingOk,
+    headUncovered,
+    roomTemp,
+    ageMonths,
+    isInitialStart = false,
+  }) => {
+    if (!activeSetting?.id || !child) return;
+    const childFullName = `${child.firstName} ${child.lastName}`;
+    const cotFull = `${cotType} · ${cotIdentifier}`;
+    const under6Notice =
+      ageMonths !== null && ageMonths < 6
+        ? " · Under-6m: Adult confirmed in same room"
+        : "";
+    const checkSummary = `${
+      isInitialStart ? "Sleep started" : "10-min check"
+    } · Breathing: ${breathingOk ? "Regular ✓" : "Concern"} · Head uncovered: ${
+      headUncovered ? "Yes ✓" : "Adjusted"
+    } · Room temp: ${roomTemp}°C · Within sight & hearing ✓${under6Notice}`;
+
     try {
       await supabaseFetch("/rest/v1/sleep_logs", {
         method: "POST",
         body: JSON.stringify({
           setting_id: activeSetting.id,
-          child_label: childLabel,
-          cot_identifier: cotIdentifier,
-          sleep_position: "Supine (On Back) ✓",
-          last_check_summary: summary,
+          child_id: child.id,
+          child_label: childFullName,
+          cot_identifier: cotFull,
+          sleep_position: sleepPosition,
+          last_check_summary: checkSummary,
           is_active: true,
         }),
       });
@@ -1675,35 +1738,130 @@ export default function App() {
       return;
     }
 
+    const nowTime = new Date().toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
     const entry = {
       id: `sl-${Date.now()}`,
-      childLabel,
-      cotIdentifier,
-      sleepPosition: "Supine (On Back) ✓",
-      lastCheckSummary: summary,
+      childId: child.id,
+      childLabel: childFullName,
+      cotIdentifier: cotFull,
+      cotType,
+      rawCotId: cotIdentifier,
+      ageMonths,
+      sleepPosition,
+      breathingOk,
+      headUncovered,
+      roomTemp,
+      lastCheckSummary: checkSummary,
+      isActive: true,
+      startedAt: nowTime,
       createdAtMs: Date.now(),
-      checkedAt: new Date().toLocaleTimeString([], {
-        hour: "2-digit",
-        minute: "2-digit",
-      }),
+      checkedAt: nowTime,
     };
     setSleepLogs((prev) => [entry, ...prev]);
-    setStatusBanner(`Safer Sleep 10-minute check saved for ${childLabel}.`);
+    setStatusBanner(
+      `EYFS 2026 Safer Sleep ${
+        isInitialStart ? "sleep start" : "10-min check"
+      } recorded for ${childFullName} (${cotFull}).`
+    );
     await appendAudit(
-      "Safer Sleep",
-      `10-min sleep check logged for ${entry.childLabel}`,
-      "Lullaby Trust / EYFS Safer Sleep"
+      "Safer Sleep (EYFS 2026)",
+      `${
+        isInitialStart ? "Sleep started" : "10-min check logged"
+      } for ${childFullName} in ${cotFull} — ${sleepPosition}; ${checkSummary}`,
+      "EYFS Statutory Framework (1 Sept 2026) Para 3.86 & Lullaby Trust"
     );
   };
 
-  const handleAddSleepCheck = async (e) => {
+  const handleStartSleepSession = async (e) => {
     e.preventDefault();
-    if (!newSleepChild.trim()) return;
-    await logSleepCheckForLabel(
-      `${newSleepChild.trim()} (${newSleepCot.trim() || "Cot 1"})`,
-      newSleepCot.trim() || "Cot 1"
+    const child =
+      activeChildrenRoster.find((c) => c.id === newSleepChildId) ||
+      activeChildrenRoster[0];
+    if (!child) {
+      setStatusBanner("Enrol and select a child from the register first.");
+      return;
+    }
+    const ageMonths = calculateAgeInMonths(child.dob);
+    if (
+      ageMonths !== null &&
+      ageMonths <= 12 &&
+      !COT_TYPES_UNDER_12M.includes(newSleepCotType)
+    ) {
+      setStatusBanner(
+        "EYFS 1 Sept 2026 Rule: Babies aged 12 months and under must only sleep in a cot, travel cot, Moses basket, or carrycot."
+      );
+      return;
+    }
+    if (ageMonths !== null && ageMonths < 6 && !newSleepSameRoomConfirmed) {
+      setStatusBanner(
+        "EYFS 1 Sept 2026 Rule: Confirm that an adult will remain in the same room for the entire sleep for a baby under 6 months."
+      );
+      return;
+    }
+    if (!newSleepHeadUncovered || !newSleepBreathingOk) {
+      setStatusBanner(
+        "Confirm regular breathing and that the child's head is uncovered before starting sleep."
+      );
+      return;
+    }
+
+    await logStructuredSleepCheck({
+      child,
+      cotType: newSleepCotType,
+      cotIdentifier: newSleepCot.trim() || "Cot 1",
+      sleepPosition: newSleepPosition,
+      breathingOk: newSleepBreathingOk,
+      headUncovered: newSleepHeadUncovered,
+      roomTemp: newSleepRoomTemp.trim() || "18.5",
+      ageMonths,
+      isInitialStart: true,
+    });
+    setNewSleepSameRoomConfirmed(false);
+  };
+
+  const handleEndSleepSession = async (sleepEntry) => {
+    const endTime = new Date().toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    const endedSummary = `${sleepEntry.lastCheckSummary} · Sleep ended / woke at ${endTime}`;
+
+    if (activeSetting?.id) {
+      try {
+        await supabaseFetch("/rest/v1/sleep_logs", {
+          method: "POST",
+          body: JSON.stringify({
+            setting_id: activeSetting.id,
+            child_id: sleepEntry.childId || null,
+            child_label: sleepEntry.childLabel,
+            cot_identifier: sleepEntry.cotIdentifier,
+            sleep_position: sleepEntry.sleepPosition,
+            last_check_summary: endedSummary,
+            is_active: false,
+          }),
+        });
+      } catch (err) {
+        setStatusBanner(`Could not record sleep end in database: ${err.message}`);
+        return;
+      }
+    }
+
+    setSleepLogs((prev) =>
+      prev.map((s) =>
+        s.id === sleepEntry.id
+          ? { ...s, isActive: false, endedAt: endTime, lastCheckSummary: endedSummary }
+          : s
+      )
     );
-    setNewSleepChild("");
+    setStatusBanner(`Sleep session ended for ${sleepEntry.childLabel} at ${endTime}.`);
+    await appendAudit(
+      "Safer Sleep (EYFS 2026)",
+      `Sleep session ended for ${sleepEntry.childLabel} (${sleepEntry.cotIdentifier}) at ${endTime}`,
+      "EYFS Statutory Framework (1 Sept 2026) Para 3.86"
+    );
   };
 
   // Accident Report & Guardian Sign-off
@@ -4653,166 +4811,304 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB 2: SAFER SLEEP (10-MIN TIMERS), ACCIDENT & FIRST AID, TWO-WITNESS MEDICATION (MAR) */}
-        {activeTab === "health" && (
+        {/* TAB 2: SAFER SLEEP (EYFS 1 SEPT 2026), ACCIDENT & FIRST AID, TWO-WITNESS MEDICATION (MAR) */}
+        {activeTab === "health" && (() => {
+          const selectedSleepChild =
+            activeChildrenRoster.find((c) => c.id === newSleepChildId) ||
+            activeChildrenRoster[0];
+          const sleepChildAgeMonths = calculateAgeInMonths(
+            selectedSleepChild?.dob
+          );
+          const isUnder6Months =
+            sleepChildAgeMonths !== null && sleepChildAgeMonths < 6;
+          const is12MonthsOrUnder =
+            sleepChildAgeMonths !== null && sleepChildAgeMonths <= 12;
+          const allowedCotOptions = is12MonthsOrUnder
+            ? COT_TYPES_UNDER_12M
+            : COT_TYPES_OVER_12M;
+
+          return (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
-              <div className="flex items-center gap-2">
-                <Moon className="h-4 w-4 text-indigo-700" />
-                <h2 className="text-sm font-bold text-stone-900">
-                  Safer Sleep 10-Minute Checks & Timers
-                </h2>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Moon className="h-4 w-4 text-indigo-700" />
+                  <h2 className="text-sm font-bold text-stone-900">
+                    Safer Sleep (EYFS Sept 2026)
+                  </h2>
+                </div>
+                <span className="rounded-full bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[10px] font-bold text-indigo-900">
+                  Para 3.86
+                </span>
               </div>
-              <form onSubmit={handleAddSleepCheck} className="space-y-2.5">
-                <input
-                  type="text"
-                  required
-                  value={newSleepChild}
-                  onChange={(e) => setNewSleepChild(e.target.value)}
-                  placeholder="Child Name"
-                  className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                />
-                <input
-                  type="text"
-                  required
-                  value={newSleepCot}
-                  onChange={(e) => setNewSleepCot(e.target.value)}
-                  placeholder="Cot / Sleep Mat ID"
-                  className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                />
-                <button
-                  type="submit"
-                  className="w-full rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white font-semibold py-2 text-xs"
-                >
-                  Record 10-Min Supine Check ✓
-                </button>
-              </form>
-              <div className="space-y-2.5 pt-2">
-                {sleepLogs.map((s) => {
-                  const timer = getSleepCountdownInfo(s.createdAtMs);
-                  return (
-                    <div
-                      key={s.id}
-                      className={`rounded-xl border p-3 text-xs space-y-1.5 ${
-                        timer.isOverdue
-                          ? "bg-rose-50 border-rose-300"
-                          : "bg-indigo-50/70 border-indigo-100"
-                      }`}
+
+              {isUnder6Months && (
+                <div className="rounded-xl border border-rose-300 bg-rose-50 p-3 text-xs text-rose-950 space-y-1">
+                  <p className="font-bold flex items-center gap-1.5">
+                    <AlertTriangle className="h-4 w-4 text-rose-700 shrink-0" />
+                    Statutory Alert: Baby Under 6 Months ({sleepChildAgeMonths}m)
+                  </p>
+                  <p className="leading-relaxed">
+                    Under EYFS (1 Sept 2026), a practitioner{" "}
+                    <strong>must remain in the same room</strong> for the entire
+                    sleep (monitors alone are not permitted) and the baby must
+                    sleep in a cot with head uncovered.
+                  </p>
+                </div>
+              )}
+
+              {!isUnder6Months && is12MonthsOrUnder && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-[11px] text-amber-950">
+                  <strong>Infant ≤ 12 Months ({sleepChildAgeMonths}m):</strong>{" "}
+                  Cot-only rule active (Cot, Travel Cot, Moses Basket, or
+                  Carrycot). Floor sleep mats are disabled.
+                </div>
+              )}
+
+              <form onSubmit={handleStartSleepSession} className="space-y-2.5">
+                <div>
+                  <label className="block text-[11px] font-semibold text-stone-700 mb-1">
+                    Select Child from Register
+                  </label>
+                  <select
+                    value={newSleepChildId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setNewSleepChildId(nextId);
+                      setNewSleepSameRoomConfirmed(false);
+                      const nextChild = activeChildrenRoster.find(
+                        (c) => c.id === nextId
+                      );
+                      const nextAge = calculateAgeInMonths(nextChild?.dob);
+                      if (
+                        nextAge !== null &&
+                        nextAge <= 12 &&
+                        !COT_TYPES_UNDER_12M.includes(newSleepCotType)
+                      ) {
+                        setNewSleepCotType("Standard Cot");
+                      }
+                    }}
+                    className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs bg-white"
+                  >
+                    {activeChildrenRoster.length === 0 ? (
+                      <option value="">Enrol a child on Floor tab first</option>
+                    ) : (
+                      activeChildrenRoster.map((c) => {
+                        const ageM = calculateAgeInMonths(c.dob);
+                        return (
+                          <option key={c.id} value={c.id}>
+                            {c.firstName} {c.lastName}
+                            {ageM !== null ? ` (${ageM} mos)` : ""}
+                          </option>
+                        );
+                      })
+                    )}
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-stone-700 mb-1">
+                      Cot / Sleep Space Type
+                    </label>
+                    <select
+                      value={newSleepCotType}
+                      onChange={(e) => setNewSleepCotType(e.target.value)}
+                      className="w-full rounded-xl border border-stone-300 px-2.5 py-2 text-xs bg-white"
                     >
-                      <div className="flex justify-between font-semibold text-indigo-950">
-                        <span>{s.childLabel}</span>
-                        <span>{s.checkedAt}</span>
-                      </div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span
-                          className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                            timer.isOverdue
-                              ? "bg-rose-700 text-white animate-pulse"
-                              : "bg-indigo-700 text-white"
-                          }`}
-                        >
-                          {timer.label}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            logSleepCheckForLabel(s.childLabel, s.cotIdentifier)
-                          }
-                          className="rounded-lg bg-white border border-indigo-300 px-2 py-0.5 text-[10px] font-semibold text-indigo-900 hover:bg-indigo-100"
-                        >
-                          Log Check Now ✓
-                        </button>
-                      </div>
-                      <p className="text-indigo-800 font-medium">
-                        {s.sleepPosition}
-                      </p>
-                      <p className="text-stone-600">{s.lastCheckSummary}</p>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+                      {allowedCotOptions.map((ct) => (
+                        <option key={ct} value={ct}>
+                          {ct}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-stone-700 mb-1">
+                      Cot / Bay Number
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={newSleepCot}
+                      onChange={(e) => setNewSleepCot(e.target.value)}
+                      placeholder="e.g. Cot 1"
+                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                    />
+                  </div>
+                </div>
 
-            <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
-              <div className="flex items-center gap-2">
-                <HeartPulse className="h-4 w-4 text-rose-700" />
-                <h2 className="text-sm font-bold text-stone-900">
-                  Accident & Paediatric First Aid
-                </h2>
-              </div>
-              <form onSubmit={handleAddAccident} className="space-y-2.5">
-                <select
-                  value={newAccidentChildId}
-                  onChange={(e) => setNewAccidentChildId(e.target.value)}
-                  className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs bg-white"
-                >
-                  {childrenRoster.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.firstName} {c.lastName}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="text"
-                  required
-                  value={newAccidentInjury}
-                  onChange={(e) => setNewAccidentInjury(e.target.value)}
-                  placeholder="Exact location & description of injury..."
-                  className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                />
-                <input
-                  type="text"
-                  required
-                  value={newAccidentFirstAid}
-                  onChange={(e) => setNewAccidentFirstAid(e.target.value)}
-                  placeholder="First aid administered..."
-                  className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                />
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-stone-700 mb-1">
+                      Sleep Position
+                    </label>
+                    <select
+                      value={newSleepPosition}
+                      onChange={(e) => setNewSleepPosition(e.target.value)}
+                      className="w-full rounded-xl border border-stone-300 px-2.5 py-2 text-xs bg-white"
+                    >
+                      <option value="Supine (On Back) ✓">
+                        Supine (On Back) ✓
+                      </option>
+                      <option value="Side / Rolled Self (12m+)">
+                        Rolled Independently (12m+)
+                      </option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-stone-700 mb-1">
+                      Room Temp (°C · 16–20°C)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min="12"
+                      max="30"
+                      required
+                      value={newSleepRoomTemp}
+                      onChange={(e) => setNewSleepRoomTemp(e.target.value)}
+                      className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5 rounded-xl bg-stone-50 border border-stone-200 p-2.5 text-xs">
+                  <label className="flex items-center gap-2 text-stone-800">
+                    <input
+                      type="checkbox"
+                      checked={newSleepBreathingOk}
+                      onChange={(e) => setNewSleepBreathingOk(e.target.checked)}
+                    />
+                    Breathing regular &amp; within sight and hearing ✓
+                  </label>
+                  <label className="flex items-center gap-2 text-stone-800">
+                    <input
+                      type="checkbox"
+                      checked={newSleepHeadUncovered}
+                      onChange={(e) =>
+                        setNewSleepHeadUncovered(e.target.checked)
+                      }
+                    />
+                    Head uncovered &amp; clear cot space verified ✓
+                  </label>
+                  {isUnder6Months && (
+                    <label className="flex items-center gap-2 font-semibold text-rose-900 pt-1 border-t border-rose-200">
+                      <input
+                        type="checkbox"
+                        required
+                        checked={newSleepSameRoomConfirmed}
+                        onChange={(e) =>
+                          setNewSleepSameRoomConfirmed(e.target.checked)
+                        }
+                      />
+                      Adult remaining in same room for entire sleep (&lt;6m) ✓
+                    </label>
+                  )}
+                </div>
+
                 <button
                   type="submit"
-                  className="w-full rounded-xl bg-rose-700 hover:bg-rose-800 text-white font-semibold py-2 text-xs"
+                  disabled={activeChildrenRoster.length === 0}
+                  className="w-full rounded-xl bg-indigo-700 hover:bg-indigo-800 disabled:opacity-50 text-white font-semibold py-2 text-xs"
                 >
-                  Log Accident & Notify Guardian
+                  Start Sleep &amp; Log Initial Check ✓
                 </button>
               </form>
 
               <div className="space-y-2.5 pt-2">
-                {accidentReports.length === 0 ? (
+                {sleepLogs.length === 0 ? (
                   <p className="text-xs text-stone-500 italic">
-                    No accident reports logged in this setting.
+                    No active or completed sleeps logged yet today.
                   </p>
                 ) : (
-                  accidentReports.map((a) => (
-                    <div
-                      key={a.id}
-                      className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs"
-                    >
-                      <div className="flex justify-between font-semibold text-stone-900">
-                        <span>{a.childLabel}</span>
-                        <span>{a.time}</span>
-                      </div>
-                      <p className="text-stone-700 mt-1">{a.injurySummary}</p>
-                      <p className="text-stone-500 mt-0.5">
-                        First Aid: {a.firstAidGiven}
-                      </p>
-                      <div className="mt-2">
-                        {a.guardianSigned ? (
-                          <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
-                            <CheckCircle2 className="h-3.5 w-3.5" /> Signed by{" "}
-                            {a.signedByName}
+                  sleepLogs.map((s) => {
+                    const timer = getSleepCountdownInfo(s.createdAtMs);
+                    const matchedChild =
+                      activeChildrenRoster.find((c) => c.id === s.childId) ||
+                      activeChildrenRoster.find(
+                        (c) =>
+                          `${c.firstName} ${c.lastName}`.toLowerCase() ===
+                          String(s.childLabel || "").toLowerCase()
+                      );
+                    return (
+                      <div
+                        key={s.id}
+                        className={`rounded-xl border p-3 text-xs space-y-1.5 ${
+                          !s.isActive
+                            ? "bg-stone-50 border-stone-200 opacity-80"
+                            : timer.isOverdue
+                            ? "bg-rose-50 border-rose-300"
+                            : "bg-indigo-50/70 border-indigo-100"
+                        }`}
+                      >
+                        <div className="flex justify-between font-semibold text-indigo-950">
+                          <span>
+                            {s.childLabel} · {s.cotIdentifier}
                           </span>
+                          <span>
+                            {s.isActive
+                              ? `Started ${s.startedAt || s.checkedAt}`
+                              : `Ended ${s.endedAt || s.checkedAt}`}
+                          </span>
+                        </div>
+                        {s.isActive ? (
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
+                            <span
+                              className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                timer.isOverdue
+                                  ? "bg-rose-700 text-white animate-pulse"
+                                  : "bg-indigo-700 text-white"
+                              }`}
+                            >
+                              {timer.label}
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              {matchedChild && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    logStructuredSleepCheck({
+                                      child: matchedChild,
+                                      cotType: s.cotType || "Standard Cot",
+                                      cotIdentifier: s.rawCotId || "Cot 1",
+                                      sleepPosition: s.sleepPosition,
+                                      breathingOk: true,
+                                      headUncovered: true,
+                                      roomTemp:
+                                        s.roomTemp || newSleepRoomTemp || "18.5",
+                                      ageMonths: calculateAgeInMonths(
+                                        matchedChild.dob
+                                      ),
+                                      isInitialStart: false,
+                                    })
+                                  }
+                                  className="rounded-lg bg-white border border-indigo-300 px-2 py-0.5 text-[10px] font-semibold text-indigo-900 hover:bg-indigo-100"
+                                >
+                                  Log 10m Check ✓
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleEndSleepSession(s)}
+                                className="rounded-lg bg-stone-900 text-white px-2 py-0.5 text-[10px] font-semibold hover:bg-stone-800"
+                              >
+                                End Sleep
+                              </button>
+                            </div>
+                          </div>
                         ) : (
-                          <button
-                            type="button"
-                            onClick={() => handleSignAccident(a.id)}
-                            className="rounded-lg bg-amber-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-800"
-                          >
-                            Parent Digital Sign-Off
-                          </button>
+                          <span className="inline-block rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-900">
+                            Sleep Completed ✓
+                          </span>
                         )}
+                        <p className="text-indigo-800 font-medium">
+                          {s.sleepPosition}
+                        </p>
+                        <p className="text-stone-600">{s.lastCheckSummary}</p>
                       </div>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
             </div>
@@ -4897,7 +5193,8 @@ export default function App() {
               </div>
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {/* TAB 3: AI SENCO CO-PILOT, OBSERVATIONS, DEVELOPMENT FRAMEWORK & SEND (APDR) */}
         {activeTab === "send" && (
