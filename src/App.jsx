@@ -330,19 +330,10 @@ const INITIAL_DEMO_SCR = [
 ];
 
 export default function App() {
-  const detectedConfig = useMemo(() => getSupabaseConfig(), []);
-  const [runtimeSupabaseUrl, setRuntimeSupabaseUrl] = useState(
-    detectedConfig.url
+  const { url: supabaseUrl, anonKey: supabaseAnonKey } = useMemo(
+    () => getSupabaseConfig(),
+    []
   );
-  const [runtimeAnonKey, setRuntimeAnonKey] = useState(detectedConfig.anonKey);
-  const [showConnectionConfig, setShowConnectionConfig] = useState(false);
-  const [draftSupabaseUrl, setDraftSupabaseUrl] = useState(
-    detectedConfig.url || detectedConfig.rawUrl || ""
-  );
-  const [draftAnonKey, setDraftAnonKey] = useState(detectedConfig.anonKey);
-
-  const supabaseUrl = runtimeSupabaseUrl;
-  const supabaseAnonKey = runtimeAnonKey;
 
   // Pure RAM Session State (persistSession: false)
   const [currentUser, setCurrentUser] = useState(null);
@@ -801,57 +792,14 @@ export default function App() {
     );
   }
 
-  function handleSaveConnectionConfig(e) {
-    e?.preventDefault?.();
-    setLoginError("");
-    const normalizedUrl = normalizeSupabaseUrl(draftSupabaseUrl);
-    const trimmedKey = String(draftAnonKey || "").trim();
-    if (!normalizedUrl) {
-      setLoginError(
-        "Enter a valid Supabase Project URL in the format https://<project-ref>.supabase.co (not your app domain)."
-      );
-      return;
-    }
-    if (!trimmedKey) {
-      setLoginError("Enter your Supabase Anon / Public API Key.");
-      return;
-    }
-    if (typeof window !== "undefined") {
-      window.__AP_CARE_CONFIG__ = {
-        ...(window.__AP_CARE_CONFIG__ || {}),
-        VITE_SUPABASE_URL: normalizedUrl,
-        VITE_SUPABASE_ANON_KEY: trimmedKey,
-      };
-    }
-    setRuntimeSupabaseUrl(normalizedUrl);
-    setRuntimeAnonKey(trimmedKey);
-    setDraftSupabaseUrl(normalizedUrl);
-    setShowConnectionConfig(false);
-    setLoginError("");
-  }
-
-  function handleClearConnectionConfig() {
-    if (typeof window !== "undefined" && window.__AP_CARE_CONFIG__) {
-      delete window.__AP_CARE_CONFIG__.VITE_SUPABASE_URL;
-      delete window.__AP_CARE_CONFIG__.VITE_SUPABASE_ANON_KEY;
-    }
-    setRuntimeSupabaseUrl("");
-    setRuntimeAnonKey("");
-    setDraftSupabaseUrl("");
-    setDraftAnonKey("");
-    setLoginError("");
-    setShowConnectionConfig(true);
-  }
-
   async function handleLiveSignIn(e) {
     e.preventDefault();
     setLoginError("");
     const resolvedUrl = normalizeSupabaseUrl(supabaseUrl);
     const resolvedKey = String(supabaseAnonKey || "").trim();
     if (!resolvedUrl || !resolvedKey) {
-      setShowConnectionConfig(true);
       setLoginError(
-        "Supabase URL or Anon Key is missing or invalid in this environment (prevents hitting Vercel 404). Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in Vercel or enter a valid https://<ref>.supabase.co URL and Anon Key below."
+        "Supabase URL or Anon Key is missing in environment variables (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY)."
       );
       return;
     }
@@ -2416,7 +2364,7 @@ export default function App() {
   if (!currentUser) {
     return (
       <div className="min-h-screen bg-stone-100 text-stone-900 flex items-center justify-center p-4">
-        <div className="w-full max-w-lg rounded-3xl border border-stone-200 bg-white p-7 shadow-sm space-y-5">
+        <div className="w-full max-w-md rounded-3xl border border-stone-200 bg-white p-7 shadow-sm space-y-5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-3">
               <div className="h-11 w-11 rounded-2xl bg-emerald-800 text-white flex items-center justify-center font-bold text-base">
@@ -2454,6 +2402,7 @@ export default function App() {
               </label>
               <input
                 type="email"
+                required
                 value={loginEmail}
                 onChange={(e) => setLoginEmail(e.target.value)}
                 placeholder="emma@oaktree-eyfs.co.uk"
@@ -2466,6 +2415,7 @@ export default function App() {
               </label>
               <input
                 type="password"
+                required
                 value={loginPassword}
                 onChange={(e) => setLoginPassword(e.target.value)}
                 placeholder="••••••••••••"
@@ -2473,57 +2423,8 @@ export default function App() {
               />
             </div>
 
-            {showConnectionConfig && (
-              <div className="rounded-2xl border border-stone-200 bg-stone-50 p-3 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-stone-700">
-                    Supabase Auth Endpoint
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setShowConnectionConfig(false)}
-                    className="text-[11px] font-semibold text-stone-500 hover:underline"
-                  >
-                    Hide
-                  </button>
-                </div>
-                <input
-                  type="text"
-                  value={draftSupabaseUrl}
-                  onChange={(e) => setDraftSupabaseUrl(e.target.value)}
-                  placeholder="https://<project-ref>.supabase.co"
-                  className="w-full rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-mono"
-                />
-                <input
-                  type="password"
-                  value={draftAnonKey}
-                  onChange={(e) => setDraftAnonKey(e.target.value)}
-                  placeholder="Supabase anon / public key"
-                  className="w-full rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-mono"
-                />
-                <div className="flex items-center justify-end gap-2">
-                  {(runtimeSupabaseUrl || runtimeAnonKey) && (
-                    <button
-                      type="button"
-                      onClick={handleClearConnectionConfig}
-                      className="rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-stone-700 hover:bg-stone-100"
-                    >
-                      Clear
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={handleSaveConnectionConfig}
-                    className="rounded-lg bg-emerald-800 hover:bg-emerald-900 text-white px-3 py-1 text-[11px] font-semibold"
-                  >
-                    Use This Supabase Project
-                  </button>
-                </div>
-              </div>
-            )}
-
             {loginError && (
-              <p className="rounded-xl bg-amber-50 border border-amber-200 p-2.5 text-amber-950 font-medium">
+              <p className="rounded-xl bg-rose-50 border border-rose-200 p-2.5 text-rose-900 font-medium">
                 {loginError}
               </p>
             )}
@@ -2532,56 +2433,9 @@ export default function App() {
               disabled={loginLoading}
               className="w-full rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-semibold py-2.5 text-xs"
             >
-              {loginLoading ? "Signing In..." : "Sign In with Supabase Auth"}
+              {loginLoading ? "Signing In..." : "Sign In"}
             </button>
           </form>
-
-          <div className="border-t border-stone-200 pt-4 space-y-2">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-stone-500">
-              Quick-Launch Role Preview (In-Memory Session)
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  startDemoRoleSession(
-                    "setting_manager_dsl",
-                    "Emma Lee (Manager & DSL)",
-                    "emma@oaktree-eyfs.co.uk"
-                  )
-                }
-                className="rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white px-3 py-2 text-xs font-semibold"
-              >
-                Manager &amp; DSL
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  startDemoRoleSession(
-                    "floor_practitioner",
-                    "Sarah Jenkins (Room Lead)",
-                    "sarah@oaktree-eyfs.co.uk"
-                  )
-                }
-                className="rounded-xl border border-stone-300 bg-white hover:bg-stone-50 text-stone-900 px-3 py-2 text-xs font-semibold"
-              >
-                Practitioner
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  startDemoRoleSession(
-                    "guardian",
-                    "Claire Pendleton (Parent)",
-                    "claire@family.co.uk"
-                  )
-                }
-                className="rounded-xl border border-stone-300 bg-white hover:bg-stone-50 text-stone-900 px-3 py-2 text-xs font-semibold"
-              >
-                Parent Portal
-              </button>
-            </div>
-          </div>
         </div>
       </div>
     );
