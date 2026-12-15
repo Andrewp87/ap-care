@@ -77,10 +77,20 @@ function getSupabaseConfig() {
   const g = typeof globalThis !== "undefined" ? globalThis : {};
   const w = typeof window !== "undefined" ? window : {};
   const d = typeof document !== "undefined" ? document : null;
+  let viteEnv = {};
+  try {
+    viteEnv =
+      typeof import.meta !== "undefined" && import.meta.env
+        ? import.meta.env
+        : {};
+  } catch {
+    viteEnv = {};
+  }
   const winEnv =
     w.__AP_CARE_CONFIG__ ||
     w.__VITE_ENV__ ||
     g.__VITE_ENV__ ||
+    viteEnv ||
     g.process?.env ||
     {};
 
@@ -325,9 +335,7 @@ export default function App() {
     detectedConfig.url
   );
   const [runtimeAnonKey, setRuntimeAnonKey] = useState(detectedConfig.anonKey);
-  const [showConnectionConfig, setShowConnectionConfig] = useState(
-    !detectedConfig.url || !detectedConfig.anonKey
-  );
+  const [showConnectionConfig, setShowConnectionConfig] = useState(false);
   const [draftSupabaseUrl, setDraftSupabaseUrl] = useState(
     detectedConfig.url || detectedConfig.rawUrl || ""
   );
@@ -843,7 +851,7 @@ export default function App() {
     if (!resolvedUrl || !resolvedKey) {
       setShowConnectionConfig(true);
       setLoginError(
-        "Supabase URL or Anon Key is missing or invalid in this environment (prevents hitting Vercel 404). Enter a valid https://<ref>.supabase.co URL and Anon Key below, or use Role Quick-Launch."
+        "Supabase URL or Anon Key is missing or invalid in this environment (prevents hitting Vercel 404). Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in Vercel or enter a valid https://<ref>.supabase.co URL and Anon Key below."
       );
       return;
     }
@@ -854,6 +862,7 @@ export default function App() {
         method: "POST",
         headers: {
           apikey: resolvedKey,
+          Authorization: `Bearer ${resolvedKey}`,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
@@ -2464,62 +2473,54 @@ export default function App() {
               />
             </div>
 
-            <div className="rounded-2xl border border-stone-200 bg-stone-50 p-3 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-stone-700">
-                  Supabase Auth Endpoint:{" "}
-                  <span className="font-mono text-[11px] text-emerald-800">
-                    {supabaseUrl ? supabaseUrl : "Not configured"}
+            {showConnectionConfig && (
+              <div className="rounded-2xl border border-stone-200 bg-stone-50 p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-stone-700">
+                    Supabase Auth Endpoint
                   </span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setShowConnectionConfig((v) => !v)}
-                  className="text-[11px] font-semibold text-emerald-800 hover:underline"
-                >
-                  {showConnectionConfig
-                    ? "Hide Endpoint Settings"
-                    : "Configure Endpoint"}
-                </button>
-              </div>
-
-              {showConnectionConfig && (
-                <div className="space-y-2 pt-1 border-t border-stone-200">
-                  <input
-                    type="text"
-                    value={draftSupabaseUrl}
-                    onChange={(e) => setDraftSupabaseUrl(e.target.value)}
-                    placeholder="https://<project-ref>.supabase.co"
-                    className="w-full rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-mono"
-                  />
-                  <input
-                    type="password"
-                    value={draftAnonKey}
-                    onChange={(e) => setDraftAnonKey(e.target.value)}
-                    placeholder="Supabase anon / public key"
-                    className="w-full rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-mono"
-                  />
-                  <div className="flex items-center justify-end gap-2">
-                    {(runtimeSupabaseUrl || runtimeAnonKey) && (
-                      <button
-                        type="button"
-                        onClick={handleClearConnectionConfig}
-                        className="rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-stone-700 hover:bg-stone-100"
-                      >
-                        Clear
-                      </button>
-                    )}
+                  <button
+                    type="button"
+                    onClick={() => setShowConnectionConfig(false)}
+                    className="text-[11px] font-semibold text-stone-500 hover:underline"
+                  >
+                    Hide
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={draftSupabaseUrl}
+                  onChange={(e) => setDraftSupabaseUrl(e.target.value)}
+                  placeholder="https://<project-ref>.supabase.co"
+                  className="w-full rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-mono"
+                />
+                <input
+                  type="password"
+                  value={draftAnonKey}
+                  onChange={(e) => setDraftAnonKey(e.target.value)}
+                  placeholder="Supabase anon / public key"
+                  className="w-full rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-mono"
+                />
+                <div className="flex items-center justify-end gap-2">
+                  {(runtimeSupabaseUrl || runtimeAnonKey) && (
                     <button
                       type="button"
-                      onClick={handleSaveConnectionConfig}
-                      className="rounded-lg bg-emerald-800 hover:bg-emerald-900 text-white px-3 py-1 text-[11px] font-semibold"
+                      onClick={handleClearConnectionConfig}
+                      className="rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-stone-700 hover:bg-stone-100"
                     >
-                      Use This Supabase Project
+                      Clear
                     </button>
-                  </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleSaveConnectionConfig}
+                    className="rounded-lg bg-emerald-800 hover:bg-emerald-900 text-white px-3 py-1 text-[11px] font-semibold"
+                  >
+                    Use This Supabase Project
+                  </button>
                 </div>
-              )}
-            </div>
+              </div>
+            )}
 
             {loginError && (
               <p className="rounded-xl bg-amber-50 border border-amber-200 p-2.5 text-amber-950 font-medium">
