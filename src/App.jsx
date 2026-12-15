@@ -184,6 +184,19 @@ const SENCO_STRATEGY_PLAYBOOKS = {
   },
 };
 
+function sanitizeEnvUrl(rawVal, fallback) {
+  let cleaned = String(rawVal || "").trim();
+  // Strip accidental markdown link formatting e.g. [https://...](https://...)
+  const mdMatch = cleaned.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+  if (mdMatch) {
+    cleaned = mdMatch[2].trim();
+  }
+  if (!cleaned || !/^https?:\/\//i.test(cleaned)) {
+    return fallback;
+  }
+  return cleaned.replace(/\/+$/, "");
+}
+
 function getSupabaseConfig() {
   const gScope = typeof globalThis !== "undefined" ? globalThis : {};
   const procEnv = typeof process !== "undefined" && process.env ? process.env : {};
@@ -196,8 +209,8 @@ function getSupabaseConfig() {
     procEnv.NEXT_PUBLIC_SUPABASE_URL ||
     procEnv.REACT_APP_SUPABASE_URL ||
     winEnv.SUPABASE_URL ||
-    "https://znyvqgtzzfgwddvoixgd.supabase.co";
-  const url = String(rawUrl).trim().replace(/\/+$/, "");
+    "";
+  const url = sanitizeEnvUrl(rawUrl, "https://znyvqgtzzfgwddvoixgd.supabase.co");
 
   const rawKey =
     runtimeEnv.VITE_SUPABASE_ANON_KEY ||
@@ -982,7 +995,18 @@ export default function App() {
         }),
       });
 
-      const data = await res.json();
+      const rawText = await res.text();
+      let data = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        setAuthError(
+          `Auth endpoint (${endpoint}) returned non-JSON (${res.status}): ${rawText.slice(0, 120)}`
+        );
+        setAuthLoading(false);
+        return;
+      }
+
       if (!res.ok || !data.access_token || !data.user) {
         setAuthError(
           data.error_description ||
