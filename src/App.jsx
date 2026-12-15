@@ -99,7 +99,6 @@ function getSupabaseConfig() {
     winEnv.VITE_AI_SENCO_ENDPOINT || ""
   ).trim();
 
-  // Reject missing URLs or same-origin app URLs that would hit Vercel's router
   const currentOrigin = w.location?.origin || "";
   const isValidSupabaseUrl =
     /^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/i.test(rawUrl) &&
@@ -113,12 +112,21 @@ function getSupabaseConfig() {
   };
 }
 
-function escapeHtml(str) {
-  return String(str ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+function normalizeSupabaseUrl(rawValue) {
+  const trimmed = String(rawValue || "").trim().replace(/\/+$/, "");
+  if (!trimmed) return "";
+  const withProtocol = /^https?:\/\//i.test(trimmed)
+    ? trimmed
+    : `https://${trimmed}`;
+  const currentOrigin =
+    typeof window !== "undefined" ? window.location?.origin || "" : "";
+  if (
+    /^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(withProtocol) &&
+    withProtocol !== currentOrigin
+  ) {
+    return withProtocol;
+  }
+  return "";
 }
 
 function sanitizeCsvCell(val) {
@@ -175,7 +183,7 @@ const DEFAULT_ROOMS = [
     maxPerStaff: 3,
     requiresLevel3: true,
     staffCount: 1,
-    childCount: 2,
+    childCount: 1,
   },
   {
     id: "r-toddler",
@@ -184,7 +192,7 @@ const DEFAULT_ROOMS = [
     maxPerStaff: 5,
     requiresLevel3: true,
     staffCount: 1,
-    childCount: 2,
+    childCount: 1,
   },
   {
     id: "r-preschool",
@@ -193,7 +201,7 @@ const DEFAULT_ROOMS = [
     maxPerStaff: 8,
     requiresLevel3: true,
     staffCount: 1,
-    childCount: 2,
+    childCount: 1,
   },
 ];
 
@@ -309,10 +317,21 @@ const INITIAL_DEMO_SCR = [
 ];
 
 export default function App() {
-  const { url: supabaseUrl, anonKey: supabaseAnonKey } = useMemo(
-    () => getSupabaseConfig(),
-    []
+  const detectedConfig = useMemo(() => getSupabaseConfig(), []);
+  const [runtimeSupabaseUrl, setRuntimeSupabaseUrl] = useState(
+    detectedConfig.url
   );
+  const [runtimeAnonKey, setRuntimeAnonKey] = useState(detectedConfig.anonKey);
+  const [showConnectionConfig, setShowConnectionConfig] = useState(
+    !detectedConfig.url || !detectedConfig.anonKey
+  );
+  const [draftSupabaseUrl, setDraftSupabaseUrl] = useState(
+    detectedConfig.url || detectedConfig.rawUrl || ""
+  );
+  const [draftAnonKey, setDraftAnonKey] = useState(detectedConfig.anonKey);
+
+  const supabaseUrl = runtimeSupabaseUrl;
+  const supabaseAnonKey = runtimeAnonKey;
 
   // Pure RAM Session State (persistSession: false)
   const [currentUser, setCurrentUser] = useState(null);
@@ -334,14 +353,21 @@ export default function App() {
   const [isOnline, setIsOnline] = useState(
     typeof navigator !== "undefined" ? navigator.onLine : true
   );
+  const hasLiveSupabaseSession = Boolean(
+    supabaseUrl && supabaseAnonKey && accessToken && activeSetting?.id
+  );
 
-  // Core Roster, Rooms & Contacts
+  // Roster, Rooms & Attendance State
   const [rooms, setRooms] = useState(DEFAULT_ROOMS);
   const [childrenRoster, setChildrenRoster] = useState(INITIAL_DEMO_CHILDREN);
-  const [checkedInChildIds, setCheckedInChildIds] = useState(["c-1", "c-2"]);
   const [childContactsByChildId, setChildContactsByChildId] = useState(
     INITIAL_DEMO_CONTACTS
   );
+  const [checkedInChildIds, setCheckedInChildIds] = useState([
+    "c-1",
+    "c-2",
+    "c-3",
+  ]);
   const [rosterSearch, setRosterSearch] = useState("");
   const [showArchivedLeavers, setShowArchivedLeavers] = useState(false);
 
@@ -655,6 +681,20 @@ export default function App() {
       currentUser.role
     );
 
+  async function persistSupabaseRecord(path, options, label) {
+    if (!hasLiveSupabaseSession) return { persisted: false };
+    try {
+      const result = await supabaseFetch(path, options);
+      return { persisted: true, data: result };
+    } catch (err) {
+      const msg = err?.message || "Database write failed";
+      setStatusBanner(
+        `⚠️ ${label} saved locally, but Supabase sync failed: ${msg}`
+      );
+      return { persisted: false, error: msg };
+    }
+  }
+
   async function supabaseFetch(path, options = {}) {
     if (!supabaseUrl || !supabaseAnonKey || !accessToken) {
       return null;
@@ -698,39 +738,43 @@ export default function App() {
     const hash = Math.abs(
       `${stamp}|${category}|${action}`
         .split("")
-        .reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) | 0, 11)
+        .reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) | 0, 7)
     )
       .toString(16)
       .padStart(8, "0");
-
+    const actor = currentUser?.name || "System";
     const entry = {
-      id: `aud-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      id: `aud-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       timestamp: stamp,
       category,
       action,
-      actor: currentUser?.name || "Staff Member",
+      actor,
       legalBasis,
       hash,
     };
     setAuditLogs((prev) => [entry, ...prev]);
-
-    if (supabaseUrl && accessToken && activeSetting?.id) {
-      await supabaseFetch("/rest/v1/audit_logs", {
-        method: "POST",
-        body: JSON.stringify({
-          setting_id: activeSetting.id,
-          category,
-          action,
-          actor_name: entry.actor,
-          legal_basis: legalBasis,
-          integrity_hash: hash,
-        }),
-      }).catch(() => {});
+    if (hasLiveSupabaseSession) {
+      try {
+        await supabaseFetch("/rest/v1/audit_logs", {
+          method: "POST",
+          body: JSON.stringify({
+            setting_id: activeSetting.id,
+            category,
+            action,
+            actor,
+            legal_basis: legalBasis,
+            entry_hash: hash,
+          }),
+        });
+      } catch {
+        // Keep local audit entry even if offline or restricted
+      }
     }
   }
 
   function startDemoRoleSession(role, name, email) {
     wipeBrowserStorage();
+    setAccessToken("");
     setCurrentUser({
       id: `demo-${role}`,
       name,
@@ -739,26 +783,71 @@ export default function App() {
     });
     setActiveTab(role === "guardian" ? "guardian_portal" : "floor");
     setStatusBanner(
-      `Signed in as ${name} (${role}) in pure RAM mode (zero browser storage).`
+      `Started in-memory ${name} preview session (zero browser storage).`
     );
+  }
+
+  function handleSaveConnectionConfig(e) {
+    e?.preventDefault?.();
+    setLoginError("");
+    const normalizedUrl = normalizeSupabaseUrl(draftSupabaseUrl);
+    const trimmedKey = String(draftAnonKey || "").trim();
+    if (!normalizedUrl) {
+      setLoginError(
+        "Enter a valid Supabase Project URL in the format https://<project-ref>.supabase.co (not your app domain)."
+      );
+      return;
+    }
+    if (!trimmedKey) {
+      setLoginError("Enter your Supabase Anon / Public API Key.");
+      return;
+    }
+    if (typeof window !== "undefined") {
+      window.__AP_CARE_CONFIG__ = {
+        ...(window.__AP_CARE_CONFIG__ || {}),
+        VITE_SUPABASE_URL: normalizedUrl,
+        VITE_SUPABASE_ANON_KEY: trimmedKey,
+      };
+    }
+    setRuntimeSupabaseUrl(normalizedUrl);
+    setRuntimeAnonKey(trimmedKey);
+    setDraftSupabaseUrl(normalizedUrl);
+    setShowConnectionConfig(false);
+    setLoginError("");
+  }
+
+  function handleClearConnectionConfig() {
+    if (typeof window !== "undefined" && window.__AP_CARE_CONFIG__) {
+      delete window.__AP_CARE_CONFIG__.VITE_SUPABASE_URL;
+      delete window.__AP_CARE_CONFIG__.VITE_SUPABASE_ANON_KEY;
+    }
+    setRuntimeSupabaseUrl("");
+    setRuntimeAnonKey("");
+    setDraftSupabaseUrl("");
+    setDraftAnonKey("");
+    setLoginError("");
+    setShowConnectionConfig(true);
   }
 
   async function handleLiveSignIn(e) {
     e.preventDefault();
     setLoginError("");
-    if (!supabaseUrl || !supabaseAnonKey) {
+    const resolvedUrl = normalizeSupabaseUrl(supabaseUrl);
+    const resolvedKey = String(supabaseAnonKey || "").trim();
+    if (!resolvedUrl || !resolvedKey) {
+      setShowConnectionConfig(true);
       setLoginError(
-        "Supabase URL or Anon Key is missing or invalid in this environment (prevents hitting Vercel 404). Use one of the Role Quick-Launch buttons below or configure a valid https://<ref>.supabase.co URL."
+        "Supabase URL or Anon Key is missing or invalid in this environment (prevents hitting Vercel 404). Enter a valid https://<ref>.supabase.co URL and Anon Key below, or use Role Quick-Launch."
       );
       return;
     }
     setLoginLoading(true);
     try {
-      const authEndpoint = `${supabaseUrl}/auth/v1/token?grant_type=password`;
+      const authEndpoint = `${resolvedUrl}/auth/v1/token?grant_type=password`;
       const res = await fetch(authEndpoint, {
         method: "POST",
         headers: {
-          apikey: supabaseAnonKey,
+          apikey: resolvedKey,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
@@ -891,6 +980,28 @@ export default function App() {
     };
   }
 
+  function openEditChildModal(child) {
+    const meta = childContactsByChildId[child.id] || {};
+    setEditingChild(child);
+    setEditFirstName(child.firstName || "");
+    setEditLastName(child.lastName || "");
+    setEditDob(child.dob || "2024-05-10");
+    setEditRoomId(child.roomId || "r-toddler");
+    setEditAllergies(child.allergies || "None");
+    setEditFundingCode(child.fundingCode || "Pending");
+    setEditPickupPin(child.pickupPin || "");
+    setEditContact1(meta.contact1 || "");
+    setEditContact2(meta.contact2 || "");
+    setEditContact3(meta.contact3 || "");
+    setEditExpectedDays(
+      Array.isArray(meta.expectedDays) && meta.expectedDays.length > 0
+        ? meta.expectedDays
+        : ["Mon", "Tue", "Wed", "Thu", "Fri"]
+    );
+    setEditEyppEligible(Boolean(meta.eyppEligible));
+    setEditDafEligible(Boolean(meta.dafEligible));
+  }
+
   async function handleAddChild(e) {
     e.preventDefault();
     if (!newFirstName.trim() || !newLastName.trim()) return;
@@ -942,6 +1053,26 @@ export default function App() {
     });
     setShowInitialPinDigits(false);
 
+    const childSync = await persistSupabaseRecord(
+      "/rest/v1/children",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          first_name: newChild.firstName,
+          last_name: newChild.lastName,
+          dob: newChild.dob,
+          room_id: newChild.roomId,
+          key_person: newChild.keyPerson,
+          allergies: newChild.allergies,
+          funding_code: newChild.fundingCode,
+          pickup_pin: newChild.pickupPin,
+          is_archived: false,
+        }),
+      },
+      "Child enrolment"
+    );
+
     setNewFirstName("");
     setNewLastName("");
     setNewAllergies("None");
@@ -953,9 +1084,13 @@ export default function App() {
     setNewDafEligible(false);
     setShowEnrolForm(false);
 
-    setStatusBanner(
-      `Enrolled & signed in ${newChild.firstName} ${newChild.lastName}. Use the one-time reveal bar below to share their initial Collection PIN.`
-    );
+    if (!childSync.error) {
+      setStatusBanner(
+        `Enrolled & signed in ${newChild.firstName} ${newChild.lastName}${
+          childSync.persisted ? " (synced to Supabase)" : ""
+        }. Use the one-time reveal bar below to share their initial Collection PIN.`
+      );
+    }
     await appendAudit(
       "Child Enrolment & Contacts",
       `Enrolled ${newChild.firstName} ${newChild.lastName} with emergency contacts & attendance schedule`,
@@ -963,7 +1098,7 @@ export default function App() {
     );
   }
 
-  function handleChildCheckIn(child) {
+  async function handleChildCheckIn(child) {
     if (checkedInChildIds.includes(child.id)) return;
     const nextChecked = [...checkedInChildIds, child.id];
     setCheckedInChildIds(nextChecked);
@@ -974,17 +1109,35 @@ export default function App() {
         prev
       )
     );
-    setStatusBanner(
-      `${child.firstName} ${child.lastName} signed in on live register.`
+    const sync = await persistSupabaseRecord(
+      "/rest/v1/daily_logs",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_id: child.id,
+          log_type: "Attendance Register",
+          note: `${child.firstName} ${child.lastName} Checked In`,
+          recorded_by: currentUser?.name || "Staff",
+        }),
+      },
+      "Attendance check-in"
     );
-    appendAudit(
+    if (!sync.error) {
+      setStatusBanner(
+        `${child.firstName} ${child.lastName} signed in on live register${
+          sync.persisted ? " & Supabase" : ""
+        }.`
+      );
+    }
+    await appendAudit(
       "Attendance Register",
       `${child.firstName} ${child.lastName} signed in`,
       "EYFS Daily Attendance & Fire Register"
     );
   }
 
-  function handleConfirmPinSignOut(e) {
+  async function handleConfirmPinSignOut(e) {
     e.preventDefault();
     if (!pinSignOutChild) return;
     if (pinVerifyInput.trim() !== pinSignOutChild.pickupPin) {
@@ -1004,10 +1157,28 @@ export default function App() {
         prev
       )
     );
-    setStatusBanner(
-      `${pinSignOutChild.firstName} ${pinSignOutChild.lastName} signed out via verified Collection PIN.`
+    const sync = await persistSupabaseRecord(
+      "/rest/v1/daily_logs",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_id: pinSignOutChild.id,
+          log_type: "Attendance Register",
+          note: `${pinSignOutChild.firstName} ${pinSignOutChild.lastName} Checked Out (PIN Verified)`,
+          recorded_by: currentUser?.name || "Staff",
+        }),
+      },
+      "PIN sign-out"
     );
-    appendAudit(
+    if (!sync.error) {
+      setStatusBanner(
+        `${pinSignOutChild.firstName} ${pinSignOutChild.lastName} signed out via verified Collection PIN${
+          sync.persisted ? " & synced to Supabase" : ""
+        }.`
+      );
+    }
+    await appendAudit(
       "Collection Handover",
       `${pinSignOutChild.firstName} ${pinSignOutChild.lastName} signed out with verified guardian PIN`,
       "EYFS Safeguarding Handover"
@@ -1017,55 +1188,49 @@ export default function App() {
     setPinVerifyError("");
   }
 
-  function handleLogUnexplainedAbsenceContact(child) {
+  async function handleLogUnexplainedAbsenceContact(child) {
     const timeStr = new Date().toLocaleTimeString([], {
       hour: "2-digit",
       minute: "2-digit",
     });
     const meta = childContactsByChildId[child.id] || {};
     const entry = {
-      id: `dl-abs-${Date.now()}`,
+      id: `dl-${Date.now()}`,
       childId: child.id,
       childName: `${child.firstName} ${child.lastName}`,
       type: "Unexplained Absence Follow-Up",
-      note: `Called Contact 1 (${
-        meta.contact1 || "Parent"
-      }) & Emergency Contact 2 (${meta.contact2 || "Alternative"}) at ${timeStr}.`,
+      note: `Contact attempt logged at ${timeStr} (${
+        meta.contact1 || "Primary contact"
+      }).`,
       time: timeStr,
       by: currentUser?.name || "Staff",
     };
     setDailyLogs((prev) => [entry, ...prev]);
+    await persistSupabaseRecord(
+      "/rest/v1/daily_logs",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_id: child.id,
+          log_type: entry.type,
+          note: entry.note,
+          recorded_by: entry.by,
+        }),
+      },
+      "Absence contact attempt"
+    );
     setStatusBanner(
-      `Logged unexplained absence contact attempt for ${child.firstName} ${child.lastName} at ${timeStr}.`
+      `Logged absence contact attempt for ${child.firstName} ${child.lastName} at ${timeStr}.`
     );
-    appendAudit(
+    await appendAudit(
       "Unexplained Absence Follow-Up",
-      `Contacted emergency contacts for expected absent child ${child.firstName} ${child.lastName}`,
-      "EYFS Safeguarding — Missing / Unexplained Absence Duty"
+      `Contact attempt logged for ${child.firstName} ${child.lastName} at ${timeStr}`,
+      "EYFS Safeguarding — Unexplained Absence Procedure"
     );
   }
 
-  function openEditChildModal(child) {
-    const meta = childContactsByChildId[child.id] || {};
-    setEditingChild(child);
-    setEditFirstName(child.firstName || "");
-    setEditLastName(child.lastName || "");
-    setEditDob(child.dob || "2024-01-15");
-    setEditRoomId(child.roomId || rooms[0]?.id || "r-baby");
-    setEditAllergies(child.allergies || "None");
-    setEditFundingCode(child.fundingCode || "Pending");
-    setEditPickupPin(child.pickupPin || "4829");
-    setEditContact1(meta.contact1 || "");
-    setEditContact2(meta.contact2 || "");
-    setEditContact3(meta.contact3 || "");
-    setEditExpectedDays(
-      meta.expectedDays || ["Mon", "Tue", "Wed", "Thu", "Fri"]
-    );
-    setEditEyppEligible(Boolean(meta.eyppEligible));
-    setEditDafEligible(Boolean(meta.dafEligible));
-  }
-
-  function handleSaveEditedChild(e) {
+  async function handleSaveEditedChild(e) {
     e.preventDefault();
     if (!editingChild) return;
     const updatedRoster = childrenRoster.map((c) =>
@@ -1104,18 +1269,38 @@ export default function App() {
         prev
       )
     );
-    setEditingChild(null);
-    setStatusBanner(
-      `Updated profile & emergency contacts for ${editFirstName.trim()} ${editLastName.trim()}.`
+    const sync = await persistSupabaseRecord(
+      `/rest/v1/children?id=eq.${encodeURIComponent(editingChild.id)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({
+          first_name: editFirstName.trim(),
+          last_name: editLastName.trim(),
+          dob: editDob,
+          room_id: editRoomId,
+          allergies: editAllergies.trim() || "None",
+          funding_code: editFundingCode.trim() || "Pending",
+          pickup_pin: editPickupPin.trim() || editingChild.pickupPin,
+        }),
+      },
+      "Child profile update"
     );
-    appendAudit(
+    setEditingChild(null);
+    if (!sync.error) {
+      setStatusBanner(
+        `Updated profile & emergency contacts for ${editFirstName.trim()} ${editLastName.trim()}${
+          sync.persisted ? " (synced to Supabase)" : ""
+        }.`
+      );
+    }
+    await appendAudit(
       "Child Profile Edit",
       `Updated profile & emergency contacts for ${editFirstName.trim()} ${editLastName.trim()}`,
       "EYFS Child Information Record"
     );
   }
 
-  function handleArchiveChildLeaver(child) {
+  async function handleArchiveChildLeaver(child) {
     if (!child || child.isArchived) return;
     const todayIso = new Date().toISOString().slice(0, 10);
     const retentionPlan = computeGranularRetention(child);
@@ -1139,17 +1324,33 @@ export default function App() {
         prev
       )
     );
-    setStatusBanner(
-      `${child.firstName} ${child.lastName} archived under UK GDPR Storage Limitation until ${retentionPlan.dateIso} (Age ${retentionPlan.ageYears}).`
+    const sync = await persistSupabaseRecord(
+      `/rest/v1/children?id=eq.${encodeURIComponent(child.id)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({
+          is_archived: true,
+          leaver_date: todayIso,
+          retention_until_date: retentionPlan.dateIso,
+        }),
+      },
+      "Child archive lock"
     );
-    appendAudit(
+    if (!sync.error) {
+      setStatusBanner(
+        `${child.firstName} ${child.lastName} archived under UK GDPR Storage Limitation until ${retentionPlan.dateIso} (Age ${retentionPlan.ageYears})${
+          sync.persisted ? " & synced to Supabase" : ""
+        }.`
+      );
+    }
+    await appendAudit(
       "UK GDPR Retention Lock",
       `Archived ${child.firstName} ${child.lastName} until ${retentionPlan.dateIso} (Age ${retentionPlan.ageYears})`,
       "UK GDPR Art. 5(1)(e) Storage Limitation"
     );
   }
 
-  function handleAddDailyLog(e) {
+  async function handleAddDailyLog(e) {
     e.preventDefault();
     if (!newLogNote.trim() || !newLogChildId) return;
     const child = childrenRoster.find((c) => c.id === newLogChildId);
@@ -1158,28 +1359,49 @@ export default function App() {
       hour: "2-digit",
       minute: "2-digit",
     });
+    const noteText = newLogNote.trim();
     setDailyLogs((prev) => [
       {
         id: `dl-${Date.now()}`,
         childId: newLogChildId,
         childName,
         type: newLogType,
-        note: newLogNote.trim(),
+        note: noteText,
         time: timeStr,
         by: currentUser?.name || "Practitioner",
       },
       ...prev,
     ]);
+    const sync = await persistSupabaseRecord(
+      "/rest/v1/daily_logs",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_id: newLogChildId,
+          log_type: newLogType,
+          note: noteText,
+          recorded_by: currentUser?.name || "Practitioner",
+        }),
+      },
+      "Floor care log"
+    );
     setNewLogNote("");
-    setStatusBanner(`Logged ${newLogType} for ${childName}.`);
-    appendAudit(
+    if (!sync.error) {
+      setStatusBanner(
+        `Logged ${newLogType} for ${childName}${
+          sync.persisted ? " & synced to Supabase" : ""
+        }.`
+      );
+    }
+    await appendAudit(
       "Care & Floor Log",
       `Logged ${newLogType} for ${childName}`,
       "EYFS Daily Care Record"
     );
   }
 
-  function handleStartSaferSleep(e) {
+  async function handleStartSaferSleep(e) {
     e.preventDefault();
     const child = childrenRoster.find((c) => c.id === newSleepChildId);
     if (!child) return;
@@ -1201,13 +1423,14 @@ export default function App() {
     } · ${newSleepTempC}°C${
       ageMonths !== null && ageMonths < 6 ? " · Adult in Same Room (<6m)" : ""
     }`;
+    const cotIdentifier = `${newSleepCotType} · ${newSleepCotLabel || "Cot"}`;
 
     setSleepLogs((prev) => [
       {
         id: `slp-${Date.now()}`,
         childId: child.id,
         childLabel: `${child.firstName} ${child.lastName}`,
-        cotIdentifier: `${newSleepCotType} · ${newSleepCotLabel || "Cot"}`,
+        cotIdentifier,
         checkedAt: timeStr,
         startedAt: timeStr,
         endedAt: null,
@@ -1215,10 +1438,28 @@ export default function App() {
       },
       ...prev,
     ]);
-    setStatusBanner(
-      `Started Safer Sleep session for ${child.firstName} ${child.lastName} (${newSleepCotType}).`
+    const sync = await persistSupabaseRecord(
+      "/rest/v1/sleep_logs",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_id: child.id,
+          cot_identifier: cotIdentifier,
+          checked_at: timeStr,
+          sleep_position: summary,
+        }),
+      },
+      "Safer Sleep log"
     );
-    appendAudit(
+    if (!sync.error) {
+      setStatusBanner(
+        `Started Safer Sleep session for ${child.firstName} ${child.lastName} (${newSleepCotType})${
+          sync.persisted ? " & synced to Supabase" : ""
+        }.`
+      );
+    }
+    await appendAudit(
       "Safer Sleep (EYFS Sept 2026)",
       `Started sleep for ${child.firstName} ${child.lastName} in ${newSleepCotType}: ${summary}`,
       "EYFS Statutory Framework Para 3.86 (1 Sept 2026)"
@@ -1230,21 +1471,23 @@ export default function App() {
       hour: "2-digit",
       minute: "2-digit",
     });
+    const target = sleepLogs.find((s) => s.id === sleepId);
     setSleepLogs((prev) =>
-      prev.map((s) =>
-        s.id === sleepId
-          ? {
-              ...s,
-              endedAt: timeStr,
-              checkedAt: `${s.checkedAt} (Woke ${timeStr})`,
-            }
-          : s
-      )
+      prev.map((s) => (s.id === sleepId ? { ...s, endedAt: timeStr } : s))
     );
-    setStatusBanner(`Ended Safer Sleep session at ${timeStr}.`);
+    if (target) {
+      setStatusBanner(
+        `Ended sleep session for ${target.childLabel} at ${timeStr}.`
+      );
+      appendAudit(
+        "Safer Sleep (EYFS Sept 2026)",
+        `Ended sleep session for ${target.childLabel} at ${timeStr}`,
+        "EYFS Statutory Framework Para 3.86"
+      );
+    }
   }
 
-  function handleLogAccident(e) {
+  async function handleLogAccident(e) {
     e.preventDefault();
     const child = childrenRoster.find((c) => c.id === accChildId);
     if (!child || !accTime.trim() || !accLocation.trim() || !accSummary.trim()) {
@@ -1270,17 +1513,40 @@ export default function App() {
       ofstedNotifiedAt: null,
     };
     setAccidentReports((prev) => [rec, ...prev]);
+    const sync = await persistSupabaseRecord(
+      "/rest/v1/accident_reports",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_id: rec.childId,
+          incident_time: rec.time,
+          location: rec.location,
+          summary: rec.summary,
+          first_aid: rec.firstAid,
+          is_serious_ofsted: rec.isSeriousOfsted,
+          ofsted_deadline_iso: rec.ofstedDeadlineIso,
+        }),
+      },
+      "Accident report"
+    );
     setAccTime("");
     setAccLocation("");
     setAccSummary("");
     setAccFirstAid("");
     setAccIsSeriousOfsted(false);
-    setStatusBanner(
-      accIsSeriousOfsted
-        ? `Serious incident logged for ${rec.childName} — Ofsted 14-day notification deadline: ${deadlineIso}.`
-        : `Accident logged for ${rec.childName} & guardian notified.`
-    );
-    appendAudit(
+    if (!sync.error) {
+      setStatusBanner(
+        accIsSeriousOfsted
+          ? `Serious incident logged for ${rec.childName} — Ofsted 14-day notification deadline: ${deadlineIso}${
+              sync.persisted ? " (synced to Supabase)" : ""
+            }.`
+          : `Accident logged for ${rec.childName} & guardian notified${
+              sync.persisted ? " (synced to Supabase)" : ""
+            }.`
+      );
+    }
+    await appendAudit(
       accIsSeriousOfsted
         ? "Serious Incident (Ofsted 14-Day Duty)"
         : "Accident & First Aid",
@@ -1291,20 +1557,25 @@ export default function App() {
 
   function handleMarkOfstedNotified(accId) {
     const todayIso = new Date().toISOString().slice(0, 10);
+    const target = accidentReports.find((a) => a.id === accId);
     setAccidentReports((prev) =>
       prev.map((a) =>
         a.id === accId ? { ...a, ofstedNotifiedAt: todayIso } : a
       )
     );
-    setStatusBanner(`Ofsted serious incident notification recorded (${todayIso}).`);
-    appendAudit(
-      "Ofsted Serious Incident Notification",
-      `Confirmed Ofsted notified on ${todayIso} for incident ${accId}`,
-      "EYFS Statutory Notification Within 14 Days"
-    );
+    if (target) {
+      setStatusBanner(
+        `Marked Ofsted notification completed on ${todayIso} for ${target.childName}.`
+      );
+      appendAudit(
+        "Ofsted 14-Day Notification",
+        `Recorded Ofsted notification on ${todayIso} for ${target.childName}`,
+        "EYFS Serious Incident Notification Duty"
+      );
+    }
   }
 
-  function handleSaveMedicationConsent(e) {
+  async function handleSaveMedicationConsent(e) {
     e.preventDefault();
     const child = childrenRoster.find((c) => c.id === consentChildId);
     if (
@@ -1330,21 +1601,39 @@ export default function App() {
     setMedicationConsents((prev) => [newConsent, ...prev]);
     setMarChildId(child.id);
     setMarSelectedConsentId(newConsent.id);
+    const sync = await persistSupabaseRecord(
+      "/rest/v1/daily_logs",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_id: newConsent.childId,
+          log_type: "Medication Consent",
+          note: `${newConsent.medicationName} (${newConsent.authorisedDose}) — Reason: ${newConsent.reason} (${newConsent.startDate} to ${newConsent.endDate}) — Signed: ${newConsent.parentSignature}`,
+          recorded_by: currentUser?.name || "Staff",
+        }),
+      },
+      "Medication consent"
+    );
     setConsentMedName("");
     setConsentDose("");
     setConsentReason("");
     setConsentParentSig("");
-    setStatusBanner(
-      `Recorded written parental consent for ${newConsent.childName} (${newConsent.medicationName}).`
-    );
-    appendAudit(
+    if (!sync.error) {
+      setStatusBanner(
+        `Recorded written parental consent for ${newConsent.childName} (${newConsent.medicationName})${
+          sync.persisted ? " & synced to Supabase" : ""
+        }.`
+      );
+    }
+    await appendAudit(
       "Written Parental Medication Consent",
       `Recorded written consent signed by ${newConsent.parentSignature} for ${newConsent.childName} (${newConsent.medicationName})`,
       "EYFS Statutory Framework Para 3.55 — Prior Written Permission"
     );
   }
 
-  function handleLogMarDose(e) {
+  async function handleLogMarDose(e) {
     e.preventDefault();
     if (isSavingMarDose) return;
     const consent = medicationConsents.find(
@@ -1370,12 +1659,31 @@ export default function App() {
         parentInformedAt: null,
       };
       setMedicationLogs((prev) => [entry, ...prev]);
+      const sync = await persistSupabaseRecord(
+        "/rest/v1/medication_logs",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            setting_id: activeSetting.id,
+            child_id: entry.childId,
+            medication_name: entry.medicationName,
+            dosage: `${entry.dose} at ${entry.timeGiven} (Consent: ${entry.parentSignature})`,
+            administered_by: currentUser?.name || "Staff",
+            witnessed_by: entry.witness,
+          }),
+        },
+        "MAR dose"
+      );
       setMarTimeGiven("");
       setMarWitnessName("");
-      setStatusBanner(
-        `Logged ${entry.medicationName} (${entry.dose}) for ${entry.childName} at ${entry.timeGiven}. Remember to mark parent informed today.`
-      );
-      appendAudit(
+      if (!sync.error) {
+        setStatusBanner(
+          `Logged ${entry.medicationName} (${entry.dose}) for ${entry.childName} at ${entry.timeGiven}${
+            sync.persisted ? " & synced to Supabase" : ""
+          }. Remember to mark parent informed today.`
+        );
+      }
+      await appendAudit(
         "Medication Administration (MAR)",
         `Administered ${entry.medicationName} (${entry.dose}) to ${entry.childName} at ${entry.timeGiven}`,
         "EYFS Statutory Framework Para 3.56 — Written MAR & Same-Day Parent Notice"
@@ -1390,23 +1698,28 @@ export default function App() {
       hour: "2-digit",
       minute: "2-digit",
     });
+    const target = medicationLogs.find((m) => m.id === marId);
     setMedicationLogs((prev) =>
-      prev.map((m) =>
-        m.id === marId ? { ...m, parentInformedAt: timeStr } : m
-      )
+      prev.map((m) => (m.id === marId ? { ...m, parentInformedAt: timeStr } : m))
     );
-    setStatusBanner(`Marked parent/carer informed same day at ${timeStr}.`);
-    appendAudit(
-      "MAR Same-Day Parent Notification",
-      `Parent/carer informed at ${timeStr} for MAR record ${marId}`,
-      "EYFS Statutory Framework Para 3.56"
-    );
+    if (target) {
+      setStatusBanner(
+        `Recorded same-day parent notification at ${timeStr} for ${target.childName}.`
+      );
+      appendAudit(
+        "Same-Day Parent MAR Notification",
+        `Informed parent at ${timeStr} regarding ${target.medicationName} for ${target.childName}`,
+        "EYFS Statutory Framework Para 3.56"
+      );
+    }
   }
 
-  function handleAddObservation(e) {
+  async function handleAddObservation(e) {
     e.preventDefault();
     if (!obsWhatCanDo.trim()) return;
     const child = childrenRoster.find((c) => c.id === obsChildId);
+    const whatCanDoText = obsWhatCanDo.trim();
+    const nextStepsText = obsNextSteps.trim() || "Continue scaffolded play";
     setChildObservations((prev) => [
       {
         id: `obs-${Date.now()}`,
@@ -1414,75 +1727,140 @@ export default function App() {
         frameworkUsed: "EYFS 2026",
         developmentalArea: obsArea,
         sendArea: null,
-        whatChildCanDo: obsWhatCanDo.trim(),
+        whatChildCanDo: whatCanDoText,
         findingDifficult: "",
-        nextSteps: obsNextSteps.trim() || "Continue scaffolded play",
+        nextSteps: nextStepsText,
         parentCarerContribution: "",
         createdAt: "Today",
       },
       ...prev,
     ]);
+    const sync = await persistSupabaseRecord(
+      "/rest/v1/child_observations",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_id: obsChildId,
+          framework_used: "EYFS 2026",
+          developmental_area: obsArea,
+          what_child_can_do: whatCanDoText,
+          next_steps: nextStepsText,
+        }),
+      },
+      "Observation"
+    );
     setObsWhatCanDo("");
     setObsNextSteps("");
-    setStatusBanner(
-      `Saved observation for ${child?.firstName || "child"} (${obsArea}).`
-    );
-    appendAudit(
+    if (!sync.error) {
+      setStatusBanner(
+        `Saved observation for ${child?.firstName || "child"} (${obsArea})${
+          sync.persisted ? " & synced to Supabase" : ""
+        }.`
+      );
+    }
+    await appendAudit(
       "EYFS Observation",
       `Logged ${obsArea} observation for ${child?.firstName} ${child?.lastName}`,
       "EYFS Assessment & SEND Early Identification"
     );
   }
 
-  function handleAddIlp(e) {
+  async function handleAddIlp(e) {
     e.preventDefault();
     if (!ilpTargets.trim()) return;
     const child = childrenRoster.find((c) => c.id === ilpChildId);
+    const targetText = ilpTargets.trim();
     setIlpPlans((prev) => [
       {
         id: `ilp-${Date.now()}`,
         childId: ilpChildId,
         areaOfNeed: ilpAreaOfNeed,
         apdrStage: "Plan",
-        targets: ilpTargets.trim(),
+        targets: targetText,
         reviewDate: "2027-02-15",
       },
       ...prev,
     ]);
-    setIlpTargets("");
-    setStatusBanner(
-      `Added APDR Individual Learning Plan for ${child?.firstName || "child"}.`
+    const sync = await persistSupabaseRecord(
+      "/rest/v1/ilp_plans",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_id: ilpChildId,
+          area_of_need: ilpAreaOfNeed,
+          apdr_stage: "Plan",
+          targets: targetText,
+          review_date: "2027-02-15",
+        }),
+      },
+      "SEND ILP"
     );
-    appendAudit(
+    setIlpTargets("");
+    if (!sync.error) {
+      setStatusBanner(
+        `Added APDR Individual Learning Plan for ${child?.firstName || "child"}${
+          sync.persisted ? " & synced to Supabase" : ""
+        }.`
+      );
+    }
+    await appendAudit(
       "SEND APDR Plan",
       `Created ILP (${ilpAreaOfNeed}) for ${child?.firstName} ${child?.lastName}`,
       "SEND Code of Practice — Graduated Approach"
     );
   }
 
-  function handleAddProvision(e) {
+  async function handleAddProvision(e) {
     e.preventDefault();
     if (!provIntervention.trim()) return;
     const child = childrenRoster.find((c) => c.id === provChildId);
     const cost = Math.max(0, Number(provCost) || 0);
+    const interventionText = provIntervention.trim();
     setProvisions((prev) => [
       {
         id: `prov-${Date.now()}`,
         childId: provChildId,
         childName: child ? `${child.firstName} ${child.lastName}` : "Child",
         stream: "EYPP (£1.15/hr) / DAF (£975/yr)",
-        intervention: provIntervention.trim(),
+        intervention: interventionText,
         costAllocated: cost,
       },
       ...prev,
     ]);
+    const sync = await persistSupabaseRecord(
+      "/rest/v1/provision_records",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_id: provChildId,
+          stream: "EYPP (£1.15/hr) / DAF (£975/yr)",
+          intervention: interventionText,
+          cost_allocated: cost,
+        }),
+      },
+      "Costed provision"
+    );
     setProvIntervention("");
-    setStatusBanner(
-      `Recorded costed SEND/EYPP provision (${currency}${cost.toFixed(2)}).`
+    if (!sync.error) {
+      setStatusBanner(
+        `Recorded costed SEND/EYPP provision (${currency}${cost.toFixed(2)})${
+          sync.persisted ? " & synced to Supabase" : ""
+        }.`
+      );
+    }
+    await appendAudit(
+      "Costed Provision (EYPP / DAF)",
+      `Recorded ${interventionText} (${currency}${cost.toFixed(2)}) for ${
+        child ? `${child.firstName} ${child.lastName}` : "child"
+      }`,
+      "SEND Graduated Response & EYPP/DAF Accountability"
     );
   }
 
-  function handleSaveTwoYearCheck(e) {
+  async function handleSaveTwoYearCheck(e) {
     e.preventDefault();
     if (
       !twoYearChildId ||
@@ -1512,39 +1890,72 @@ export default function App() {
       },
       ...prev,
     ]);
+    const sync = await persistSupabaseRecord(
+      "/rest/v1/child_observations",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_id: twoYearChildId,
+          framework_used: "EYFS 2026 — Progress Check at Age Two",
+          developmental_area: "Prime Areas (C&L, PSED, Physical)",
+          what_child_can_do: combinedSummary,
+          next_steps: hvLink,
+        }),
+      },
+      "Progress Check at Age Two"
+    );
     setTwoYearCommSummary("");
     setTwoYearPsedSummary("");
     setTwoYearPhysSummary("");
-    setStatusBanner(
-      `Saved EYFS Statutory Progress Check at Age Two for ${childName}.`
-    );
-    appendAudit(
+    if (!sync.error) {
+      setStatusBanner(
+        `Saved EYFS Statutory Progress Check at Age Two for ${childName}${
+          sync.persisted ? " & synced to Supabase" : ""
+        }.`
+      );
+    }
+    await appendAudit(
       "Progress Check at Age Two",
       `Completed 2-year Prime Areas summary for ${childName}`,
       "EYFS Statutory Framework — Progress Check at Age Two"
     );
   }
 
-  function handleSendMessage(e) {
+  async function handleSendMessage(e) {
     e.preventDefault();
     if (!newMessageText.trim()) return;
     const timeStr = new Date().toLocaleTimeString([], {
       hour: "2-digit",
       minute: "2-digit",
     });
+    const text = newMessageText.trim();
+    const senderName = currentUser?.name || "Staff";
     setMessages((prev) => [
       ...prev,
       {
         id: `msg-${Date.now()}`,
-        senderName: currentUser?.name || "Staff",
+        senderName,
         time: timeStr,
-        text: newMessageText.trim(),
+        text,
       },
     ]);
+    await persistSupabaseRecord(
+      "/rest/v1/messages",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          sender_name: senderName,
+          message_text: text,
+        }),
+      },
+      "Family message"
+    );
     setNewMessageText("");
   }
 
-  function handleCreateInvoice(e) {
+  async function handleCreateInvoice(e) {
     e.preventDefault();
     if (!newInvFamily.trim()) return;
     const fundedHrs = Math.max(0, Number(newInvFundedHours) || 0);
@@ -1575,6 +1986,23 @@ export default function App() {
       },
       ...prev,
     ]);
+    const sync = await persistSupabaseRecord(
+      "/rest/v1/invoices",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          invoice_number: invNum,
+          family_label: itemisedLabel,
+          gross_fee: gross,
+          funded_deduction: 0,
+          tfc_credit: tfc,
+          net_due: netDue,
+          status: "Issued",
+        }),
+      },
+      "Itemised invoice"
+    );
     setNewInvNumber("");
     setNewInvFamily("");
     setNewInvFundedHours("60");
@@ -1582,10 +2010,14 @@ export default function App() {
     setNewInvFoodCharge("0");
     setNewInvConsumablesCharge("0");
     setNewInvTfc("0");
-    setStatusBanner(
-      `Issued itemised invoice ${invNum} (${fundedHrs} funded hrs = ${currency}0.00).`
-    );
-    appendAudit(
+    if (!sync.error) {
+      setStatusBanner(
+        `Issued itemised invoice ${invNum} (${fundedHrs} funded hrs = ${currency}0.00)${
+          sync.persisted ? " & synced to Supabase" : ""
+        }.`
+      );
+    }
+    await appendAudit(
       "Itemised Funded Billing",
       `Issued itemised invoice ${invNum} (${fundedHrs} funded hrs = ${currency}0.00)`,
       "DfE Early Years Entitlement Operational Guidance 2026–27"
@@ -1634,58 +2066,91 @@ export default function App() {
   function handleRequestExtraSession(e) {
     e.preventDefault();
     if (!newExtraSessionLabel.trim()) return;
-    const child = childrenRoster[0];
-    setExtraRequests((prev) => [
-      {
-        id: `er-${Date.now()}`,
-        childName: child ? `${child.firstName} ${child.lastName}` : "Child",
-        requestedSession: newExtraSessionLabel.trim(),
-        fee: 48,
-        status: "Pending",
-      },
-      ...prev,
-    ]);
+    const targetChild = guardianChildren[0] || activeChildrenRoster[0];
+    const label = newExtraSessionLabel.trim();
+    const req = {
+      id: `er-${Date.now()}`,
+      childName: targetChild
+        ? `${targetChild.firstName} ${targetChild.lastName}`
+        : "Child",
+      requestedSession: label,
+      fee: 55,
+      status: "Pending",
+    };
+    setExtraRequests((prev) => [req, ...prev]);
     setNewExtraSessionLabel("");
+    setStatusBanner(`Requested extra session (${label}) for manager review.`);
+    appendAudit(
+      "Extra Sessions",
+      `Requested extra session (${label}) for ${req.childName}`,
+      "EYFS Flexible & Additional Session Records"
+    );
   }
 
-  function handleApproveExtraSession(reqId) {
+  async function handleApproveExtraSession(reqId) {
     setExtraRequests((prev) =>
       prev.map((r) =>
         r.id === reqId ? { ...r, status: "Approved & Billed" } : r
       )
     );
-    setStatusBanner("Extra session approved & scheduled ✓");
+    const sync = await persistSupabaseRecord(
+      `/rest/v1/extra_session_requests?id=eq.${encodeURIComponent(reqId)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ status: "Approved & Billed" }),
+      },
+      "Extra session approval"
+    );
+    setStatusBanner(
+      `Extra session approved & scheduled${sync.persisted ? " in Supabase" : ""} ✓`
+    );
+    await appendAudit(
+      "Extra Sessions",
+      `Approved extra session request ${reqId}`,
+      "EYFS Flexible & Additional Session Records"
+    );
   }
 
   function handleGuardianRotatePin(e, childId) {
     e.preventDefault();
-    if (!/^\d{4}$/.test(guardianNewPin.trim())) {
+    const cleanPin = guardianNewPin.trim();
+    if (!/^\d{4}$/.test(cleanPin)) {
       setStatusBanner("Enter a 4-digit numeric Collection PIN.");
       return;
     }
     setChildrenRoster((prev) =>
-      prev.map((c) =>
-        c.id === childId ? { ...c, pickupPin: guardianNewPin.trim() } : c
-      )
+      prev.map((c) => (c.id === childId ? { ...c, pickupPin: cleanPin } : c))
     );
     setGuardianNewPin("");
-    setStatusBanner("Collection PIN updated securely (masked on staff screens).");
+    setStatusBanner("Updated 4-digit Collection PIN ✓");
+    appendAudit(
+      "Collection PIN Update",
+      `Guardian rotated Collection PIN for child ${childId}`,
+      "Safeguarding Handover Security"
+    );
   }
 
   function handlePostBankShift(e) {
     e.preventDefault();
     if (!newShiftWindow.trim()) return;
-    setBankShifts((prev) => [
-      {
-        id: `bs-${Date.now()}`,
-        roomName: newShiftRoom,
-        shiftWindow: newShiftWindow.trim(),
-        hourlyRate: Number(newShiftRate) || 14.5,
-        status: "Open",
-      },
-      ...prev,
-    ]);
+    const rate = Math.max(0, Number(newShiftRate) || 14.5);
+    const shift = {
+      id: `bs-${Date.now()}`,
+      roomName: newShiftRoom.trim() || "Little Acorns (0–2s)",
+      shiftWindow: newShiftWindow.trim(),
+      hourlyRate: rate,
+      status: "Open",
+    };
+    setBankShifts((prev) => [shift, ...prev]);
     setNewShiftWindow("");
+    setStatusBanner(
+      `Published bank cover shift for ${shift.roomName} (${shift.shiftWindow}).`
+    );
+    appendAudit(
+      "Bank Staff Cover",
+      `Posted bank shift for ${shift.roomName} (${shift.shiftWindow})`,
+      "EYFS Staffing & Ratio Cover"
+    );
   }
 
   function handleAcceptBankShift(shiftId) {
@@ -1693,9 +2158,14 @@ export default function App() {
       prev.map((s) => (s.id === shiftId ? { ...s, status: "Accepted" } : s))
     );
     setStatusBanner("Bank cover shift accepted ✓");
+    appendAudit(
+      "Bank Staff Cover",
+      `Accepted bank shift ${shiftId}`,
+      "EYFS Staffing & Ratio Cover"
+    );
   }
 
-  function handleSaveSafeguardingRecord(e) {
+  async function handleSaveSafeguardingRecord(e) {
     e.preventDefault();
     if (!sgInitials.trim() || !sgNote.trim()) return;
     const rec = {
@@ -1709,17 +2179,36 @@ export default function App() {
       recordedAt: new Date().toISOString().slice(0, 16).replace("T", " "),
     };
     setSafeguardingRecords((prev) => [rec, ...prev]);
+    const sync = await persistSupabaseRecord(
+      "/rest/v1/safeguarding_records",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          category: rec.category,
+          child_initials: rec.initials,
+          injury_zone: rec.zone,
+          allegation_subject: rec.allegationSubject || null,
+          ofsted_notified_date: rec.ofstedNotifiedDate || null,
+          chronology_note: rec.note,
+        }),
+      },
+      "DSL Safeguarding Vault record"
+    );
     setSgInitials("");
     setSgZone("");
     setSgAllegationSubject("");
     setSgOfstedNotifiedDate("");
     setSgNote("");
-    setStatusBanner(
-      sgRecordCategory === "staff_allegation_2026"
-        ? "Saved Sept 2026 Allegation of Harm record to restricted DSL Vault."
-        : "Saved restricted Child Welfare record to DSL Vault."
-    );
-    appendAudit(
+    if (!sync.error) {
+      setStatusBanner(
+        (sgRecordCategory === "staff_allegation_2026"
+          ? "Saved Sept 2026 Allegation of Harm record to restricted DSL Vault."
+          : "Saved restricted Child Welfare record to DSL Vault.") +
+          (sync.persisted ? " (Synced to Supabase)" : "")
+      );
+    }
+    await appendAudit(
       "DSL Safeguarding Vault",
       `Recorded restricted ${
         sgRecordCategory === "staff_allegation_2026"
@@ -1730,7 +2219,7 @@ export default function App() {
     );
   }
 
-  function handleAddScrEntry(e) {
+  async function handleAddScrEntry(e) {
     e.preventDefault();
     if (!newScrStaffName.trim() || !newScrRole.trim() || !newScrVettingRef.trim()) {
       return;
@@ -1750,13 +2239,36 @@ export default function App() {
       sgExpiry: newScrSgExpiry,
     };
     setScrEntries((prev) => [entry, ...prev]);
+    const sync = await persistSupabaseRecord(
+      "/rest/v1/scr_entries",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          staff_name: entry.staffName,
+          staff_role: entry.staffRole,
+          person_type: entry.personType,
+          qualification_level: entry.qualificationLevel,
+          vetting_ref: entry.vettingRef,
+          dbs_issue_date: entry.dbsIssueDate,
+          cleared_to_start: entry.clearedToStart,
+          pfa_expiry: entry.pfaExpiry,
+          sg_expiry: entry.sgExpiry,
+        }),
+      },
+      "SCR vetting entry"
+    );
     setNewScrStaffName("");
     setNewScrRole("");
     setNewScrVettingRef("");
-    setStatusBanner(
-      `Added ${entry.staffName} (${entry.personType}) to Single Central Record.`
-    );
-    appendAudit(
+    if (!sync.error) {
+      setStatusBanner(
+        `Added ${entry.staffName} (${entry.personType}) to Single Central Record${
+          sync.persisted ? " & synced to Supabase" : ""
+        }.`
+      );
+    }
+    await appendAudit(
       "Safer Recruitment SCR",
       `Added ${entry.staffName} (${entry.personType}, ${entry.qualificationLevel}) to SCR`,
       "EYFS Safer Recruitment & 1 Sept 2026 Volunteer Enhanced DBS Rules"
@@ -1936,6 +2448,64 @@ export default function App() {
                 className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
               />
             </div>
+
+            <div className="rounded-2xl border border-stone-200 bg-stone-50 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-stone-700">
+                  Supabase Auth Endpoint:{" "}
+                  <span className="font-mono text-[11px] text-emerald-800">
+                    {supabaseUrl ? supabaseUrl : "Not configured"}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowConnectionConfig((v) => !v)}
+                  className="text-[11px] font-semibold text-emerald-800 hover:underline"
+                >
+                  {showConnectionConfig
+                    ? "Hide Endpoint Settings"
+                    : "Configure Endpoint"}
+                </button>
+              </div>
+
+              {showConnectionConfig && (
+                <div className="space-y-2 pt-1 border-t border-stone-200">
+                  <input
+                    type="text"
+                    value={draftSupabaseUrl}
+                    onChange={(e) => setDraftSupabaseUrl(e.target.value)}
+                    placeholder="https://<project-ref>.supabase.co"
+                    className="w-full rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-mono"
+                  />
+                  <input
+                    type="password"
+                    value={draftAnonKey}
+                    onChange={(e) => setDraftAnonKey(e.target.value)}
+                    placeholder="Supabase anon / public key"
+                    className="w-full rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-mono"
+                  />
+                  <div className="flex items-center justify-end gap-2">
+                    {(runtimeSupabaseUrl || runtimeAnonKey) && (
+                      <button
+                        type="button"
+                        onClick={handleClearConnectionConfig}
+                        className="rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-stone-700 hover:bg-stone-100"
+                      >
+                        Clear
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleSaveConnectionConfig}
+                      className="rounded-lg bg-emerald-800 hover:bg-emerald-900 text-white px-3 py-1 text-[11px] font-semibold"
+                    >
+                      Use This Supabase Project
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
             {loginError && (
               <p className="rounded-xl bg-amber-50 border border-amber-200 p-2.5 text-amber-950 font-medium">
                 {loginError}
@@ -3022,7 +3592,10 @@ export default function App() {
                 <h2 className="text-sm font-bold text-stone-900">
                   15-Second Care &amp; Floor Log
                 </h2>
-                <form onSubmit={handleAddDailyLog} className="space-y-2.5 text-xs">
+                <form
+                  onSubmit={handleAddDailyLog}
+                  className="space-y-2.5 text-xs"
+                >
                   <select
                     value={newLogChildId}
                     onChange={(e) => setNewLogChildId(e.target.value)}
@@ -3121,7 +3694,10 @@ export default function App() {
                   selectedSleepChildAgeMonths < 6 && (
                     <div className="rounded-xl border border-rose-300 bg-rose-50 p-3 text-rose-950 space-y-1.5">
                       <p className="font-bold flex items-center gap-1">
-                        <Icon name="alert" className="h-3.5 w-3.5 text-rose-700" />
+                        <Icon
+                          name="alert"
+                          className="h-3.5 w-3.5 text-rose-700"
+                        />
                         Under 6 Months Statutory Rule
                       </p>
                       <p className="text-[11px]">
@@ -3505,7 +4081,9 @@ export default function App() {
                       disabled={isSavingMarDose}
                       className="w-full rounded-xl bg-stone-900 hover:bg-stone-800 disabled:opacity-60 text-white font-semibold py-2"
                     >
-                      {isSavingMarDose ? "Logging Dose..." : "Log Administered Dose ✓"}
+                      {isSavingMarDose
+                        ? "Logging Dose..."
+                        : "Log Administered Dose ✓"}
                     </button>
                   </>
                 )}
@@ -3726,10 +4304,13 @@ export default function App() {
             <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
               <div>
                 <h2 className="text-sm font-bold text-stone-900">
-                  EYFS Progress Check at Age Two (24–36 Months) &amp; Health Visitor Review
+                  EYFS Progress Check at Age Two (24–36 Months) &amp; Health
+                  Visitor Review
                 </h2>
                 <p className="text-[11px] text-stone-500 mt-0.5">
-                  Covers the three EYFS Prime Areas (Communication &amp; Language, PSED, Physical Development) and links with the Health Visitor integrated review.
+                  Covers the three EYFS Prime Areas (Communication &amp;
+                  Language, PSED, Physical Development) and links with the Health
+                  Visitor integrated review.
                 </p>
               </div>
 
@@ -4148,8 +4729,8 @@ export default function App() {
                   Welcome, {currentUser.name} · {activeSetting.name}
                 </h2>
                 <p className="text-xs text-stone-600">
-                  Manage your child&apos;s 4-digit Collection PIN and view today&apos;s
-                  care feed.
+                  Manage your child&apos;s 4-digit Collection PIN and view
+                  today&apos;s care feed.
                 </p>
               </div>
             </div>
@@ -4380,26 +4961,26 @@ export default function App() {
                       </button>
                     </form>
 
-                <div className="space-y-2 pt-1 max-h-64 overflow-y-auto">
-                  {safeguardingRecords.map((sr) => (
-                    <div
-                      key={sr.id}
-                      className="rounded-xl border border-rose-200 bg-rose-50/60 p-3 text-xs space-y-1"
-                    >
-                      <p className="font-bold text-rose-950">
-                        {sr.category === "staff_allegation_2026"
-                          ? `Allegation of Harm (2026): ${sr.allegationSubject}`
-                          : `Child Welfare: ${sr.initials}`}
-                      </p>
-                      <p className="text-stone-800">{sr.note}</p>
-                      {sr.ofstedNotifiedDate && (
-                        <p className="text-[11px] font-semibold text-emerald-900">
-                          Ofsted/LADO Notified: {sr.ofstedNotifiedDate} ✓
-                        </p>
-                      )}
+                    <div className="space-y-2 pt-1 max-h-64 overflow-y-auto">
+                      {safeguardingRecords.map((sr) => (
+                        <div
+                          key={sr.id}
+                          className="rounded-xl border border-rose-200 bg-rose-50/60 p-3 text-xs space-y-1"
+                        >
+                          <p className="font-bold text-rose-950">
+                            {sr.category === "staff_allegation_2026"
+                              ? `Allegation of Harm (2026): ${sr.allegationSubject}`
+                              : `Child Welfare: ${sr.initials}`}
+                          </p>
+                          <p className="text-stone-800">{sr.note}</p>
+                          {sr.ofstedNotifiedDate && (
+                            <p className="text-[11px] font-semibold text-emerald-900">
+                              Ofsted/LADO Notified: {sr.ofstedNotifiedDate} ✓
+                            </p>
+                          )}
+                        </div>
+                      ))}
                     </div>
-                  ))}
-                </div>
                   </>
                 )}
               </div>
