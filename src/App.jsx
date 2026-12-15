@@ -812,7 +812,7 @@ export default function App() {
         (c) => c.roomId === r.id && checkedIds.includes(c.id)
       ).length;
       const shiftCount = (onShiftStaffByRoom[r.id] || []).length;
-      const effectiveStaff = Math.max(r.staffCount || 0, shiftCount);
+      const effectiveStaff = shiftCount > 0 ? shiftCount : r.staffCount || 0;
       return { ...r, childCount: presentCount, staffCount: effectiveStaff };
     });
   }
@@ -820,7 +820,8 @@ export default function App() {
   function evaluateRoomQualificationCompliance(room) {
     const present = room.childCount || 0;
     const staffList = onShiftStaffByRoom[room.id] || [];
-    const effectiveStaff = Math.max(room.staffCount || 0, staffList.length);
+    const effectiveStaff =
+      staffList.length > 0 ? staffList.length : room.staffCount || 0;
     const capacity = effectiveStaff * (room.maxPerStaff || 4);
     const ratioOk = present <= capacity;
 
@@ -1790,13 +1791,12 @@ export default function App() {
 
   function handleExportChildSarPack(child) {
     const meta = childContactsByChildId[child.id] || {};
+    const retention = computeGranularRetention(child);
     const text = [
       `UK GDPR SUBJECT ACCESS REQUEST (SAR) PACK — ${child.firstName} ${child.lastName}`,
       `DOB: ${child.dob} | Allergies: ${child.allergies} | Funding: ${child.fundingCode}`,
       `Contacts: ${meta.contact1 || "N/A"} | ${meta.contact2 || "N/A"}`,
-      `Retention Tier: Age ${computeGranularRetention(child).ageYears} (${
-        computeGranularRetention(child).dateIso
-      })`,
+      `Retention Tier: Age ${retention.ageYears} (${retention.dateIso})`,
     ].join("\n");
     const blob = new Blob([text], { type: "text/plain;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
