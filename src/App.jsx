@@ -639,12 +639,25 @@ export default function App() {
         ...(options.headers || {}),
       },
     });
-    if (!res.ok) {
-      const errText = await res.text().catch(() => res.statusText);
-      throw new Error(errText || `HTTP ${res.status}`);
-    }
     const text = await res.text();
-    return text ? JSON.parse(text) : null;
+    let parsed = null;
+    if (text) {
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        parsed = null;
+      }
+    }
+    if (!res.ok) {
+      const detail =
+        parsed?.message ||
+        parsed?.msg ||
+        parsed?.error_description ||
+        text.slice(0, 120) ||
+        `HTTP ${res.status}`;
+      throw new Error(detail);
+    }
+    return parsed;
   }
 
   async function appendAudit(category, action, legalBasis) {
@@ -725,7 +738,15 @@ export default function App() {
           }),
         }
       );
-      const data = await res.json();
+      const rawText = await res.text();
+      let data = null;
+      try {
+        data = rawText ? JSON.parse(rawText) : null;
+      } catch {
+        throw new Error(
+          `Unexpected response from auth endpoint: ${rawText.slice(0, 80) || res.status}`
+        );
+      }
       if (!res.ok || !data?.access_token) {
         throw new Error(data?.error_description || data?.msg || "Invalid login");
       }
