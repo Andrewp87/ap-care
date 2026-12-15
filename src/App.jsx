@@ -35,9 +35,19 @@ import {
   ShieldCheck,
   Briefcase,
   Globe,
+  PhoneCall,
 } from "lucide-react";
 
-const APP_VERSION = "4.8.4-EYFS-MAR-CONSENT";
+const APP_VERSION = "4.9.0-EYFS-2026-SAFEGUARDING-SCR";
+
+const WEEKDAYS_LIST = ["Mon", "Tue", "Wed", "Thu", "Fri"];
+
+const QUALIFICATION_LEVELS = [
+  "Level 3+ Early Years",
+  "EYTS / QTS",
+  "Level 2 Early Years",
+  "Unqualified / In Training",
+];
 
 const COT_TYPES_UNDER_12M = [
   "Standard Cot",
@@ -64,6 +74,18 @@ function calculateAgeInMonths(dobStr) {
     months -= 1;
   }
   return Math.max(0, months);
+}
+
+function getTodayShortWeekday() {
+  const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  return days[new Date().getDay()] || "Mon";
+}
+
+function addDaysIso(baseIso, daysToAdd) {
+  const d = baseIso ? new Date(baseIso) : new Date();
+  if (Number.isNaN(d.getTime())) return new Date().toISOString().slice(0, 10);
+  d.setDate(d.getDate() + daysToAdd);
+  return d.toISOString().slice(0, 10);
 }
 
 const DIGEST_LANGUAGES = [
@@ -168,7 +190,6 @@ const DEFAULT_ROOMS_TEMPLATE = [
   },
 ];
 
-// Evidence-based EYFS / SEND strategy library for deterministic fallback & offline resilience
 const SENCO_STRATEGY_PLAYBOOKS = {
   "Communication and Interaction": {
     targetTemplate:
@@ -304,21 +325,24 @@ export default function App() {
   );
   const [nowTick, setNowTick] = useState(() => Date.now());
 
-  // Rooms & Ratios (Supports Custom Room CRUD persisted to public.rooms)
+  // Rooms & Ratios (Supports Custom Room CRUD + On-Shift SCR Staff Qualification Check)
   const [rooms, setRooms] = useState(DEFAULT_ROOMS_TEMPLATE);
   const [showManageRooms, setShowManageRooms] = useState(false);
   const [newRoomName, setNewRoomName] = useState("");
   const [newRoomAgeBand, setNewRoomAgeBand] = useState("under2");
   const [newRoomRatio, setNewRoomRatio] = useState(3);
+  const [onShiftStaffByRoom, setOnShiftStaffByRoom] = useState({});
 
-  // Children Roster (Strictly scoped to currentUser.settingId from Supabase RLS)
+  // Children Roster & Emergency Contacts / Expected Attendance Days (Item #4)
   const [childrenRoster, setChildrenRoster] = useState([]);
+  const [childContactsByChildId, setChildContactsByChildId] = useState({});
+  const [absenceFollowUps, setAbsenceFollowUps] = useState([]);
   const [showArchivedLeavers, setShowArchivedLeavers] = useState(false);
   const [checkedInChildIds, setCheckedInChildIds] = useState([]);
   const [selectedChildId, setSelectedChildId] = useState("");
   const [rosterSearch, setRosterSearch] = useState("");
 
-  // Enrol New Child Form State (with double-click save guard & one-time PIN reveal)
+  // Enrol New Child Form State (with double-click save guard, 2+ emergency contacts & expected days)
   const [showAddChildForm, setShowAddChildForm] = useState(false);
   const [isSavingChild, setIsSavingChild] = useState(false);
   const [revealedInitialPin, setRevealedInitialPin] = useState(null);
@@ -329,6 +353,16 @@ export default function App() {
   const [newChildAllergies, setNewChildAllergies] = useState("None");
   const [newChildKeyPerson, setNewChildKeyPerson] = useState("");
   const [newChildFundingCode, setNewChildFundingCode] = useState("");
+  const [newChildContact1, setNewChildContact1] = useState("");
+  const [newChildContact2, setNewChildContact2] = useState("");
+  const [newChildContact3, setNewChildContact3] = useState("");
+  const [newChildExpectedDays, setNewChildExpectedDays] = useState([
+    "Mon",
+    "Tue",
+    "Wed",
+    "Thu",
+    "Fri",
+  ]);
 
   // Edit Child Modal / Inline Drawer State
   const [editingChild, setEditingChild] = useState(null);
@@ -339,6 +373,16 @@ export default function App() {
   const [editAllergies, setEditAllergies] = useState("");
   const [editFundingCode, setEditFundingCode] = useState("");
   const [editPickupPin, setEditPickupPin] = useState("");
+  const [editContact1, setEditContact1] = useState("");
+  const [editContact2, setEditContact2] = useState("");
+  const [editContact3, setEditContact3] = useState("");
+  const [editExpectedDays, setEditExpectedDays] = useState([
+    "Mon",
+    "Tue",
+    "Wed",
+    "Thu",
+    "Fri",
+  ]);
 
   // Collection PIN Verification at Check-Out
   const [checkoutPinChild, setCheckoutPinChild] = useState(null);
@@ -363,10 +407,12 @@ export default function App() {
   const [newSleepRoomTemp, setNewSleepRoomTemp] = useState("18.5");
   const [newSleepSameRoomConfirmed, setNewSleepSameRoomConfirmed] = useState(false);
 
+  // Accident Reports + Serious Incident 14-Day Ofsted Notification Tracker (Item #3)
   const [accidentReports, setAccidentReports] = useState([]);
   const [newAccidentChildId, setNewAccidentChildId] = useState("");
   const [newAccidentInjury, setNewAccidentInjury] = useState("");
   const [newAccidentFirstAid, setNewAccidentFirstAid] = useState("");
+  const [newAccidentIsSerious, setNewAccidentIsSerious] = useState(false);
 
   // Medication Administration Record (EYFS Statutory Framework: Written Parental Consent + Same-Day Notification)
   const [medicationConsents, setMedicationConsents] = useState([]);
@@ -436,10 +482,13 @@ export default function App() {
   const [provTier, setProvTier] = useState("Targeted");
   const [provDesc, setProvDesc] = useState("");
 
-  // Safeguarding Vault (Restricted to DSL & Site Owner — zero pre-filled injury location)
+  // Safeguarding Vault (Child Welfare + Sept 2026 Staff/Volunteer Allegations of Harm — Item #3)
   const [safeguardingRecords, setSafeguardingRecords] = useState([]);
+  const [sgRecordCategory, setSgRecordCategory] = useState("child_welfare");
   const [sgInitials, setSgInitials] = useState("");
   const [sgZone, setSgZone] = useState("");
+  const [sgAllegationSubject, setSgAllegationSubject] = useState("");
+  const [sgOfstedNotifiedDate, setSgOfstedNotifiedDate] = useState("");
   const [sgNote, setSgNote] = useState("");
 
   // Invoices, Extra Session Requests & Parent Messaging
@@ -459,11 +508,22 @@ export default function App() {
   // Guardian Portal PIN Rotation State
   const [guardianNewPin, setGuardianNewPin] = useState("");
 
-  // Single Central Record (SCR) & Immutable Audit Trail
+  // Single Central Record (SCR — Sept 2026 Safer Recruitment: Volunteer DBS, References, Barred List, Right to Work, Qualification Level)
   const [scrEntries, setScrEntries] = useState([]);
   const [newScrStaffName, setNewScrStaffName] = useState("");
+  const [newScrPersonType, setNewScrPersonType] = useState("Paid Staff");
   const [newScrStaffRole, setNewScrStaffRole] = useState("Early Years Educator");
+  const [newScrQualification, setNewScrQualification] = useState(
+    "Level 3+ Early Years"
+  );
   const [newScrVettingRef, setNewScrVettingRef] = useState("");
+  const [newScrDbsIssueDate, setNewScrDbsIssueDate] = useState(() =>
+    new Date().toISOString().slice(0, 10)
+  );
+  const [newScrBarredListChecked, setNewScrBarredListChecked] = useState(true);
+  const [newScrRefsVerified, setNewScrRefsVerified] = useState(true);
+  const [newScrRightToWorkVerified, setNewScrRightToWorkVerified] =
+    useState(true);
   const [newScrPfaExpiry, setNewScrPfaExpiry] = useState("2028-06-01");
   const [newScrSgExpiry, setNewScrSgExpiry] = useState("2028-06-01");
 
@@ -622,6 +682,8 @@ export default function App() {
             setActiveTab("admin");
           }
           setChildrenRoster([]);
+          setChildContactsByChildId({});
+          setAbsenceFollowUps([]);
           setCheckedInChildIds([]);
           setDailyLogs([]);
           setSleepLogs([]);
@@ -697,7 +759,7 @@ export default function App() {
         ] = await Promise.all([
           supabaseFetch(`/rest/v1/rooms?${settingFilter}&order=created_at.asc`, {}, userObj.accessToken).catch(() => []),
           supabaseFetch(`/rest/v1/children?${settingFilter}&order=created_at.asc`, {}, userObj.accessToken).catch(() => []),
-          supabaseFetch(`/rest/v1/daily_logs?${settingFilter}&order=created_at.desc&limit=100`, {}, userObj.accessToken).catch(() => []),
+          supabaseFetch(`/rest/v1/daily_logs?${settingFilter}&order=created_at.desc&limit=120`, {}, userObj.accessToken).catch(() => []),
           supabaseFetch(`/rest/v1/sleep_logs?${settingFilter}&order=created_at.desc&limit=30`, {}, userObj.accessToken).catch(() => []),
           supabaseFetch(`/rest/v1/accident_reports?${settingFilter}&order=created_at.desc&limit=30`, {}, userObj.accessToken).catch(() => []),
           supabaseFetch(`/rest/v1/medication_logs?${settingFilter}&order=created_at.desc&limit=30`, {}, userObj.accessToken).catch(() => []),
@@ -749,6 +811,46 @@ export default function App() {
         }));
 
         const activeChildrenOnly = mappedChildren.filter((c) => !c.isArchived);
+
+        // Restore Emergency Contacts (2+) & Expected Attendance Days from daily_logs ("Emergency Contacts")
+        const restoredContactsMap = {};
+        (dbLogs || [])
+          .filter((l) => l.log_type === "Emergency Contacts" && l.child_id)
+          .forEach((l) => {
+            if (restoredContactsMap[l.child_id]) return;
+            const raw = String(l.note || "");
+            const c1Match = raw.match(/C1:\s*([^|]+)/i);
+            const c2Match = raw.match(/C2:\s*([^|]+)/i);
+            const c3Match = raw.match(/C3:\s*([^|]+)/i);
+            const daysMatch = raw.match(/Days:\s*(.+)$/i);
+            const parsedDays = daysMatch
+              ? daysMatch[1]
+                  .split(",")
+                  .map((d) => d.trim())
+                  .filter(Boolean)
+              : ["Mon", "Tue", "Wed", "Thu", "Fri"];
+            restoredContactsMap[l.child_id] = {
+              contact1: c1Match ? c1Match[1].trim() : "",
+              contact2: c2Match ? c2Match[1].trim() : "",
+              contact3: c3Match ? c3Match[1].trim() : "",
+              expectedDays: parsedDays.length > 0 ? parsedDays : ["Mon", "Tue", "Wed", "Thu", "Fri"],
+            };
+          });
+        setChildContactsByChildId(restoredContactsMap);
+
+        // Restore Unexplained Absence Follow-Ups from daily_logs
+        const restoredFollowUps = (dbLogs || [])
+          .filter((l) => l.log_type === "Absence Follow-Up")
+          .map((l) => ({
+            id: l.id,
+            childId: l.child_id,
+            note: l.note,
+            time: new Date(l.created_at).toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+            }),
+          }));
+        setAbsenceFollowUps(restoredFollowUps);
 
         // Restore live attendance status from the latest "Attendance Register" event in daily_logs
         const latestAttendanceByChild = new Map();
@@ -817,7 +919,12 @@ export default function App() {
 
         setDailyLogs(
           (dbLogs || [])
-            .filter((l) => l.log_type !== "Medication Consent")
+            .filter(
+              (l) =>
+                !["Medication Consent", "Emergency Contacts"].includes(
+                  l.log_type
+                )
+            )
             .map((l) => ({
               id: l.id,
               childId: l.child_id,
@@ -856,18 +963,33 @@ export default function App() {
         );
 
         setAccidentReports(
-          (dbAccidents || []).map((a) => ({
-            id: a.id,
-            childLabel: a.child_label,
-            injurySummary: a.injury_summary,
-            firstAidGiven: a.first_aid_given,
-            guardianSigned: Boolean(a.guardian_signed),
-            signedByName: a.signed_by_name || "",
-            time: new Date(a.created_at).toLocaleTimeString([], {
-              hour: "2-digit",
-              minute: "2-digit",
-            }),
-          }))
+          (dbAccidents || []).map((a) => {
+            const firstAidRaw = String(a.first_aid_given || "");
+            const isSerious = firstAidRaw.includes("[SERIOUS_OFSTED_14D]");
+            const notifiedMatch = firstAidRaw.match(/\[OFSTED_NOTIFIED:\s*([^\]]+)\]/);
+            const cleanFirstAid = firstAidRaw
+              .replace(/\[SERIOUS_OFSTED_14D\]/g, "")
+              .replace(/\[OFSTED_NOTIFIED:\s*[^\]]+\]/g, "")
+              .trim();
+            const createdIso = a.created_at
+              ? new Date(a.created_at).toISOString().slice(0, 10)
+              : new Date().toISOString().slice(0, 10);
+            return {
+              id: a.id,
+              childLabel: a.child_label,
+              injurySummary: a.injury_summary,
+              firstAidGiven: cleanFirstAid,
+              isSerious,
+              ofstedDeadline: isSerious ? addDaysIso(createdIso, 14) : null,
+              ofstedNotifiedAt: notifiedMatch ? notifiedMatch[1].trim() : null,
+              guardianSigned: Boolean(a.guardian_signed),
+              signedByName: a.signed_by_name || "",
+              time: new Date(a.created_at).toLocaleTimeString([], {
+                hour: "2-digit",
+                minute: "2-digit",
+              }),
+            };
+          })
         );
 
         setMedicationLogs(
@@ -949,14 +1071,23 @@ export default function App() {
         );
 
         setSafeguardingRecords(
-          (dbSafeguarding || []).map((sg) => ({
-            id: sg.id,
-            childInitials: sg.child_initials,
-            anatomicalZone: sg.anatomical_zone,
-            chronologyNote: sg.chronology_note,
-            recordedBy: "DSL",
-            createdAt: new Date(sg.created_at).toLocaleString(),
-          }))
+          (dbSafeguarding || []).map((sg) => {
+            const zoneRaw = String(sg.anatomical_zone || "");
+            const isStaffAllegation = zoneRaw.startsWith("[STAFF_ALLEGATION]");
+            return {
+              id: sg.id,
+              recordType: isStaffAllegation
+                ? "staff_allegation"
+                : "child_welfare",
+              childInitials: sg.child_initials,
+              anatomicalZone: zoneRaw
+                .replace(/^\[STAFF_ALLEGATION\]\s*/i, "")
+                .trim(),
+              chronologyNote: sg.chronology_note,
+              recordedBy: "DSL",
+              createdAt: new Date(sg.created_at).toLocaleString(),
+            };
+          })
         );
 
         setInvoices(
@@ -998,15 +1129,43 @@ export default function App() {
           }))
         );
 
+        // Parse extended Safer Recruitment metadata packed cleanly into staff_role
         setScrEntries(
-          (dbScr || []).map((s) => ({
-            id: s.id,
-            staffName: s.staff_name,
-            staffRole: s.staff_role,
-            vettingRef: s.vetting_ref,
-            pfaExpiry: s.pfa_expiry,
-            sgExpiry: s.sg_expiry,
-          }))
+          (dbScr || []).map((s) => {
+            const rawRole = String(s.staff_role || "");
+            const parts = rawRole.split("|").map((p) => p.trim());
+            const cleanRole = parts[0] || "Early Years Educator";
+            const personTypePart = parts.find((p) => p.startsWith("Type:"));
+            const qualPart = parts.find((p) => p.startsWith("Qual:"));
+            const dbsDatePart = parts.find((p) => p.startsWith("DBSDate:"));
+            const clearedPart = parts.find((p) => p.startsWith("Cleared:"));
+
+            const personType = personTypePart
+              ? personTypePart.replace("Type:", "").trim()
+              : "Paid Staff";
+            const qualificationLevel = qualPart
+              ? qualPart.replace("Qual:", "").trim()
+              : "Level 3+ Early Years";
+            const dbsIssueDate = dbsDatePart
+              ? dbsDatePart.replace("DBSDate:", "").trim()
+              : "Verified";
+            const clearedToStart = clearedPart
+              ? clearedPart.replace("Cleared:", "").trim() === "Yes"
+              : Boolean(s.vetting_ref);
+
+            return {
+              id: s.id,
+              staffName: s.staff_name,
+              staffRole: cleanRole,
+              personType,
+              qualificationLevel,
+              vettingRef: s.vetting_ref,
+              dbsIssueDate,
+              clearedToStart,
+              pfaExpiry: s.pfa_expiry,
+              sgExpiry: s.sg_expiry,
+            };
+          })
         );
 
         setAuditLogs(
@@ -1158,6 +1317,9 @@ export default function App() {
     setAuthPassword("");
     setAuthError("");
     setChildrenRoster([]);
+    setChildContactsByChildId({});
+    setAbsenceFollowUps([]);
+    setOnShiftStaffByRoom({});
     setCheckedInChildIds([]);
     setRevealedInitialPin(null);
     setDailyLogs([]);
@@ -1337,6 +1499,94 @@ export default function App() {
     }
   };
 
+  // Toggle On-Shift SCR Staff Assignment to a Room (Item #6: Qualification-Aware Ratios)
+  const handleToggleScrStaffInRoom = async (roomId, scrEntry) => {
+    if (!scrEntry.clearedToStart) {
+      setStatusBanner(
+        `EYFS 1 Sept 2026 Block: ${scrEntry.staffName} is NOT marked "Cleared to Start" on the SCR (DBS & references required first).`
+      );
+      return;
+    }
+    const currentAssigned = onShiftStaffByRoom[roomId] || [];
+    const exists = currentAssigned.some((s) => s.id === scrEntry.id);
+    const nextAssigned = exists
+      ? currentAssigned.filter((s) => s.id !== scrEntry.id)
+      : [...currentAssigned, scrEntry];
+
+    setOnShiftStaffByRoom((prev) => ({
+      ...prev,
+      [roomId]: nextAssigned,
+    }));
+
+    setRooms((prev) =>
+      prev.map((r) =>
+        r.id === roomId
+          ? { ...r, staffCount: Math.max(0, nextAssigned.length) }
+          : r
+      )
+    );
+
+    const roomObj = rooms.find((r) => r.id === roomId);
+    await appendAudit(
+      "Shift & Ratio Roster",
+      `${exists ? "Signed off shift" : "Assigned on shift"}: ${scrEntry.staffName} (${scrEntry.qualificationLevel}) in ${roomObj?.name || roomId}`,
+      "EYFS Statutory Staff:Child Ratio & Qualification Rules"
+    );
+  };
+
+  // Compute Room Ratio & Qualification Compliance (EYFS Paras 3.36–3.44)
+  const evaluateRoomRatioAndQualifications = (room) => {
+    const assignedStaff = onShiftStaffByRoom[room.id] || [];
+    const effectiveStaffCount =
+      assignedStaff.length > 0 ? assignedStaff.length : room.staffCount;
+    const isOverHeadcount =
+      room.childrenCount > effectiveStaffCount * room.targetRatio;
+
+    if (assignedStaff.length === 0) {
+      return {
+        effectiveStaffCount,
+        assignedStaff,
+        isOverHeadcount,
+        qualWarning:
+          scrEntries.length > 0
+            ? "Assign vetted SCR staff to room shift to verify Level 3 / Level 2 qualifications"
+            : null,
+        isFullyCompliant: !isOverHeadcount,
+      };
+    }
+
+    const level3OrHigherCount = assignedStaff.filter((s) =>
+      ["Level 3+ Early Years", "EYTS / QTS"].includes(s.qualificationLevel)
+    ).length;
+    const otherStaff = assignedStaff.filter(
+      (s) =>
+        !["Level 3+ Early Years", "EYTS / QTS"].includes(s.qualificationLevel)
+    );
+    const level2OtherCount = otherStaff.filter(
+      (s) => s.qualificationLevel === "Level 2 Early Years"
+    ).length;
+
+    let qualWarning = null;
+    if (room.childrenCount > 0 && level3OrHigherCount < 1) {
+      qualWarning =
+        "EYFS Qualification Alert: At least 1 practitioner on floor must hold Level 3+ / EYTS";
+    } else if (
+      otherStaff.length > 0 &&
+      level2OtherCount < Math.ceil(otherStaff.length / 2)
+    ) {
+      qualWarning =
+        "EYFS Qualification Alert: At least half of other staff must hold Level 2+";
+    }
+
+    return {
+      effectiveStaffCount,
+      assignedStaff,
+      isOverHeadcount,
+      qualWarning,
+      isFullyCompliant: !isOverHeadcount && !qualWarning,
+    };
+  };
+
   // Toggle Child Attendance (Persisted to daily_logs & restored on reload)
   const commitChildAttendanceToggle = async (child, collectorNote = "") => {
     if (child.isArchived) {
@@ -1453,12 +1703,18 @@ export default function App() {
     );
   };
 
-  // Enrol New Child into Supabase (Double-click protected + one-time PIN reveal)
+  // Enrol New Child into Supabase (Double-click protected + 2+ emergency contacts + expected days + one-time PIN reveal)
   const handleAddChild = async (e) => {
     e.preventDefault();
     if (isSavingChild) return;
     if (!newChildFirstName.trim() || !newChildLastName.trim() || !activeSetting?.id)
       return;
+    if (!newChildContact1.trim() || !newChildContact2.trim()) {
+      setStatusBanner(
+        "EYFS Safeguarding Rule: Enter at least two emergency contacts (Parent/Carer 1 and Emergency Contact 2) before enrolling."
+      );
+      return;
+    }
 
     setIsSavingChild(true);
     const generatedPin = String(Math.floor(1000 + Math.random() * 9000));
@@ -1497,6 +1753,21 @@ export default function App() {
         retentionUntilDate: null,
       };
 
+      const contactMeta = {
+        contact1: newChildContact1.trim(),
+        contact2: newChildContact2.trim(),
+        contact3: newChildContact3.trim(),
+        expectedDays:
+          newChildExpectedDays.length > 0
+            ? newChildExpectedDays
+            : ["Mon", "Tue", "Wed", "Thu", "Fri"],
+      };
+
+      setChildContactsByChildId((prev) => ({
+        ...prev,
+        [createdChild.id]: contactMeta,
+      }));
+
       const nextRoster = [...childrenRoster, createdChild];
       const nextActiveRoster = nextRoster.filter((c) => !c.isArchived);
       const nextCheckedIds = [...checkedInChildIds, createdChild.id];
@@ -1517,17 +1788,32 @@ export default function App() {
       setProvChildId(createdChild.id);
 
       if (dbChild?.id && currentUser?.id) {
-        await supabaseFetch("/rest/v1/daily_logs", {
-          method: "POST",
-          body: JSON.stringify({
-            setting_id: activeSetting.id,
-            child_id: dbChild.id,
-            logged_by: currentUser.id,
-            log_type: "Attendance Register",
-            note: `${createdChild.firstName} ${createdChild.lastName} marked Checked In on room register.`,
-            statutory_basis: "EYFS 2026 Daily Attendance Record",
-          }),
-        }).catch(() => {});
+        await Promise.all([
+          supabaseFetch("/rest/v1/daily_logs", {
+            method: "POST",
+            body: JSON.stringify({
+              setting_id: activeSetting.id,
+              child_id: dbChild.id,
+              logged_by: currentUser.id,
+              log_type: "Attendance Register",
+              note: `${createdChild.firstName} ${createdChild.lastName} marked Checked In on room register.`,
+              statutory_basis: "EYFS 2026 Daily Attendance Record",
+            }),
+          }).catch(() => {}),
+          supabaseFetch("/rest/v1/daily_logs", {
+            method: "POST",
+            body: JSON.stringify({
+              setting_id: activeSetting.id,
+              child_id: dbChild.id,
+              logged_by: currentUser.id,
+              log_type: "Emergency Contacts",
+              note: `C1: ${contactMeta.contact1} | C2: ${contactMeta.contact2} | C3: ${
+                contactMeta.contact3 || "None"
+              } | Days: ${contactMeta.expectedDays.join(", ")}`,
+              statutory_basis: "EYFS Safeguarding & Emergency Contact Record",
+            }),
+          }).catch(() => {}),
+        ]);
       }
 
       setNewChildFirstName("");
@@ -1535,6 +1821,10 @@ export default function App() {
       setNewChildAllergies("None");
       setNewChildKeyPerson("");
       setNewChildFundingCode("");
+      setNewChildContact1("");
+      setNewChildContact2("");
+      setNewChildContact3("");
+      setNewChildExpectedDays(["Mon", "Tue", "Wed", "Thu", "Fri"]);
       setShowAddChildForm(false);
 
       setRevealedInitialPin({
@@ -1544,12 +1834,14 @@ export default function App() {
       });
 
       setStatusBanner(
-        `Enrolled ${createdChild.firstName} ${createdChild.lastName} into ${activeSetting.name}.`
+        `Enrolled ${createdChild.firstName} ${createdChild.lastName} with emergency contacts & expected schedule.`
       );
       await appendAudit(
         "Child Enrolment",
-        `Enrolled ${createdChild.firstName} ${createdChild.lastName}`,
-        "EYFS 2026 Child Information Record"
+        `Enrolled ${createdChild.firstName} ${createdChild.lastName} with ${
+          contactMeta.contact3 ? "3" : "2"
+        } emergency contacts (${contactMeta.expectedDays.join("/")})`,
+        "EYFS 2026 Child Information & Emergency Contacts Record"
       );
     } catch (err) {
       setStatusBanner(`Could not save child record: ${err.message}`);
@@ -1558,8 +1850,68 @@ export default function App() {
     }
   };
 
+  // Log Unexplained Absence Follow-Up Contact Attempt (Item #4)
+  const handleLogAbsenceFollowUp = async (child) => {
+    if (!child || !activeSetting?.id) return;
+    const contacts = childContactsByChildId[child.id] || {};
+    const targetSummary = [contacts.contact1, contacts.contact2, contacts.contact3]
+      .filter(Boolean)
+      .join(" / ") || "Emergency contacts on file";
+    const nowTime = new Date().toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    const followUpNote = `Unexplained absence follow-up at ${nowTime} for ${child.firstName} ${child.lastName} — contacted: ${targetSummary}.`;
+
+    try {
+      await supabaseFetch("/rest/v1/daily_logs", {
+        method: "POST",
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_id: child.id,
+          logged_by: currentUser.id,
+          log_type: "Absence Follow-Up",
+          note: followUpNote,
+          statutory_basis: "EYFS Safeguarding — Unexplained Child Absence Follow-Up",
+        }),
+      });
+    } catch (err) {
+      setStatusBanner(`Database save failed (Absence Follow-Up): ${err.message}`);
+      return;
+    }
+
+    setAbsenceFollowUps((prev) => [
+      {
+        id: `af-${Date.now()}`,
+        childId: child.id,
+        note: followUpNote,
+        time: nowTime,
+      },
+      ...prev,
+    ]);
+    setDailyLogs((prev) => [
+      {
+        id: `dl-${Date.now()}`,
+        childId: child.id,
+        childName: `${child.firstName} ${child.lastName}`,
+        type: "Absence Follow-Up",
+        note: followUpNote,
+        time: nowTime,
+        by: currentUser?.name || "Safeguarding / Floor Lead",
+      },
+      ...prev,
+    ]);
+    setStatusBanner(followUpNote);
+    await appendAudit(
+      "Absence Follow-Up",
+      followUpNote,
+      "EYFS Statutory Safeguarding — Missing / Absent Child Procedure"
+    );
+  };
+
   // Open & Save Edit Child Drawer
   const openEditChildModal = (child) => {
+    const existingContacts = childContactsByChildId[child.id] || {};
     setEditingChild(child);
     setEditFirstName(child.firstName);
     setEditLastName(child.lastName);
@@ -1568,6 +1920,12 @@ export default function App() {
     setEditAllergies(child.allergies || "None");
     setEditFundingCode(child.fundingCode || "Pending");
     setEditPickupPin(child.pickupPin || "4829");
+    setEditContact1(existingContacts.contact1 || "");
+    setEditContact2(existingContacts.contact2 || "");
+    setEditContact3(existingContacts.contact3 || "");
+    setEditExpectedDays(
+      existingContacts.expectedDays || ["Mon", "Tue", "Wed", "Thu", "Fri"]
+    );
   };
 
   const handleSaveEditedChild = async (e) => {
@@ -1596,6 +1954,43 @@ export default function App() {
         }
       );
 
+      const updatedContactMeta = {
+        contact1: editContact1.trim(),
+        contact2: editContact2.trim(),
+        contact3: editContact3.trim(),
+        expectedDays:
+          editExpectedDays.length > 0
+            ? editExpectedDays
+            : ["Mon", "Tue", "Wed", "Thu", "Fri"],
+      };
+
+      if (
+        (updatedContactMeta.contact1 || updatedContactMeta.contact2) &&
+        activeSetting?.id &&
+        currentUser?.id
+      ) {
+        await supabaseFetch("/rest/v1/daily_logs", {
+          method: "POST",
+          body: JSON.stringify({
+            setting_id: activeSetting.id,
+            child_id: editingChild.id,
+            logged_by: currentUser.id,
+            log_type: "Emergency Contacts",
+            note: `C1: ${updatedContactMeta.contact1} | C2: ${
+              updatedContactMeta.contact2
+            } | C3: ${
+              updatedContactMeta.contact3 || "None"
+            } | Days: ${updatedContactMeta.expectedDays.join(", ")}`,
+            statutory_basis: "EYFS Safeguarding & Emergency Contact Record",
+          }),
+        }).catch(() => {});
+      }
+
+      setChildContactsByChildId((prev) => ({
+        ...prev,
+        [editingChild.id]: updatedContactMeta,
+      }));
+
       const updatedRoster = childrenRoster.map((c) =>
         c.id === editingChild.id
           ? {
@@ -1621,11 +2016,11 @@ export default function App() {
       );
       setEditingChild(null);
       setStatusBanner(
-        `Updated child record for ${editFirstName.trim()} ${editLastName.trim()}.`
+        `Updated child record & emergency contacts for ${editFirstName.trim()} ${editLastName.trim()}.`
       );
       await appendAudit(
         "Child Record Updated",
-        `Updated profile/allergies/room for ${editFirstName.trim()} ${editLastName.trim()}`,
+        `Updated profile, contacts & expected days for ${editFirstName.trim()} ${editLastName.trim()}`,
         "EYFS 2026 Child Information Record"
       );
     } catch (err) {
@@ -1921,7 +2316,7 @@ export default function App() {
     );
   };
 
-  // Accident Report & Guardian Sign-off
+  // Accident Report, Guardian Sign-off & Serious Incident 14-Day Ofsted Notification Tracker (Item #3)
   const handleAddAccident = async (e) => {
     e.preventDefault();
     if (
@@ -1941,28 +2336,44 @@ export default function App() {
     }
 
     const childLabel = `${child.firstName} ${child.lastName}`;
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const deadlineIso = newAccidentIsSerious
+      ? addDaysIso(todayIso, 14)
+      : null;
+    const dbFirstAidStr = newAccidentIsSerious
+      ? `[SERIOUS_OFSTED_14D] ${newAccidentFirstAid.trim()}`
+      : newAccidentFirstAid.trim();
+
+    let insertedId = `ac-${Date.now()}`;
     try {
-      await supabaseFetch("/rest/v1/accident_reports", {
+      const inserted = await supabaseFetch("/rest/v1/accident_reports", {
         method: "POST",
+        headers: { Prefer: "return=representation" },
         body: JSON.stringify({
           setting_id: activeSetting.id,
           child_id: child.id,
           child_label: childLabel,
           injury_summary: newAccidentInjury.trim(),
-          first_aid_given: newAccidentFirstAid.trim(),
+          first_aid_given: dbFirstAidStr,
           guardian_signed: false,
         }),
       });
+      if (Array.isArray(inserted) && inserted[0]?.id) {
+        insertedId = inserted[0].id;
+      }
     } catch (err) {
       setStatusBanner(`Database save failed (Accident Report): ${err.message}`);
       return;
     }
 
     const report = {
-      id: `ac-${Date.now()}`,
+      id: insertedId,
       childLabel,
       injurySummary: newAccidentInjury.trim(),
       firstAidGiven: newAccidentFirstAid.trim(),
+      isSerious: newAccidentIsSerious,
+      ofstedDeadline: deadlineIso,
+      ofstedNotifiedAt: null,
       guardianSigned: false,
       signedByName: "",
       time: new Date().toLocaleTimeString([], {
@@ -1973,14 +2384,53 @@ export default function App() {
     setAccidentReports((prev) => [report, ...prev]);
     setNewAccidentInjury("");
     setNewAccidentFirstAid("");
+    setNewAccidentIsSerious(false);
     setStatusBanner(
-      `Paediatric First Aid & Accident report saved for ${report.childLabel}.`
+      report.isSerious
+        ? `SERIOUS INCIDENT logged for ${report.childLabel}. Statutory Ofsted notification deadline set for ${deadlineIso} (within 14 days).`
+        : `Paediatric First Aid & Accident report saved for ${report.childLabel}.`
     );
     await appendAudit(
-      "Accident & First Aid",
-      `Logged accident report for ${report.childLabel}`,
-      "RIDDOR / EYFS 3.51"
+      report.isSerious
+        ? "Serious Incident (Ofsted 14-Day)"
+        : "Accident & First Aid",
+      `Logged ${report.isSerious ? "SERIOUS " : ""}accident report for ${
+        report.childLabel
+      }${deadlineIso ? ` (Ofsted deadline: ${deadlineIso})` : ""}`,
+      "EYFS Statutory Framework — Notification of Serious Accidents & RIDDOR"
     );
+  };
+
+  const handleMarkOfstedNotifiedAccident = async (accident) => {
+    const notifiedStamp = new Date().toISOString().slice(0, 10);
+    const updatedDbFirstAid = `[SERIOUS_OFSTED_14D] [OFSTED_NOTIFIED: ${notifiedStamp}] ${accident.firstAidGiven}`;
+
+    try {
+      if (!String(accident.id).startsWith("ac-")) {
+        await supabaseFetch(
+          `/rest/v1/accident_reports?id=eq.${encodeURIComponent(accident.id)}`,
+          {
+            method: "PATCH",
+            body: JSON.stringify({ first_aid_given: updatedDbFirstAid }),
+          }
+        );
+      }
+      setAccidentReports((prev) =>
+        prev.map((a) =>
+          a.id === accident.id ? { ...a, ofstedNotifiedAt: notifiedStamp } : a
+        )
+      );
+      setStatusBanner(
+        `Recorded Ofsted notification for ${accident.childLabel}'s serious incident (${notifiedStamp}).`
+      );
+      await appendAudit(
+        "Ofsted Serious Incident Notice",
+        `Confirmed Ofsted notified on ${notifiedStamp} for ${accident.childLabel}`,
+        "EYFS Statutory Framework — 14-Day Ofsted Notification Duty"
+      );
+    } catch (err) {
+      setStatusBanner(`Could not record Ofsted notification: ${err.message}`);
+    }
   };
 
   const handleSignAccident = async (accidentId) => {
@@ -2615,7 +3065,7 @@ export default function App() {
     );
   };
 
-  // Safeguarding Vault Entry (DSL & Site Owner Only)
+  // Safeguarding Vault Entry (DSL & Site Owner Only — Child Welfare OR Sept 2026 Allegations of Harm)
   const handleAddSafeguarding = async (e) => {
     e.preventDefault();
     if (
@@ -2627,16 +3077,30 @@ export default function App() {
       );
       return;
     }
-    if (!sgInitials.trim() || !sgZone.trim() || !sgNote.trim() || !activeSetting?.id)
-      return;
+    if (!activeSetting?.id || !sgNote.trim()) return;
+
+    const isStaffAllegation = sgRecordCategory === "staff_allegation";
+    if (isStaffAllegation && !sgAllegationSubject.trim()) return;
+    if (!isStaffAllegation && (!sgInitials.trim() || !sgZone.trim())) return;
+
+    const dbInitials = isStaffAllegation
+      ? "STAFF-ALLEG"
+      : sgInitials.trim().toUpperCase();
+    const dbZone = isStaffAllegation
+      ? `[STAFF_ALLEGATION] Subject: ${sgAllegationSubject.trim()}${
+          sgOfstedNotifiedDate
+            ? ` · Ofsted/LADO Notified: ${sgOfstedNotifiedDate}`
+            : " · Ofsted/LADO Notification Pending"
+        }`
+      : sgZone.trim();
 
     try {
       await supabaseFetch("/rest/v1/safeguarding_records", {
         method: "POST",
         body: JSON.stringify({
           setting_id: activeSetting.id,
-          child_initials: sgInitials.trim().toUpperCase(),
-          anatomical_zone: sgZone.trim(),
+          child_initials: dbInitials,
+          anatomical_zone: dbZone,
           chronology_note: sgNote.trim(),
           recorded_by: currentUser.id,
         }),
@@ -2648,8 +3112,9 @@ export default function App() {
 
     const rec = {
       id: `sg-${Date.now()}`,
-      childInitials: sgInitials.trim().toUpperCase(),
-      anatomicalZone: sgZone.trim(),
+      recordType: sgRecordCategory,
+      childInitials: dbInitials,
+      anatomicalZone: dbZone.replace(/^\[STAFF_ALLEGATION\]\s*/i, "").trim(),
       chronologyNote: sgNote.trim(),
       recordedBy: currentUser.name,
       createdAt: `Today · ${new Date().toLocaleTimeString([], {
@@ -2660,22 +3125,40 @@ export default function App() {
     setSafeguardingRecords((prev) => [rec, ...prev]);
     setSgInitials("");
     setSgZone("");
+    setSgAllegationSubject("");
+    setSgOfstedNotifiedDate("");
     setSgNote("");
     setStatusBanner(
-      "Confidential DSL safeguarding chronology entry sealed in vault."
+      isStaffAllegation
+        ? "Confidential Allegation of Harm (EYFS Sept 2026) sealed in DSL Vault & Ofsted/LADO log."
+        : "Confidential DSL safeguarding chronology entry sealed in vault."
     );
     await appendAudit(
-      "Safeguarding Vault",
-      `Sealed chronology record for initials ${rec.childInitials}`,
-      "Working Together to Safeguard Children"
+      isStaffAllegation
+        ? "DSL Allegation of Harm (Sept 2026)"
+        : "Safeguarding Vault",
+      isStaffAllegation
+        ? `Sealed allegation of harm record (${rec.anatomicalZone})`
+        : `Sealed chronology record for initials ${rec.childInitials}`,
+      "EYFS Statutory Framework (1 Sept 2026) & Working Together to Safeguard Children"
     );
   };
 
-  // Single Central Record (SCR) Entry
+  // Single Central Record (SCR — Sept 2026 Safer Recruitment: Volunteer DBS, References, Barred List, Right to Work, Qualification Level)
   const handleAddScrEntry = async (e) => {
     e.preventDefault();
     if (!newScrStaffName.trim() || !newScrVettingRef.trim() || !activeSetting?.id)
       return;
+
+    const clearedToStart =
+      Boolean(newScrVettingRef.trim()) &&
+      newScrBarredListChecked &&
+      newScrRefsVerified &&
+      newScrRightToWorkVerified;
+
+    const packedRoleMeta = `${newScrStaffRole.trim()} | Type: ${newScrPersonType} | Qual: ${newScrQualification} | DBSDate: ${newScrDbsIssueDate} | Cleared: ${
+      clearedToStart ? "Yes" : "Pending"
+    }`;
 
     try {
       await supabaseFetch("/rest/v1/scr_entries", {
@@ -2683,7 +3166,7 @@ export default function App() {
         body: JSON.stringify({
           setting_id: activeSetting.id,
           staff_name: newScrStaffName.trim(),
-          staff_role: newScrStaffRole,
+          staff_role: packedRoleMeta,
           vetting_ref: newScrVettingRef.trim(),
           pfa_expiry: newScrPfaExpiry || "Active",
           sg_expiry: newScrSgExpiry || "Active",
@@ -2698,8 +3181,12 @@ export default function App() {
     const entry = {
       id: `scr-${Date.now()}`,
       staffName: newScrStaffName.trim(),
-      staffRole: newScrStaffRole,
+      staffRole: newScrStaffRole.trim(),
+      personType: newScrPersonType,
+      qualificationLevel: newScrQualification,
       vettingRef: newScrVettingRef.trim(),
+      dbsIssueDate: newScrDbsIssueDate,
+      clearedToStart,
       pfaExpiry: newScrPfaExpiry || "Active",
       sgExpiry: newScrSgExpiry || "Active",
     };
@@ -2707,12 +3194,16 @@ export default function App() {
     setNewScrStaffName("");
     setNewScrVettingRef("");
     setStatusBanner(
-      `Verified DBS / Vetting entry recorded on Single Central Record for ${entry.staffName}.`
+      clearedToStart
+        ? `SCR & Safer Recruitment verified for ${entry.staffName} (${entry.personType} · ${entry.qualificationLevel}) — Cleared to Start ✓`
+        : `SCR entry saved for ${entry.staffName} — Status: Pending Checks (Not Cleared to Start)`
     );
     await appendAudit(
-      "Single Central Record",
-      `Added vetted staff entry for ${entry.staffName}`,
-      "EYFS Safer Recruitment & SCR"
+      "Single Central Record (Sept 2026)",
+      `Added ${entry.personType} SCR record for ${entry.staffName} (${entry.qualificationLevel}, DBS ${entry.vettingRef}, Cleared: ${
+        clearedToStart ? "Yes" : "Pending"
+      })`,
+      "EYFS Safer Recruitment & 1 Sept 2026 Volunteer Enhanced DBS Rules"
     );
   };
 
@@ -3310,26 +3801,33 @@ export default function App() {
 
       const roomRowsHtml = rooms
         .map((r) => {
-          const compliant = r.childrenCount <= r.staffCount * r.targetRatio;
+          const evalRes = evaluateRoomRatioAndQualifications(r);
           return `<tr>
             <td>${escapeHtml(r.name)}</td>
             <td>${escapeHtml(r.ratioLabel)}</td>
             <td>${r.childrenCount}</td>
-            <td>${r.staffCount}</td>
-            <td><strong>${compliant ? "COMPLIANT" : "ADD STAFF"}</strong></td>
+            <td>${evalRes.effectiveStaffCount}</td>
+            <td><strong>${
+              evalRes.isFullyCompliant ? "COMPLIANT" : "ACTION NEEDED"
+            }</strong></td>
           </tr>`;
         })
         .join("");
 
       const scrRowsHtml =
         scrEntries.length === 0
-          ? `<tr><td colspan="5">No SCR entries recorded yet.</td></tr>`
+          ? `<tr><td colspan="6">No SCR entries recorded yet.</td></tr>`
           : scrEntries
               .map(
                 (s) => `<tr>
-                <td>${escapeHtml(s.staffName)}</td>
-                <td>${escapeHtml(s.staffRole)}</td>
-                <td>${escapeHtml(s.vettingRef)}</td>
+                <td>${escapeHtml(s.staffName)} (${escapeHtml(s.personType)})</td>
+                <td>${escapeHtml(s.staffRole)} · ${escapeHtml(
+                  s.qualificationLevel
+                )}</td>
+                <td>${escapeHtml(s.vettingRef)} (${escapeHtml(
+                  s.dbsIssueDate
+                )})</td>
+                <td>${s.clearedToStart ? "Cleared ✓" : "Pending"}</td>
                 <td>${escapeHtml(s.pfaExpiry)}</td>
                 <td>${escapeHtml(s.sgExpiry)}</td>
               </tr>`
@@ -3414,7 +3912,7 @@ export default function App() {
     <div class="kpi"><div class="num">${checkedInChildIds.length} / ${
         activeChildrenList.length
       }</div><div class="lbl">Signed In / Active Roll</div></div>
-    <div class="kpi"><div class="num">${scrEntries.length}</div><div class="lbl">SCR Vetted Staff</div></div>
+    <div class="kpi"><div class="num">${scrEntries.length}</div><div class="lbl">SCR Vetted Staff/Volunteers</div></div>
     <div class="kpi"><div class="num">${ilpPlans.length}</div><div class="lbl">Active SEND ILPs (APDR)</div></div>
     <div class="kpi"><div class="num">${
       archivedChildrenList.length
@@ -3427,9 +3925,9 @@ export default function App() {
     <tbody>${roomRowsHtml}</tbody>
   </table>
 
-  <h2>2. Single Central Record (SCR) & Safer Recruitment Vetting</h2>
+  <h2>2. Single Central Record (SCR) & Safer Recruitment Vetting (EYFS Sept 2026)</h2>
   <table>
-    <thead><tr><th>Staff Name</th><th>Role</th><th>Enhanced DBS / PVG / Garda Ref</th><th>PFA Expiry</th><th>Safeguarding Expiry</th></tr></thead>
+    <thead><tr><th>Name & Type</th><th>Role & Qualification</th><th>Enhanced DBS / PVG</th><th>Cleared</th><th>PFA Expiry</th><th>Safeguarding Expiry</th></tr></thead>
     <tbody>${scrRowsHtml}</tbody>
   </table>
 
@@ -3490,20 +3988,31 @@ export default function App() {
         "DOB",
         "Allergies",
         "Funding Code",
+        "Emergency Contact 1",
+        "Emergency Contact 2",
+        "Emergency Contact 3",
+        "Expected Days",
         "Status",
         "Leaver Date",
         "Statutory Retention Until (Age 25)",
       ];
-      const rows = childrenRoster.map((c) => [
-        c.firstName,
-        c.lastName,
-        c.dob,
-        c.allergies,
-        c.fundingCode,
-        c.isArchived ? "Archived Leaver (Locked)" : "Active",
-        c.leaverDate || "",
-        c.retentionUntilDate || "",
-      ]);
+      const rows = childrenRoster.map((c) => {
+        const cm = childContactsByChildId[c.id] || {};
+        return [
+          c.firstName,
+          c.lastName,
+          c.dob,
+          c.allergies,
+          c.fundingCode,
+          cm.contact1 || "",
+          cm.contact2 || "",
+          cm.contact3 || "",
+          (cm.expectedDays || ["Mon", "Tue", "Wed", "Thu", "Fri"]).join("/"),
+          c.isArchived ? "Archived Leaver (Locked)" : "Active",
+          c.leaverDate || "",
+          c.retentionUntilDate || "",
+        ];
+      });
       const csv = [headers, ...rows]
         .map((row) => row.map(sanitizeCsvCell).join(","))
         .join("\n");
@@ -3593,6 +4102,23 @@ export default function App() {
 
   const activeChildrenRoster = childrenRoster.filter((c) => !c.isArchived);
   const archivedLeaversCount = childrenRoster.filter((c) => c.isArchived).length;
+
+  // Children expected today (Mon-Fri) who have NOT signed in yet -> Unexplained Absence Follow-Up Alert (Item #4)
+  const todayWeekday = getTodayShortWeekday();
+  const expectedAbsentChildren = useMemo(() => {
+    if (!WEEKDAYS_LIST.includes(todayWeekday)) return [];
+    return activeChildrenRoster.filter((child) => {
+      if (checkedInChildIds.includes(child.id)) return false;
+      const meta = childContactsByChildId[child.id];
+      const expectedDays = meta?.expectedDays || ["Mon", "Tue", "Wed", "Thu", "Fri"];
+      return expectedDays.includes(todayWeekday);
+    });
+  }, [
+    activeChildrenRoster,
+    checkedInChildIds,
+    childContactsByChildId,
+    todayWeekday,
+  ]);
 
   const selectedChild =
     activeChildrenRoster.find((c) => c.id === selectedChildId) ||
@@ -4035,12 +4561,18 @@ export default function App() {
               <Shield className="h-5 w-5" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-sm sm:text-base font-bold text-stone-900">
                   {activeSetting.name}
                 </h1>
                 <span className="hidden sm:inline-block rounded-md bg-stone-100 px-2 py-0.5 text-[11px] font-medium text-stone-600">
                   URN: {activeSetting.regulatorUrn}
+                </span>
+                <span
+                  className="rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-mono font-semibold text-amber-900"
+                  title="Deployed Application Version"
+                >
+                  v{APP_VERSION}
                 </span>
               </div>
               <p className="text-xs text-stone-500">
@@ -4206,22 +4738,23 @@ export default function App() {
 
             <div className="flex flex-wrap items-center gap-2">
               {rooms.map((room) => {
-                const isOverRatio =
-                  room.childrenCount > room.staffCount * room.targetRatio;
+                const evalRes = evaluateRoomRatioAndQualifications(room);
                 return (
                   <div
                     key={room.id}
                     className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs ${
-                      isOverRatio
+                      !evalRes.isFullyCompliant
                         ? "border-rose-300 bg-rose-50 text-rose-900 font-semibold"
                         : "border-stone-200 bg-stone-50 text-stone-700"
                     }`}
+                    title={evalRes.qualWarning || "Ratio & Qualification status"}
                   >
                     <span className="max-w-[110px] truncate">
                       {room.name.split(" (")[0]}
                     </span>
                     <span className="text-[11px] opacity-80">
-                      {room.childrenCount}c/{room.staffCount}s ({room.ratioLabel})
+                      {room.childrenCount}c/{evalRes.effectiveStaffCount}s (
+                      {room.ratioLabel})
                     </span>
                     <button
                       type="button"
@@ -4447,10 +4980,10 @@ export default function App() {
           </div>
         )}
 
-        {/* Edit Child Modal */}
+        {/* Edit Child Modal (Includes 2+ Emergency Contacts & Expected Days) */}
         {editingChild && (
           <div className="fixed inset-0 z-50 bg-stone-900/50 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-xl max-w-lg w-full space-y-4">
+            <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-xl max-w-lg w-full space-y-4 max-h-[92vh] overflow-y-auto">
               <div className="flex items-center justify-between">
                 <h3 className="text-base font-bold text-stone-900">
                   Edit Child Record · {editingChild.firstName}{" "}
@@ -4560,6 +5093,61 @@ export default function App() {
                   </div>
                 </div>
 
+                <div className="rounded-xl border border-stone-200 bg-stone-50 p-3 space-y-2">
+                  <p className="text-[11px] font-bold text-stone-800">
+                    Emergency Contacts (EYFS Safeguarding: 2+ Numbers)
+                  </p>
+                  <input
+                    type="text"
+                    value={editContact1}
+                    onChange={(e) => setEditContact1(e.target.value)}
+                    placeholder="Contact 1 (Parent/Carer Name & Phone)"
+                    className="w-full rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs"
+                  />
+                  <input
+                    type="text"
+                    value={editContact2}
+                    onChange={(e) => setEditContact2(e.target.value)}
+                    placeholder="Contact 2 (Alternative Emergency Name & Phone)"
+                    className="w-full rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs"
+                  />
+                  <input
+                    type="text"
+                    value={editContact3}
+                    onChange={(e) => setEditContact3(e.target.value)}
+                    placeholder="Contact 3 (3rd Emergency Contact — Recommended)"
+                    className="w-full rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs"
+                  />
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                    <span className="text-[11px] font-semibold text-stone-700 mr-1">
+                      Expected Days:
+                    </span>
+                    {WEEKDAYS_LIST.map((day) => {
+                      const activeDay = editExpectedDays.includes(day);
+                      return (
+                        <button
+                          key={day}
+                          type="button"
+                          onClick={() =>
+                            setEditExpectedDays((prev) =>
+                              prev.includes(day)
+                                ? prev.filter((d) => d !== day)
+                                : [...prev, day]
+                            )
+                          }
+                          className={`rounded-lg px-2 py-0.5 text-[11px] font-semibold border ${
+                            activeDay
+                              ? "bg-amber-700 text-white border-amber-700"
+                              : "bg-white text-stone-700 border-stone-300"
+                          }`}
+                        >
+                          {day}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 <div className="flex justify-end gap-2 pt-2">
                   <button
                     type="button"
@@ -4580,19 +5168,75 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB 1: FLOOR REGISTER, RATIOS & 15-SECOND DAILY LOGS */}
+        {/* TAB 1: FLOOR REGISTER, QUALIFICATION-AWARE RATIOS, ABSENCE FOLLOW-UP & 15-SECOND DAILY LOGS */}
         {activeTab === "floor" && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <div className="lg:col-span-2 space-y-5">
+              {/* Unexplained Absence Follow-Up Alert (Item #4) */}
+              {expectedAbsentChildren.length > 0 && (
+                <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 shadow-sm space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-amber-950 font-bold text-xs">
+                      <PhoneCall className="h-4 w-4 text-amber-700 shrink-0" />
+                      <span>
+                        Expected Today ({todayWeekday}) — Not Yet Signed In (
+                        {expectedAbsentChildren.length})
+                      </span>
+                    </div>
+                    <span className="text-[11px] text-amber-900">
+                      EYFS Safeguarding Duty: Follow up unexplained absences
+                    </span>
+                  </div>
+                  <div className="divide-y divide-amber-200/70">
+                    {expectedAbsentChildren.map((child) => {
+                      const contacts = childContactsByChildId[child.id] || {};
+                      const childFollowUps = absenceFollowUps.filter(
+                        (af) => af.childId === child.id
+                      );
+                      return (
+                        <div
+                          key={child.id}
+                          className="py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+                        >
+                          <div>
+                            <p className="font-bold text-stone-900">
+                              {child.firstName} {child.lastName}
+                            </p>
+                            <p className="text-[11px] text-stone-700">
+                              Emergency Contacts:{" "}
+                              {contacts.contact1 || "Not recorded"}
+                              {contacts.contact2 ? ` · ${contacts.contact2}` : ""}
+                              {contacts.contact3 ? ` · ${contacts.contact3}` : ""}
+                            </p>
+                            {childFollowUps[0] && (
+                              <p className="text-[11px] text-emerald-800 font-semibold mt-0.5">
+                                ✓ Last outreach at {childFollowUps[0].time}
+                              </p>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleLogAbsenceFollowUp(child)}
+                            className="rounded-xl bg-amber-800 hover:bg-amber-900 text-white font-semibold px-3 py-1.5 text-xs"
+                          >
+                            Log Contact Attempt ✓
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Room Cards with Qualification-Aware Ratios (Item #6) */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 {rooms.map((room) => {
-                  const isOverRatio =
-                    room.childrenCount > room.staffCount * room.targetRatio;
+                  const evalRes = evaluateRoomRatioAndQualifications(room);
                   return (
                     <div
                       key={room.id}
-                      className={`rounded-2xl border p-4 bg-white shadow-sm ${
-                        isOverRatio
+                      className={`rounded-2xl border p-4 bg-white shadow-sm space-y-2 ${
+                        !evalRes.isFullyCompliant
                           ? "border-rose-300 ring-1 ring-rose-200"
                           : "border-stone-200"
                       }`}
@@ -4605,17 +5249,62 @@ export default function App() {
                           Ratio {room.ratioLabel}
                         </span>
                       </div>
-                      <p className="text-xs text-stone-500 mt-1">
+                      <p className="text-xs text-stone-500">
                         {room.roomSummary}
                       </p>
-                      <div className="mt-3 flex items-center justify-between text-xs">
+
+                      {scrEntries.length > 0 && (
+                        <div className="pt-1 border-t border-stone-100 space-y-1">
+                          <p className="text-[10px] font-bold uppercase text-stone-500">
+                            On-Shift SCR Staff (Tap to Assign):
+                          </p>
+                          <div className="flex flex-wrap gap-1">
+                            {scrEntries.map((st) => {
+                              const isAssigned = evalRes.assignedStaff.some(
+                                (s) => s.id === st.id
+                              );
+                              return (
+                                <button
+                                  key={st.id}
+                                  type="button"
+                                  onClick={() =>
+                                    handleToggleScrStaffInRoom(room.id, st)
+                                  }
+                                  className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium border ${
+                                    isAssigned
+                                      ? "bg-emerald-700 text-white border-emerald-700"
+                                      : "bg-stone-50 text-stone-700 border-stone-200 hover:bg-stone-100"
+                                  }`}
+                                >
+                                  {st.staffName.split(" ")[0]} (
+                                  {st.qualificationLevel.includes("Level 3")
+                                    ? "L3"
+                                    : st.qualificationLevel.includes("EYTS")
+                                    ? "EYTS"
+                                    : st.qualificationLevel.includes("Level 2")
+                                    ? "L2"
+                                    : "Unq"}
+                                  )
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="pt-1 flex items-center justify-between text-xs">
                         <span>
                           Children: <strong>{room.childrenCount}</strong> ·
-                          Staff: <strong>{room.staffCount}</strong>
+                          Staff: <strong>{evalRes.effectiveStaffCount}</strong>
                         </span>
-                        {isOverRatio ? (
+                        {evalRes.isOverHeadcount ? (
                           <span className="text-rose-700 font-semibold flex items-center gap-1">
                             <AlertTriangle className="h-3.5 w-3.5" /> Add Staff
+                          </span>
+                        ) : evalRes.qualWarning &&
+                          evalRes.assignedStaff.length > 0 ? (
+                          <span className="text-rose-700 font-semibold flex items-center gap-1">
+                            <AlertTriangle className="h-3.5 w-3.5" /> Qual Gap
                           </span>
                         ) : (
                           <span className="text-emerald-700 font-medium">
@@ -4623,6 +5312,11 @@ export default function App() {
                           </span>
                         )}
                       </div>
+                      {evalRes.qualWarning && (
+                        <p className="text-[10px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1">
+                          {evalRes.qualWarning}
+                        </p>
+                      )}
                     </div>
                   );
                 })}
@@ -4683,7 +5377,7 @@ export default function App() {
                     className="mb-4 rounded-2xl border border-amber-200 bg-amber-50/70 p-4 space-y-3"
                   >
                     <p className="text-xs font-bold text-amber-950">
-                      Enrol New Child into {activeSetting.name}
+                      Enrol New Child into {activeSetting.name} (Includes 2+ Emergency Contacts &amp; Attendance Schedule)
                     </p>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                       <input
@@ -4736,14 +5430,67 @@ export default function App() {
                         className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
                       />
                     </div>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                       <input
                         type="text"
-                        value={newChildFundingCode}
-                        onChange={(e) => setNewChildFundingCode(e.target.value)}
-                        placeholder="Funding Code (HMRC / NCS)"
+                        required
+                        value={newChildContact1}
+                        onChange={(e) => setNewChildContact1(e.target.value)}
+                        placeholder="Emergency Contact 1 (Parent Name & Tel)*"
                         className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
                       />
+                      <input
+                        type="text"
+                        required
+                        value={newChildContact2}
+                        onChange={(e) => setNewChildContact2(e.target.value)}
+                        placeholder="Emergency Contact 2 (Alt Name & Tel)*"
+                        className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                      />
+                      <input
+                        type="text"
+                        value={newChildContact3}
+                        onChange={(e) => setNewChildContact3(e.target.value)}
+                        placeholder="Emergency Contact 3 (Recommended)"
+                        className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[11px] font-semibold text-amber-950">
+                          Expected Days:
+                        </span>
+                        {WEEKDAYS_LIST.map((day) => {
+                          const activeDay = newChildExpectedDays.includes(day);
+                          return (
+                            <button
+                              key={day}
+                              type="button"
+                              onClick={() =>
+                                setNewChildExpectedDays((prev) =>
+                                  prev.includes(day)
+                                    ? prev.filter((d) => d !== day)
+                                    : [...prev, day]
+                                )
+                              }
+                              className={`rounded-lg px-2 py-0.5 text-[11px] font-semibold border ${
+                                activeDay
+                                  ? "bg-amber-800 text-white border-amber-800"
+                                  : "bg-white text-stone-700 border-stone-300"
+                              }`}
+                            >
+                              {day}
+                            </button>
+                          );
+                        })}
+                        <input
+                          type="text"
+                          value={newChildFundingCode}
+                          onChange={(e) => setNewChildFundingCode(e.target.value)}
+                          placeholder="Funding Code (HMRC / NCS)"
+                          className="ml-1 rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs"
+                        />
+                      </div>
                       <button
                         type="submit"
                         disabled={isSavingChild}
@@ -4786,6 +5533,12 @@ export default function App() {
                         rooms
                           .find((r) => r.id === child.roomId)
                           ?.name.split(" (")[0] || "Room";
+                      const contactMeta = childContactsByChildId[child.id];
+                      const contactCount = [
+                        contactMeta?.contact1,
+                        contactMeta?.contact2,
+                        contactMeta?.contact3,
+                      ].filter(Boolean).length;
                       return (
                         <div
                           key={child.id}
@@ -4830,8 +5583,18 @@ export default function App() {
                                 </>
                               ) : (
                                 <>
-                                  Key Person: {child.keyPerson} · Funding:{" "}
-                                  {child.fundingCode} · Collection PIN:{" "}
+                                  Key Person: {child.keyPerson} · Contacts:{" "}
+                                  <strong>{contactCount}</strong> · Days:{" "}
+                                  {(
+                                    contactMeta?.expectedDays || [
+                                      "Mon",
+                                      "Tue",
+                                      "Wed",
+                                      "Thu",
+                                      "Fri",
+                                    ]
+                                  ).join("/")}{" "}
+                                  · Collection PIN:{" "}
                                   <strong className="font-mono text-stone-700">
                                     ••••
                                   </strong>
@@ -5022,7 +5785,7 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB 2: SAFER SLEEP (EYFS 1 SEPT 2026), ACCIDENT & FIRST AID, TWO-WITNESS MEDICATION (MAR) */}
+        {/* TAB 2: SAFER SLEEP (EYFS 1 SEPT 2026), ACCIDENT & FIRST AID (14-DAY OFSTED TRACKER), MAR */}
         {activeTab === "health" && (() => {
           const selectedSleepChild =
             activeChildrenRoster.find((c) => c.id === newSleepChildId) ||
@@ -5339,7 +6102,7 @@ export default function App() {
               </div>
             </div>
 
-            {/* COLUMN 2: PAEDIATRIC FIRST AID & ACCIDENT REGISTER */}
+            {/* COLUMN 2: PAEDIATRIC FIRST AID, ACCIDENTS & 14-DAY OFSTED SERIOUS INCIDENT TRACKER (ITEM #3) */}
             <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
               <div className="flex items-center gap-2">
                 <HeartPulse className="h-4 w-4 text-rose-700" />
@@ -5375,6 +6138,19 @@ export default function App() {
                   placeholder="First aid given & who witnessed"
                   className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
                 />
+                <label className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50/70 p-2.5 text-xs text-rose-950">
+                  <input
+                    type="checkbox"
+                    checked={newAccidentIsSerious}
+                    onChange={(e) => setNewAccidentIsSerious(e.target.checked)}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    <strong>Serious Accident / Injury / Illness:</strong>{" "}
+                    Requires statutory Ofsted notification within{" "}
+                    <strong>14 days</strong>.
+                  </span>
+                </label>
                 <button
                   type="submit"
                   className="w-full rounded-xl bg-rose-700 hover:bg-rose-800 text-white font-semibold py-2 text-xs"
@@ -5392,16 +6168,53 @@ export default function App() {
                   accidentReports.map((a) => (
                     <div
                       key={a.id}
-                      className="rounded-xl border border-rose-100 bg-rose-50/60 p-3 text-xs space-y-1.5"
+                      className={`rounded-xl border p-3 text-xs space-y-1.5 ${
+                        a.isSerious
+                          ? "border-rose-300 bg-rose-100/70"
+                          : "border-rose-100 bg-rose-50/60"
+                      }`}
                     >
                       <div className="flex justify-between font-semibold text-stone-900">
-                        <span>{a.childLabel}</span>
+                        <span>
+                          {a.childLabel}
+                          {a.isSerious && (
+                            <span className="ml-1.5 rounded bg-rose-800 text-white px-1.5 py-0.5 text-[10px]">
+                              SERIOUS
+                            </span>
+                          )}
+                        </span>
                         <span>{a.time}</span>
                       </div>
                       <p className="text-stone-800">{a.injurySummary}</p>
                       <p className="text-stone-600">
                         First Aid: {a.firstAidGiven}
                       </p>
+
+                      {a.isSerious && (
+                        <div className="rounded-lg border border-rose-300 bg-white p-2 text-[11px] flex flex-wrap items-center justify-between gap-1.5">
+                          {a.ofstedNotifiedAt ? (
+                            <span className="font-bold text-emerald-800">
+                              ✓ Ofsted Notified on {a.ofstedNotifiedAt}
+                            </span>
+                          ) : (
+                            <>
+                              <span className="font-bold text-rose-900">
+                                Ofsted 14-Day Deadline: {a.ofstedDeadline}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleMarkOfstedNotifiedAccident(a)
+                                }
+                                className="rounded bg-rose-800 hover:bg-rose-900 text-white px-2 py-0.5 text-[10px] font-semibold"
+                              >
+                                Mark Ofsted Notified ✓
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      )}
+
                       {a.guardianSigned ? (
                         <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
                           <CheckCircle2 className="h-3.5 w-3.5" /> Signed by{" "}
@@ -6857,7 +7670,7 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB 5: DSL SAFEGUARDING VAULT, SINGLE CENTRAL RECORD (SCR) & AUDIT TRAIL */}
+        {/* TAB 5: DSL SAFEGUARDING VAULT (CHILD WELFARE + SEPT 2026 ALLEGATIONS OF HARM), SCR (SEPT 2026) & AUDIT TRAIL */}
         {activeTab === "safeguarding" && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <div className="rounded-2xl border border-rose-200 bg-white p-5 shadow-sm space-y-4">
@@ -6865,7 +7678,7 @@ export default function App() {
                 <div className="flex items-center gap-2">
                   <Lock className="h-4 w-4 text-rose-700" />
                   <h2 className="text-sm font-bold text-stone-900">
-                    DSL Safeguarding Chronology Vault
+                    DSL Safeguarding Vault
                   </h2>
                 </div>
                 <span className="rounded bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-900">
@@ -6881,39 +7694,104 @@ export default function App() {
                 </div>
               ) : (
                 <>
+                  <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-stone-100 p-1 text-[11px] font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => setSgRecordCategory("child_welfare")}
+                      className={`rounded-lg py-1.5 transition ${
+                        sgRecordCategory === "child_welfare"
+                          ? "bg-white text-stone-900 shadow-xs"
+                          : "text-stone-600"
+                      }`}
+                    >
+                      Child Welfare Log
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSgRecordCategory("staff_allegation")}
+                      className={`rounded-lg py-1.5 transition ${
+                        sgRecordCategory === "staff_allegation"
+                          ? "bg-rose-800 text-white shadow-xs"
+                          : "text-stone-600"
+                      }`}
+                    >
+                      Allegation of Harm (2026)
+                    </button>
+                  </div>
+
                   <form onSubmit={handleAddSafeguarding} className="space-y-2.5">
-                    <div className="grid grid-cols-2 gap-2">
-                      <input
-                        type="text"
-                        required
-                        maxLength={6}
-                        value={sgInitials}
-                        onChange={(e) => setSgInitials(e.target.value)}
-                        placeholder="Child Initials (e.g. A.P.)"
-                        className="rounded-xl border border-stone-300 px-3 py-2 text-xs uppercase"
-                      />
-                      <input
-                        type="text"
-                        required
-                        value={sgZone}
-                        onChange={(e) => setSgZone(e.target.value)}
-                        placeholder="Exact Body / Injury Location"
-                        className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                      />
-                    </div>
+                    {sgRecordCategory === "child_welfare" ? (
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          required
+                          maxLength={6}
+                          value={sgInitials}
+                          onChange={(e) => setSgInitials(e.target.value)}
+                          placeholder="Child Initials (e.g. A.P.)"
+                          className="rounded-xl border border-stone-300 px-3 py-2 text-xs uppercase"
+                        />
+                        <input
+                          type="text"
+                          required
+                          value={sgZone}
+                          onChange={(e) => setSgZone(e.target.value)}
+                          placeholder="Exact Body / Injury Location"
+                          className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                        />
+                      </div>
+                    ) : (
+                      <div className="space-y-2 rounded-xl border border-rose-200 bg-rose-50/70 p-2.5">
+                        <p className="text-[11px] text-rose-950 font-semibold">
+                          EYFS 1 Sept 2026: Must inform Ofsted of any allegation
+                          of &quot;harm&quot; by anyone living, working, or
+                          looking after children at the premises.
+                        </p>
+                        <input
+                          type="text"
+                          required
+                          value={sgAllegationSubject}
+                          onChange={(e) =>
+                            setSgAllegationSubject(e.target.value)
+                          }
+                          placeholder="Person Subject of Allegation (Staff / Volunteer / Household)"
+                          className="w-full rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs"
+                        />
+                        <div>
+                          <label className="block text-[10px] font-semibold text-stone-700 mb-0.5">
+                            Date Ofsted &amp; LADO Notified (Leave blank if pending)
+                          </label>
+                          <input
+                            type="date"
+                            value={sgOfstedNotifiedDate}
+                            onChange={(e) =>
+                              setSgOfstedNotifiedDate(e.target.value)
+                            }
+                            className="w-full rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs"
+                          />
+                        </div>
+                      </div>
+                    )}
+
                     <textarea
                       rows={3}
                       required
                       value={sgNote}
                       onChange={(e) => setSgNote(e.target.value)}
-                      placeholder="Factual, verbatim chronology entry (Working Together to Safeguard Children)..."
+                      placeholder={
+                        sgRecordCategory === "staff_allegation"
+                          ? "Record details of allegation of harm, immediate protective action taken, LADO & Ofsted notification..."
+                          : "Factual, verbatim chronology entry (Working Together to Safeguard Children)..."
+                      }
                       className="w-full rounded-xl border border-stone-300 p-2.5 text-xs"
                     />
                     <button
                       type="submit"
                       className="w-full rounded-xl bg-rose-700 hover:bg-rose-800 text-white font-semibold py-2 text-xs"
                     >
-                      Seal Entry in DSL Vault
+                      {sgRecordCategory === "staff_allegation"
+                        ? "Seal Allegation of Harm & Ofsted Log"
+                        : "Seal Entry in DSL Vault"}
                     </button>
                   </form>
 
@@ -6930,7 +7808,10 @@ export default function App() {
                         >
                           <div className="flex justify-between font-bold text-rose-950">
                             <span>
-                              Initials: {sg.childInitials} · {sg.anatomicalZone}
+                              {sg.recordType === "staff_allegation"
+                                ? "ALLEGATION OF HARM"
+                                : `Initials: ${sg.childInitials}`}{" "}
+                              · {sg.anatomicalZone}
                             </span>
                             <span className="text-[10px]">{sg.createdAt}</span>
                           </div>
@@ -6944,40 +7825,107 @@ export default function App() {
             </div>
 
             <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
-              <div className="flex items-center gap-2">
-                <UserCheck className="h-4 w-4 text-emerald-700" />
-                <h2 className="text-sm font-bold text-stone-900">
-                  Single Central Record (SCR) Vetting
-                </h2>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <UserCheck className="h-4 w-4 text-emerald-700" />
+                  <h2 className="text-sm font-bold text-stone-900">
+                    Single Central Record (EYFS Sept 2026)
+                  </h2>
+                </div>
               </div>
 
               {canAccessSafeguardingVault && (
                 <form onSubmit={handleAddScrEntry} className="space-y-2.5">
-                  <input
-                    type="text"
-                    required
-                    value={newScrStaffName}
-                    onChange={(e) => setNewScrStaffName(e.target.value)}
-                    placeholder="Staff Full Name"
-                    className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      required
+                      value={newScrStaffName}
+                      onChange={(e) => setNewScrStaffName(e.target.value)}
+                      placeholder="Full Name"
+                      className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                    />
+                    <select
+                      value={newScrPersonType}
+                      onChange={(e) => setNewScrPersonType(e.target.value)}
+                      className="rounded-xl border border-stone-300 px-2.5 py-2 text-xs bg-white"
+                    >
+                      <option value="Paid Staff">Paid Staff</option>
+                      <option value="Volunteer (2026 DBS)">
+                        Volunteer (Sept 2026 DBS)
+                      </option>
+                      <option value="Bank / Agency">Bank / Agency</option>
+                    </select>
+                  </div>
                   <div className="grid grid-cols-2 gap-2">
                     <input
                       type="text"
                       required
                       value={newScrStaffRole}
                       onChange={(e) => setNewScrStaffRole(e.target.value)}
-                      placeholder="Role (e.g. Level 3 Lead)"
+                      placeholder="Role (e.g. Room Lead)"
                       className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
                     />
+                    <select
+                      value={newScrQualification}
+                      onChange={(e) => setNewScrQualification(e.target.value)}
+                      className="rounded-xl border border-stone-300 px-2.5 py-2 text-xs bg-white"
+                    >
+                      {QUALIFICATION_LEVELS.map((q) => (
+                        <option key={q} value={q}>
+                          {q}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
                     <input
                       type="text"
                       required
                       value={newScrVettingRef}
                       onChange={(e) => setNewScrVettingRef(e.target.value)}
-                      placeholder="Enhanced DBS / PVG Ref"
+                      placeholder="Enhanced DBS / PVG Ref*"
                       className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
                     />
+                    <input
+                      type="date"
+                      value={newScrDbsIssueDate}
+                      onChange={(e) => setNewScrDbsIssueDate(e.target.value)}
+                      title="DBS Issue Date"
+                      className="rounded-xl border border-stone-300 px-2.5 py-2 text-xs"
+                    />
+                  </div>
+                  <div className="rounded-xl bg-stone-50 border border-stone-200 p-2 text-[11px] space-y-1">
+                    <label className="flex items-center gap-2 text-stone-800">
+                      <input
+                        type="checkbox"
+                        checked={newScrRefsVerified}
+                        onChange={(e) =>
+                          setNewScrRefsVerified(e.target.checked)
+                        }
+                      />
+                      Written references obtained before starting ✓
+                    </label>
+                    <label className="flex items-center gap-2 text-stone-800">
+                      <input
+                        type="checkbox"
+                        checked={newScrBarredListChecked}
+                        onChange={(e) =>
+                          setNewScrBarredListChecked(e.target.checked)
+                        }
+                      />
+                      Children&apos;s Barred List &amp; Enhanced DBS received ✓
+                    </label>
+                    <label className="flex items-center gap-2 text-stone-800">
+                      <input
+                        type="checkbox"
+                        checked={newScrRightToWorkVerified}
+                        onChange={(e) =>
+                          setNewScrRightToWorkVerified(e.target.checked)
+                        }
+                      />
+                      Photo ID &amp; Right-to-Work verified ✓
+                    </label>
                   </div>
                   <div className="grid grid-cols-2 gap-2 text-[11px] text-stone-600">
                     <div>
@@ -7003,7 +7951,7 @@ export default function App() {
                     type="submit"
                     className="w-full rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold py-2 text-xs"
                   >
-                    Record Vetted Staff on SCR
+                    Record Vetted Person on SCR
                   </button>
                 </form>
               )}
@@ -7024,11 +7972,33 @@ export default function App() {
                       className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs space-y-1.5"
                     >
                       <div className="flex justify-between font-bold text-stone-900">
-                        <span>{s.staffName}</span>
-                        <span className="text-emerald-700">DBS Verified ✓</span>
+                        <span>
+                          {s.staffName}{" "}
+                          <span className="font-normal text-stone-500">
+                            ({s.personType})
+                          </span>
+                        </span>
+                        <span
+                          className={
+                            s.clearedToStart
+                              ? "text-emerald-700"
+                              : "text-rose-700"
+                          }
+                        >
+                          {s.clearedToStart
+                            ? "Cleared to Start ✓"
+                            : "Checks Pending"}
+                        </span>
                       </div>
+                      <p className="text-stone-700 font-medium">
+                        {s.staffRole} ·{" "}
+                        <span className="text-indigo-900">
+                          {s.qualificationLevel}
+                        </span>
+                      </p>
                       <p className="text-stone-600">
-                        {s.staffRole} · Ref: <strong>{s.vettingRef}</strong>
+                        Enhanced DBS: <strong>{s.vettingRef}</strong> (Issued:{" "}
+                        {s.dbsIssueDate})
                       </p>
                       <div className="flex flex-wrap gap-1.5 pt-0.5 text-[10px]">
                         <span className={`rounded-md px-2 py-0.5 ${badgeClass(pfaStatus)}`}>
