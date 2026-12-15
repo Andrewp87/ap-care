@@ -75,11 +75,41 @@ function Icon({ name, className = "h-3.5 w-3.5" }) {
 
 function getSupabaseConfig() {
   const g = typeof globalThis !== "undefined" ? globalThis : {};
-  const winEnv = g.__VITE_ENV__ || g.process?.env || {};
+  const w = typeof window !== "undefined" ? window : {};
+  const d = typeof document !== "undefined" ? document : null;
+  const winEnv =
+    w.__AP_CARE_CONFIG__ ||
+    w.__VITE_ENV__ ||
+    g.__VITE_ENV__ ||
+    g.process?.env ||
+    {};
+
+  const metaUrl =
+    d?.querySelector?.('meta[name="supabase-url"]')?.getAttribute("content") ||
+    "";
+  const metaAnonKey =
+    d?.querySelector?.('meta[name="supabase-anon-key"]')?.getAttribute("content") ||
+    "";
+
+  const rawUrl = String(winEnv.VITE_SUPABASE_URL || metaUrl || "").trim();
+  const rawAnonKey = String(
+    winEnv.VITE_SUPABASE_ANON_KEY || metaAnonKey || ""
+  ).trim();
+  const rawAiEndpoint = String(
+    winEnv.VITE_AI_SENCO_ENDPOINT || ""
+  ).trim();
+
+  // Reject missing URLs or same-origin app URLs that would hit Vercel's router
+  const currentOrigin = w.location?.origin || "";
+  const isValidSupabaseUrl =
+    /^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/i.test(rawUrl) &&
+    rawUrl !== currentOrigin;
+
   return {
-    url: winEnv.VITE_SUPABASE_URL || "",
-    anonKey: winEnv.VITE_SUPABASE_ANON_KEY || "",
-    aiEndpoint: winEnv.VITE_AI_SENCO_ENDPOINT || "",
+    url: isValidSupabaseUrl ? rawUrl.replace(/\/+$/, "") : "",
+    rawUrl,
+    anonKey: rawAnonKey,
+    aiEndpoint: rawAiEndpoint,
   };
 }
 
@@ -718,33 +748,33 @@ export default function App() {
     setLoginError("");
     if (!supabaseUrl || !supabaseAnonKey) {
       setLoginError(
-        "Supabase URL/Anon Key not configured in this preview — use one of the Role Quick-Launch buttons below."
+        "Supabase URL or Anon Key is missing or invalid in this environment (prevents hitting Vercel 404). Use one of the Role Quick-Launch buttons below or configure a valid https://<ref>.supabase.co URL."
       );
       return;
     }
     setLoginLoading(true);
     try {
-      const res = await fetch(
-        `${supabaseUrl}/auth/v1/token?grant_type=password`,
-        {
-          method: "POST",
-          headers: {
-            apikey: supabaseAnonKey,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            email: loginEmail.trim(),
-            password: loginPassword,
-          }),
-        }
-      );
+      const authEndpoint = `${supabaseUrl}/auth/v1/token?grant_type=password`;
+      const res = await fetch(authEndpoint, {
+        method: "POST",
+        headers: {
+          apikey: supabaseAnonKey,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          email: loginEmail.trim(),
+          password: loginPassword,
+        }),
+      });
       const rawText = await res.text();
       let data = null;
       try {
         data = rawText ? JSON.parse(rawText) : null;
       } catch {
         throw new Error(
-          `Unexpected response from auth endpoint: ${rawText.slice(0, 80) || res.status}`
+          `Unexpected response from auth endpoint (${res.status}): ${
+            rawText.slice(0, 100) || "Non-JSON response"
+          }`
         );
       }
       if (!res.ok || !data?.access_token) {
