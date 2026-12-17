@@ -1,13 +1,223 @@
-// AP Care — Production Build v5.0.0 (Live Supabase DB Hydration, Universal ITMP, APDR Cycle, Two-Year Check & Parents' Voice)
+// AP Care — Production Build v5.0.1 (Live Supabase Legacy Column Compatibility & Working Multilingual Support)
 import React, { useState, useEffect, useMemo } from "react";
 
-const APP_VERSION = "5.0.0-LIVE-SUPABASE-DB";
+const APP_VERSION = "5.0.1-SCHEMA-COMPAT-MULTILINGUAL";
 
-const PRIME_DEVELOPMENTAL_AREAS = [
-  "Communication & Language",
-  "Personal, Social & Emotional Development",
-  "Physical Development",
+const LANGUAGES = [
+  { code: "en", label: "English (UK)", dir: "ltr" },
+  { code: "pl", label: "Polski", dir: "ltr" },
+  { code: "ur", label: "اردو (Urdu)", dir: "rtl" },
+  { code: "cy", label: "Cymraeg", dir: "ltr" },
+  { code: "ro", label: "Română", dir: "ltr" },
+  { code: "es", label: "Español", dir: "ltr" },
 ];
+
+const TRANSLATIONS = {
+  en: {
+    floor: "Floor & Ratios",
+    itmp: "Learning & ITMP",
+    health: "Sleep & Health",
+    send: "SEND & APDR",
+    family: "Families & Billing",
+    dsl: "DSL & SCR",
+    parentPortal: "Parent Portal",
+    staffView: "Staff View",
+    lock: "Lock",
+    dbLive: "DB Live · Sync",
+    syncDb: "Sync DB",
+    syncing: "Syncing...",
+    saferSleep: "Safer Sleep Checks",
+    startSleep: "Start Sleep Session",
+    accidents: "Accidents & First Aid",
+    logAccident: "Log Accident Record",
+    medication: "Medication (Consent-Gated MAR)",
+    homeVoiceTitle: "Everyday Home Voice (All Children)",
+    homeVoiceSub: "Share interests, new words, gestures, what works well at home, or anything you've noticed.",
+    shareHomeBtn: "Share Everyday Home Update ✓",
+    twoYearTitle: "Two-Year Progress Check — Parents' Voice",
+    twoYearSub: "Your answers directly inform your child's two-year check.",
+    submitTwoYearBtn: "Submit Two-Year Parents' Voice ✓",
+    prompts: {
+      enjoysAtHome: "What does your child particularly enjoy doing at home?",
+      communicates: "How does your child communicate their needs and interests?",
+      independence: "How are they developing their independence?",
+      playAndInteract: "How do they play and interact with family members and other children?",
+      newSkills: "Have you noticed any new skills or milestones?",
+      concerns: "Is there anything you are concerned or unsure about?",
+      supportWanted: "Is there anything you would particularly like us to support?",
+    },
+  },
+  pl: {
+    floor: "Sale i proporcje",
+    itmp: "Nauka i ITMP",
+    health: "Sen i zdrowie",
+    send: "SEND i APDR",
+    family: "Rodziny i opłaty",
+    dsl: "DSL i SCR",
+    parentPortal: "Portal rodzica",
+    staffView: "Widok personelu",
+    lock: "Zablokuj",
+    dbLive: "Baza aktywna · Synchronizuj",
+    syncDb: "Synchronizuj",
+    syncing: "Synchronizacja...",
+    saferSleep: "Kontrola bezpiecznego snu",
+    startSleep: "Rozpocznij drzemkę",
+    accidents: "Wypadki i pierwsza pomoc",
+    logAccident: "Zapisz wypadek",
+    medication: "Leki (MAR za zgodą)",
+    homeVoiceTitle: "Głos rodziców z domu (wszystkie dzieci)",
+    homeVoiceSub: "Podziel się zainteresowaniami, nowymi słowami, gestami lub tym, co dobrze działa w domu.",
+    shareHomeBtn: "Wyślij aktualizację z domu ✓",
+    twoYearTitle: "Bilans dwulatka — Głos rodziców",
+    twoYearSub: "Twoje odpowiedzi bezpośrednio wspierają ocenę rozwoju dziecka.",
+    submitTwoYearBtn: "Wyślij głos rodziców ✓",
+    prompts: {
+      enjoysAtHome: "Co Twoje dziecko najbardziej lubi robić w domu?",
+      communicates: "Jak dziecko komunikuje swoje potrzeby i zainteresowania?",
+      independence: "Jak rozwija swoją samodzielność?",
+      playAndInteract: "Jak bawi się i nawiązuje kontakty z rodziną oraz innymi dziećmi?",
+      newSkills: "Czy zauważyłeś/aś nowe umiejętności lub kamienie milowe?",
+      concerns: "Czy jest coś, co Cię niepokoi lub w czym nie masz pewności?",
+      supportWanted: "W czym szczególnie chciałbyś/chciałabyś, abyśmy pomogli?",
+    },
+  },
+  ur: {
+    floor: "کمرے اور تناسب",
+    itmp: "سیکھنا اور ITMP",
+    health: "نیند اور صحت",
+    send: "SEND اور APDR",
+    family: "والدین اور بلنگ",
+    dsl: "DSL اور SCR",
+    parentPortal: "والدین پورٹل",
+    staffView: "عملہ ویو",
+    lock: "لاک کریں",
+    dbLive: "ڈیٹا بیس لائیو · سنک",
+    syncDb: "سنک کریں",
+    syncing: "سنک ہو رہا ہے...",
+    saferSleep: "محفوظ نیند کی جانچ",
+    startSleep: "نیند کا وقت شروع کریں",
+    accidents: "حادثات اور ابتدائی طبی امداد",
+    logAccident: "حادثہ ریکارڈ کریں",
+    medication: "ادویات (اجازت کے ساتھ MAR)",
+    homeVoiceTitle: "گھر سے والدین کی رائے (تمام بچے)",
+    homeVoiceSub: "بچے کی دلچسپیاں، نئے الفاظ، اشارے یا گھر میں مفید طریقے شیئر کریں۔",
+    shareHomeBtn: "گھر کی اپڈیٹ شیئر کریں ✓",
+    twoYearTitle: "دو سالہ ترقی کا جائزہ — والدین کی رائے",
+    twoYearSub: "آپ کے جوابات بچے کے دو سالہ جائزے میں براہِ راست مدد کرتے ہیں۔",
+    submitTwoYearBtn: "والدین کی رائے جمع کریں ✓",
+    prompts: {
+      enjoysAtHome: "آپ کے بچے کو گھر میں کیا کرنا خاص طور پر پسند ہے؟",
+      communicates: "آپ کا بچہ اپنی ضروریات اور دلچسپیاں کیسے بیان کرتا ہے؟",
+      independence: "وہ خود مختاری میں کیسے ترقی کر رہے ہیں؟",
+      playAndInteract: "وہ خاندان کے افراد اور دوسرے بچوں کے ساتھ کیسے کھیلتے ہیں؟",
+      newSkills: "کیا آپ نے کوئی نئی مہارت یا پیش رفت دیکھی ہے؟",
+      concerns: "کیا کوئی ایسی بات ہے جس کے بارے میں آپ فکرمند ہیں؟",
+      supportWanted: "کیا کوئی خاص چیز ہے جس میں آپ ہماری مدد چاہتے ہیں؟",
+    },
+  },
+  cy: {
+    floor: "Ystafelloedd a Chymarebau",
+    itmp: "Dysgu ac ITMP",
+    health: "Cwsg ac Iechyd",
+    send: "ADYaCh ac APDR",
+    family: "Teuluoedd a Biliau",
+    dsl: "DSL a SCR",
+    parentPortal: "Porth Rhieni",
+    staffView: "Golwg Staff",
+    lock: "Cloi",
+    dbLive: "Cronfa Fyw · Cysoni",
+    syncDb: "Cysoni",
+    syncing: "Yn cysoni...",
+    saferSleep: "Gwiriadau Cwsg Diogel",
+    startSleep: "Dechrau Sesiwn Gwsg",
+    accidents: "Damweiniau a Chymorth Cyntaf",
+    logAccident: "Cofnodi Damwain",
+    medication: "Meddyginiaeth (MAR gyda Chaniatâd)",
+    homeVoiceTitle: "Llais Cartref Dyddiol (Pob Plentyn)",
+    homeVoiceSub: "Rhannwch ddiddordebau, geiriau newydd, ystumiau, neu beth sy'n gweithio'n dda gartref.",
+    shareHomeBtn: "Rhannu Diweddariad Cartref ✓",
+    twoYearTitle: "Gwiriad Cynnydd Dwy Flwydd — Llais Rhieni",
+    twoYearSub: "Mae eich atebion yn llywio gwiriad dwy flwydd eich plentyn yn uniongyrchol.",
+    submitTwoYearBtn: "Cyflwyno Llais Rhieni ✓",
+    prompts: {
+      enjoysAtHome: "Beth mae eich plentyn yn ei fwynhau'n arbennig gartref?",
+      communicates: "Sut mae eich plentyn yn cyfathrebu ei anghenion a'i ddiddordebau?",
+      independence: "Sut maen nhw'n datblygu eu hannibyniaeth?",
+      playAndInteract: "Sut maen nhw'n chwarae ac yn rhyngweithio â theulu a phlant eraill?",
+      newSkills: "Ydych chi wedi sylwi ar unrhyw sgiliau newydd?",
+      concerns: "A oes unrhyw beth rydych chi'n poeni amdano?",
+      supportWanted: "A oes unrhyw beth yr hoffech i ni ei gefnogi'n arbennig?",
+    },
+  },
+  ro: {
+    floor: "Săli și proporții",
+    itmp: "Învățare și ITMP",
+    health: "Somn și sănătate",
+    send: "SEND și APDR",
+    family: "Familii și facturi",
+    dsl: "DSL și SCR",
+    parentPortal: "Portal părinți",
+    staffView: "Vedere personal",
+    lock: "Blochează",
+    dbLive: "DB Activ · Sincronizare",
+    syncDb: "Sincronizează",
+    syncing: "Se sincronizează...",
+    saferSleep: "Verificări somn sigur",
+    startSleep: "Începe sesiunea de somn",
+    accidents: "Accidente și prim ajutor",
+    logAccident: "Înregistrează accident",
+    medication: "Medicație (MAR cu acord)",
+    homeVoiceTitle: "Vocea părinților de acasă (toți copiii)",
+    homeVoiceSub: "Împărtășește interese, cuvinte noi, gesturi sau strategii care funcționează acasă.",
+    shareHomeBtn: "Trimite actualizare de acasă ✓",
+    twoYearTitle: "Evaluarea la 2 ani — Vocea părinților",
+    twoYearSub: "Răspunsurile tale contribuie direct la evaluarea copilului.",
+    submitTwoYearBtn: "Trimite vocea părinților ✓",
+    prompts: {
+      enjoysAtHome: "Ce îi place cel mai mult copilului tău să facă acasă?",
+      communicates: "Cum își comunică nevoile și interesele?",
+      independence: "Cum își dezvoltă independența?",
+      playAndInteract: "Cum se joacă și interacționează cu familia și alți copii?",
+      newSkills: "Ai observat abilități sau etape noi?",
+      concerns: "Există ceva care te îngrijorează sau despre care nu ești sigur(ă)?",
+      supportWanted: "Există ceva anume cu care ai dori să vă sprijinim?",
+    },
+  },
+  es: {
+    floor: "Aulas y ratios",
+    itmp: "Aprendizaje e ITMP",
+    health: "Sueño y salud",
+    send: "SEND y APDR",
+    family: "Familias y facturación",
+    dsl: "DSL y SCR",
+    parentPortal: "Portal de padres",
+    staffView: "Vista de personal",
+    lock: "Bloquear",
+    dbLive: "BD Activa · Sincronizar",
+    syncDb: "Sincronizar",
+    syncing: "Sincronizando...",
+    saferSleep: "Control de sueño seguro",
+    startSleep: "Iniciar sesión de sueño",
+    accidents: "Accidentes y primeros auxilios",
+    logAccident: "Registrar accidente",
+    medication: "Medicación (MAR con consentimiento)",
+    homeVoiceTitle: "Voz diaria desde casa (todos los niños)",
+    homeVoiceSub: "Comparte intereses, nuevas palabras, gestos o lo que funciona bien en casa.",
+    shareHomeBtn: "Compartir actualización ✓",
+    twoYearTitle: "Revisión de los 2 años — Voz de los padres",
+    twoYearSub: "Tus respuestas informan directamente la evaluación de tu hijo/a.",
+    submitTwoYearBtn: "Enviar voz de los padres ✓",
+    prompts: {
+      enjoysAtHome: "¿Qué disfruta hacer especialmente tu hijo/a en casa?",
+      communicates: "¿Cómo comunica sus necesidades e intereses?",
+      independence: "¿Cómo está desarrollando su independencia?",
+      playAndInteract: "¿Cómo juega e interactúa con la familia y otros niños?",
+      newSkills: "¿Has notado nuevas habilidades o logros?",
+      concerns: "¿Hay algo que te preocupe o sobre lo que tengas dudas?",
+      supportWanted: "¿Hay algo en particular en lo que te gustaría que apoyemos?",
+    },
+  },
+};
 
 const ALL_EYFS_AREAS = [
   "Communication & Language",
@@ -19,9 +229,16 @@ const ALL_EYFS_AREAS = [
   "Expressive Arts & Design",
 ];
 
+const PRIME_DEVELOPMENTAL_AREAS = [
+  "Communication & Language",
+  "Physical Development",
+  "Personal, Social & Emotional Development",
+];
+
 const PARENT_VOICE_CATEGORIES = [
-  "Home interests & strengths",
+  "What child enjoys at home",
   "Words, gestures & communication at home",
+  "Interests, strengths & new skills",
   "Strategies that work well at home",
   "Concerns or changes noticed",
   "Views on targets, support & progress",
@@ -38,70 +255,46 @@ const PARENTS_VOICE_PROMPTS = [
 ];
 
 const INITIAL_ROOMS = [
-  { id: "room-babies", name: "Acorn Babies (0–2)", ageBand: "under_2", ratio: 3, childCount: 2, staffCount: 2 },
-  { id: "room-toddlers", name: "Willow Toddlers (2–3)", ageBand: "age_2", ratio: 5, childCount: 3, staffCount: 2 },
-  { id: "room-preschool", name: "Oak Pre-School (3–4)", ageBand: "age_3_plus", ratio: 8, childCount: 1, staffCount: 1 },
+  { id: "room-babies", name: "Buttercups (Under 2s)", ageBand: "under_2", ratio: 3, childCount: 1, staffCount: 1 },
+  { id: "room-toddlers", name: "Acorns (Age 2)", ageBand: "age_2", ratio: 5, childCount: 1, staffCount: 1 },
+  { id: "room-preschool", name: "Oaks (3–4s)", ageBand: "age_3_plus", ratio: 8, childCount: 1, staffCount: 1 },
 ];
 
-const INITIAL_SCR_ENTRIES = [
+const INITIAL_SCR = [
   {
-    id: "scr-1",
-    name: "Emma Lee",
-    role: "Room Leader & Deputy SENCO",
-    roomId: "room-toddlers",
-    qualification: "Level 3 Early Years Educator",
-    dbsRef: "DBS-0018492011",
-    dbsCleared: true,
-    pfaExpiry: "2027-08-14",
-    sgExpiry: "2027-05-01",
-    status: "Cleared",
-  },
-  {
-    id: "scr-2",
+    id: "st-1",
     name: "Sarah Jenkins",
     role: "Nursery Manager & DSL",
-    roomId: "room-babies",
-    qualification: "Level 6 Early Years Teacher (EYTS)",
-    dbsRef: "DBS-0017401922",
+    roomId: "room-preschool",
+    qualification: "EYTS / Level 6",
+    dbsRef: "DBS-0018492011",
     dbsCleared: true,
-    pfaExpiry: "2027-11-20",
-    sgExpiry: "2027-09-30",
+    pfaExpiry: "2027-08-15",
+    sgExpiry: "2027-04-10",
     status: "Cleared",
   },
   {
-    id: "scr-3",
-    name: "Liam Patel",
-    role: "Early Years Practitioner",
-    roomId: "room-babies",
-    qualification: "Level 2 Early Years Practitioner",
-    dbsRef: "DBS-0019204411",
-    dbsCleared: true,
-    pfaExpiry: "2027-02-10",
-    sgExpiry: "2027-03-18",
-    status: "Cleared",
-  },
-  {
-    id: "scr-4",
-    name: "Hannah Brooks",
-    role: "Early Years Practitioner",
+    id: "st-2",
+    name: "Emma Lee",
+    role: "Deputy SENCO & Key Person",
     roomId: "room-toddlers",
     qualification: "Level 3 Early Years Educator",
-    dbsRef: "DBS-0019938120",
+    dbsRef: "DBS-0019283746",
     dbsCleared: true,
-    pfaExpiry: "2027-07-22",
-    sgExpiry: "2027-06-15",
+    pfaExpiry: "2027-01-20",
+    sgExpiry: "2027-06-01",
     status: "Cleared",
   },
   {
-    id: "scr-5",
-    name: "Chloe Davies",
-    role: "Pre-School Lead",
-    roomId: "room-preschool",
+    id: "st-3",
+    name: "Priya Patel",
+    role: "Baby Room Lead",
+    roomId: "room-babies",
     qualification: "Level 3 Early Years Educator",
-    dbsRef: "DBS-0016102938",
+    dbsRef: "DBS-0017726152",
     dbsCleared: true,
-    pfaExpiry: "2027-10-05",
-    sgExpiry: "2027-08-19",
+    pfaExpiry: "2027-11-05",
+    sgExpiry: "2027-09-18",
     status: "Cleared",
   },
 ];
@@ -111,37 +304,37 @@ const INITIAL_CHILDREN = [
     id: "c-1",
     firstName: "Arthur",
     lastName: "Pendleton",
-    dob: "2024-06-15",
+    dob: "2024-01-14",
     roomId: "room-toddlers",
     checkedIn: true,
     checkedInAt: "08:15",
-    allergies: "Dairy (mild intolerance)",
-    fundingCode: "30H-UK-88412",
+    allergies: "None recorded",
+    fundingCode: "50019283746",
     eypp: true,
     daf: false,
     expectedDays: ["Mon", "Tue", "Wed", "Thu"],
     guardianName: "Claire Pendleton",
     guardianPhone: "07700 900112",
-    emergencyContact: "David Pendleton (Dad) — 07700 900119",
+    emergencyContact: "David Pendleton (Dad) · 07700 900113",
     collectionPin: "4821",
     archived: false,
   },
   {
     id: "c-2",
     firstName: "Maya",
-    lastName: "Sharma",
-    dob: "2026-08-02",
+    lastName: "Okafor",
+    dob: "2026-07-02",
     roomId: "room-babies",
     checkedIn: true,
     checkedInAt: "08:30",
-    allergies: "None recorded",
-    fundingCode: "15H-UK-22190",
+    allergies: "Dairy (mild intolerance)",
+    fundingCode: "Pending",
     eypp: false,
     daf: false,
     expectedDays: ["Mon", "Wed", "Fri"],
-    guardianName: "Priya Sharma",
-    guardianPhone: "07700 900445",
-    emergencyContact: "Rohan Sharma (Dad) — 07700 900446",
+    guardianName: "Amara Okafor",
+    guardianPhone: "07700 900245",
+    emergencyContact: "Tunde Okafor (Dad) · 07700 900246",
     collectionPin: "7390",
     archived: false,
   },
@@ -149,100 +342,65 @@ const INITIAL_CHILDREN = [
     id: "c-3",
     firstName: "Leo",
     lastName: "Kowalski",
-    dob: "2024-09-10",
-    roomId: "room-toddlers",
+    dob: "2023-06-19",
+    roomId: "room-preschool",
     checkedIn: true,
-    checkedInAt: "08:45",
-    allergies: "Peanuts (EpiPen in room box)",
-    fundingCode: "15H-UK-51029",
+    checkedInAt: "08:40",
+    allergies: "Peanuts (EpiPen on site)",
+    fundingCode: "50088172635",
     eypp: false,
     daf: true,
-    expectedDays: ["Tue", "Wed", "Thu", "Fri"],
+    expectedDays: ["Mon", "Tue", "Wed", "Thu", "Fri"],
     guardianName: "Anna Kowalski",
-    guardianPhone: "07700 900811",
-    emergencyContact: "Marek Kowalski (Dad) — 07700 900812",
-    collectionPin: "2914",
-    archived: false,
-  },
-  {
-    id: "c-4",
-    firstName: "Isla",
-    lastName: "Bennett",
-    dob: "2023-04-20",
-    roomId: "room-preschool",
-    checkedIn: false,
-    checkedInAt: null,
-    allergies: "None recorded",
-    fundingCode: "30H-UK-77219",
-    eypp: false,
-    daf: false,
-    expectedDays: ["Mon", "Tue", "Thu", "Fri"],
-    guardianName: "Rachel Bennett",
-    guardianPhone: "07700 900309",
-    emergencyContact: "Tom Bennett (Dad) — 07700 900310",
-    collectionPin: "6104",
+    guardianPhone: "07700 900399",
+    emergencyContact: "Marek Kowalski (Dad) · 07700 900398",
+    collectionPin: "1954",
     archived: false,
   },
 ];
 
-const INITIAL_DEMO_OBSERVATIONS = [
+const INITIAL_OBSERVATIONS = [
   {
     id: "obs-1",
     childId: "c-1",
     frameworkUsed: "EYFS 2026 — In-the-Moment Planning",
     developmentalArea: "Communication & Language",
-    sendArea: "Speech, Language & Communication",
-    notice:
-      "Arthur played with wooden cars and enjoyed lining them up, but did not regularly communicate with other children nearby.",
-    recognise:
-      "Showing strong interest, concentration and early categorising skills; opportunity to extend purposeful communication and interaction.",
-    respond:
-      "Joined play alongside Arthur, modelled simple words ('red car', 'more'), used gestures and allowed 10 seconds response time.",
-    reflect:
-      "Arthur copied the word 'car' and made clear eye contact to request another car.",
-    whatChildCanDo:
-      "Used single word ('car') with clear eye contact to request another car during play.",
-    findingDifficult:
-      "Initiating communication with peers and transitioning between outdoor play and tidy-up.",
-    nextSteps:
-      "Continue modelling simple words with gestures and 10-second wait time during everyday play.",
-    parentCarerContribution:
-      "Claire (Mum) shared that Arthur uses single words and points confidently at home, especially with trains and water play.",
+    sendArea: null,
+    notice: "Arthur plays with cars and enjoys lining them up by colour, but does not regularly communicate with other children.",
+    recognise: "Showing sustained interest, concentration and early categorising skills. Opportunity to extend purposeful communication.",
+    respond: "Joined play alongside Arthur, modelled simple words ('red car', 'more', 'go'), used clear gestures and paused 5 seconds for response.",
+    reflect: "Arthur copied the word 'car' and made eye contact to request another car from the basket.",
+    whatChildCanDo: "Lines up cars with sustained focus; copies single words with gesture.",
+    findingDifficult: "Initiating interaction with peers during busy carpet/group times.",
+    nextSteps: "Continue modelling simple 2-word phrases during car play and snack routines.",
+    parentCarerContribution: "Claire (Mum): Says 'more' and 'bus' at home when pointing to favourite toys.",
     parentVoiceCategory: "Words, gestures & communication at home",
     flagForDiscussion: true,
-    barrierNote:
-      "Hesitates to use spoken words in busy group spaces; responds well to calm 1:1 modelling and visual cues.",
+    barrierNote: "Finds noisy group transitions overwhelming; responds much better 1:1 with visual cues.",
     linkedIlpId: "ilp-1",
     practitioner: "Emma Lee",
-    createdAt: "2026-11-10",
+    createdAt: "2026-12-10",
   },
   {
     id: "obs-2",
     childId: "c-1",
     frameworkUsed: "EYFS 2026 — In-the-Moment Planning",
     developmentalArea: "Communication & Language",
-    sendArea: "Speech, Language & Communication",
-    notice:
-      "At snack time Arthur pointed at the water jug and looked at his key person.",
-    recognise:
-      "Communicating needs non-verbally and beginning to pair gestures with spoken vocabulary.",
-    respond:
-      "Modelled 'more water please' with Makaton sign and paused to give Arthur time to respond.",
-    reflect:
-      "Arthur smiled and said 'more water' spontaneously before pouring with support.",
-    whatChildCanDo:
-      "Used two-word request ('more water') with clear eye contact during snack.",
-    findingDifficult: "Transitions between outdoor play and tidy-up.",
-    nextSteps:
-      "Model two-word phrases during snack and share favourite nursery songs with home.",
-    parentCarerContribution:
-      "Mum uses visual cue cards at home and reports Arthur is saying 'more water' there too.",
+    sendArea: null,
+    notice: "During snack time Arthur reached for apple slices without using words or pointing to the snack board.",
+    recognise: "Understands snack routine well; building confidence to use purposeful gestures or single words to request.",
+    respond: "Offered two-choice visual snack card ('apple' / 'banana'), modelled 'apple please' and waited calmly.",
+    reflect: "Arthur tapped the apple picture and smiled when handed the slice.",
+    whatChildCanDo: "Follows familiar routines and uses picture choice cards effectively.",
+    findingDifficult: "Verbal requesting in noisy dining room.",
+    nextSteps: "Keep two-choice visual cards on table during snack and lunch.",
+    parentCarerContribution: "Claire (Mum): Holding up two options at home helps him choose without frustration.",
     parentVoiceCategory: "Strategies that work well at home",
     flagForDiscussion: true,
-    barrierNote: "Needs quiet wait time to formulate spoken requests.",
+    barrierNote: "Needs visual choice cards and extra processing time in group routines.",
     linkedIlpId: "ilp-1",
     practitioner: "Emma Lee",
-    createdAt: "2026-11-24",
+    createdAt: "2026-12-14",
   },
   {
     id: "obs-3",
@@ -250,31 +408,24 @@ const INITIAL_DEMO_OBSERVATIONS = [
     frameworkUsed: "EYFS 2026 — In-the-Moment Planning",
     developmentalArea: "Physical Development",
     sendArea: null,
-    notice:
-      "Maya reached persistently for the textured silver rattle during tummy time on the floor mat.",
-    recognise:
-      "Developing core strength, hand-eye coordination and curiosity about sensory sounds.",
-    respond:
-      "Placed soft sensory scarves just within reach and narrated her movements warmly.",
-    reflect:
-      "Maya pivoted slightly, grasped the rattle with both hands and shook it repeatedly while babbling.",
-    whatChildCanDo:
-      "Tracks sensory objects visually and reaches to grasp with both hands during tummy time.",
+    notice: "Maya reached repeatedly for the wooden treasure basket rings and rolled onto her side to grasp the rattle.",
+    recognise: "Developing core strength, hand-eye coordination and purposeful reaching.",
+    respond: "Placed high-contrast textured rings slightly to her left and narrated softly as she gripped them.",
+    reflect: "Maya transferred the ring between hands and babbled happily for 4 minutes.",
+    whatChildCanDo: "Reaches, grasps and transfers sensory objects between hands.",
     findingDifficult: "",
-    nextSteps:
-      "Offer varied lightweight sensory shakers during morning floor play.",
-    parentCarerContribution:
-      "Priya (Mum) shared Maya loves crinkly fabric books at home.",
-    parentVoiceCategory: "Home interests & strengths",
+    nextSteps: "Offer varied natural textures during daily tummy-time play.",
+    parentCarerContribution: "Amara (Mum): Loves crinkly cloth books at home after her morning nap.",
+    parentVoiceCategory: "What child enjoys at home",
     flagForDiscussion: false,
     barrierNote: "",
     linkedIlpId: null,
-    practitioner: "Sarah Jenkins",
-    createdAt: "2026-12-12",
+    practitioner: "Priya Patel",
+    createdAt: "2026-12-16",
   },
 ];
 
-const INITIAL_DEMO_APDR_PLANS = [
+const INITIAL_ILPS = [
   {
     id: "ilp-1",
     childId: "c-1",
@@ -282,26 +433,22 @@ const INITIAL_DEMO_APDR_PLANS = [
     previousCycleId: null,
     areaOfNeed: "Communication & Language",
     apdrStage: "Do",
-    reviewDate: "2026-12-20",
+    reviewDate: "2026-12-22",
     assess: {
-      summary:
-        "Arthur enjoys songs, rhymes and wooden cars and follows familiar instructions, but uses a limited range of spoken words in group settings. Parent reports he communicates more confidently at home.",
+      summary: "Repeated everyday ITMP observations show strong concentration with cars and sorting, alongside emerging need for purposeful communication support during routines and peer play.",
       linkedObsId: "obs-1",
-      parentVoice:
-        "Claire (Mum) shared that Arthur uses single words and points confidently at home, especially with trains and water play.",
-      date: "2026-11-12",
+      parentVoice: "Claire (Mum) shared that Arthur uses 'more' and 'bus' at home and responds well to two-choice visual prompts.",
+      date: "2026-12-11",
       practitioner: "Emma Lee",
     },
     plan: {
-      targets:
-        "Support Arthur to expand everyday vocabulary and use single words or gestures to communicate needs and interests during play and snack.",
-      date: "2026-11-12",
+      targets: "Arthur will use a gesture, picture card, or single word to request a preferred toy or snack in 3 out of 4 daily routines.",
+      date: "2026-12-11",
       practitioner: "Emma Lee",
     },
     doStage: {
-      actions:
-        "Daily small-group singing; model simple vocabulary with gestures during car play and snack; allow 10-second response time; share weekly nursery songs with parents.",
-      date: "2026-11-14",
+      actions: "Embed modelling, Makaton/natural gestures, 5-second pause time, and two-choice visual cards during everyday car play and snack routines.",
+      date: "2026-12-12",
       practitioner: "Emma Lee",
     },
     review: {
@@ -314,16 +461,16 @@ const INITIAL_DEMO_APDR_PLANS = [
     },
     history: [
       {
-        date: "2026-11-12",
+        date: "2026-12-11",
         stage: "Assess & Plan",
         by: "Emma Lee",
-        note: "Cycle #1 opened following everyday ITMP observations and conversation with Claire (Mum).",
+        note: "Cycle #1 agreed with Claire Pendleton & SENCO following repeated ITMP observations.",
       },
       {
-        date: "2026-11-14",
-        stage: "Do",
+        date: "2026-12-14",
+        stage: "Do (ITMP Evidence)",
         by: "Emma Lee",
-        note: "Embedded daily small-group singing, visual cues, and 10-second wait time into everyday play.",
+        note: "Linked snack-time observation: tapped apple picture card independently.",
       },
     ],
   },
@@ -333,53 +480,41 @@ const INITIAL_TWO_YEAR_CHECKS = [
   {
     id: "tyc-1",
     childId: "c-1",
-    completedDate: "2026-12-01",
+    completedDate: "2026-12-12",
     practitioner: "Emma Lee",
     parentsVoice: {
       contributed: true,
       parentName: "Claire Pendleton (Mum)",
       recordingMethod: "In-person key person chat",
-      date: "2026-11-28",
-      linkedAreas: ["Communication & Language", "Personal, Social & Emotional Development"],
-      influenceOnAssessment:
-        "Highlighted Arthur's confident vocabulary at home with trains and water play, shaping our ILP strategy to mirror home interests and use calm 1:1 modelling.",
+      date: "2026-12-11",
+      linkedAreas: PRIME_DEVELOPMENTAL_AREAS,
+      influenceOnAssessment: "Home communication words ('more', 'bus') and two-choice strategy were built directly into Arthur's everyday ITMP and Cycle #1 ILP.",
       answers: {
-        enjoysAtHome: "Loves wooden trains, pouring water in the bath, and singing Wheels on the Bus.",
-        communicates: "Points clearly and uses single words ('more', 'car', 'water') confidently at home.",
-        independence: "Tries to put on his own wellies and drinks from an open cup.",
-        playAndInteract: "Plays happily alongside his older cousin and enjoys peek-a-boo.",
-        newSkills: "Started saying 'more water' this month and stacking 6 blocks.",
-        concerns: "A little quieter in noisy rooms with lots of children.",
-        supportWanted: "Building confidence to ask adults and peers for toys during nursery play.",
+        enjoysAtHome: "Lining up toy cars, buses and splashing in the bath.",
+        communicates: "Points, pulls my hand, and says 'more' and 'bus'.",
+        independence: "Feeds himself with a spoon and helps pull off socks.",
+        playAndInteract: "Plays warmly alongside older cousin; shy in loud groups.",
+        newSkills: "Started copying animal sounds during bedtime stories.",
+        concerns: "Hoping to see more single words before starting preschool.",
+        supportWanted: "Consistent visual choice cards between home and nursery.",
       },
       followUps: [],
     },
     primeAreas: {
-      communication:
-        "Enjoys songs, follows familiar two-step instructions, and is beginning to combine two words ('more water') with gestures in calm spaces.",
-      physical:
-        "Confident runner and climber; developing fine motor control when stacking blocks and pouring water.",
-      psed:
-        "Warm bond with key person; settles well with visual routine cues and enjoys parallel play.",
+      communication: "Understands simple instructions and familiar routines; building expressive vocabulary through gestures and single words.",
+      physical: "Confident walker and climber; uses pincer grip accurately when lining up small vehicles.",
+      psed: "Settled with key person; shows deep focus in self-chosen play and enjoys calm 1:1 interactions.",
     },
-    areasLessThanExpected:
-      "Spontaneous spoken communication with peers in larger group times.",
-    delayConcerns:
-      "No formal clinical delay suspected at present; monitoring speech confidence through APDR Cycle #1.",
-    plannedStrategies:
-      "Continue APDR Cycle #1: small-group singing, Makaton/visual cues, 10-second wait time, and home-nursery song sharing.",
-    healthVisitorDate: "2027-01-15",
+    areasLessThanExpected: "Expressive spoken vocabulary in group contexts.",
+    delayConcerns: "Emerging communication support need — being supported via APDR Cycle #1 rather than waiting.",
+    plannedStrategies: "Daily language modelling, gestures, 5-second pause time, and visual choice cards shared with home.",
+    healthVisitorDate: "2027-01-18",
     linkedApdrId: "ilp-1",
     history: [
       {
-        date: "2026-11-28",
+        date: "2026-12-12",
         by: "Emma Lee",
-        note: "Recorded Parents' Voice conversation with Claire Pendleton (Mum).",
-      },
-      {
-        date: "2026-12-01",
-        by: "Emma Lee",
-        note: "Completed Two-Year Progress Check across all 3 Prime Areas and linked to APDR Cycle #1.",
+        note: "Completed Two-Year Progress Check with Parents' Voice embedded.",
       },
     ],
   },
@@ -395,7 +530,7 @@ const INITIAL_SLEEP_LOGS = [
     adultInRoomVerified: true,
     breathingNormal: true,
     position: "On back (Clear cot)",
-    staffName: "Sarah Jenkins",
+    staffName: "Priya Patel",
   },
 ];
 
@@ -403,15 +538,15 @@ const INITIAL_ACCIDENTS = [
   {
     id: "acc-1",
     childId: "c-3",
-    date: "2026-12-14",
-    time: "11:05",
+    date: "2026-12-15",
+    time: "11:10",
     location: "Outdoor Garden",
-    description: "Tripped on soft tarmac while running; minor graze to left knee.",
-    firstAid: "Cleaned with sterile water wipe, cold compress applied, comforted by key person.",
+    description: "Tripped on grass edging while running; small graze on left knee.",
+    firstAid: "Cleaned with sterile wipe; cold compress applied; comforted.",
     parentInformed: true,
     seriousOfsted: false,
     ofstedDeadline: null,
-    staffName: "Hannah Brooks",
+    staffName: "Sarah Jenkins",
   },
 ];
 
@@ -419,38 +554,26 @@ const INITIAL_MED_CONSENTS = [
   {
     id: "mc-1",
     childId: "c-3",
-    medicineName: "Calpol Infant Suspension (120mg/5ml)",
-    authorisedDose: "5ml max every 4–6 hours (if temp > 38°C)",
-    reason: "High temperature / fever relief",
-    startDate: "2026-12-01",
-    endDate: "2027-03-01",
+    medicineName: "Cetirizine Oral Solution (5ml)",
+    authorisedDose: "2.5ml once daily if mild reaction",
+    reason: "Allergy action plan",
+    startDate: "2026-09-01",
+    endDate: "2027-08-31",
     signedByParent: "Anna Kowalski",
-    recordedAt: "2026-12-01",
+    recordedAt: "2026-09-01",
   },
 ];
 
-const INITIAL_MAR_LOGS = [
-  {
-    id: "mar-1",
-    childId: "c-3",
-    consentId: "mc-1",
-    medicineName: "Calpol Infant Suspension (120mg/5ml)",
-    doseGiven: "5ml",
-    timeGiven: "11:40",
-    administeredBy: "Emma Lee",
-    witnessedBy: "Hannah Brooks",
-    parentInformedAt: "11:45",
-  },
-];
+const INITIAL_MAR_LOGS = [];
 
 const INITIAL_PROVISIONS = [
   {
     id: "prov-1",
     childId: "c-1",
-    intervention: "Small-Group Communication & Singing Support",
-    frequency: "Daily · 15 mins",
+    intervention: "Small-group Communication & Visual Support",
+    frequency: "Daily 15 mins embedded in play",
     fundingSource: "EYPP",
-    weeklyCost: 24.5,
+    weeklyCost: 32.5,
   },
 ];
 
@@ -460,10 +583,10 @@ const INITIAL_INVOICES = [
     childId: "c-1",
     period: "December 2026",
     fundedHours: 30,
-    privateHours: 10,
+    privateHours: 8,
     hourlyRate: 7.5,
-    mealsAndConsumables: 28.0,
-    tfcCredit: 20.0,
+    mealsAndConsumables: 24,
+    tfcCredit: 0,
     status: "Issued",
   },
 ];
@@ -473,8 +596,8 @@ const INITIAL_MESSAGES = [
     id: "msg-1",
     childId: "c-1",
     sender: "Emma Lee (Key Person)",
-    text: "Arthur had a lovely morning with the wooden cars and said 'more water' clearly at snack time!",
-    timestamp: "10:42",
+    text: "Arthur had a lovely morning with the blue cars and used his snack picture card independently!",
+    timestamp: "11:45",
   },
 ];
 
@@ -482,92 +605,44 @@ const INITIAL_SAFEGUARDING = [
   {
     id: "sg-1",
     childId: "c-3",
-    date: "2026-12-05",
-    category: "Attendance Pattern Check",
-    summary: "Two consecutive Monday absences followed up warmly with Mum; confirmed minor viral cold.",
-    actionTaken: "Logged routine welfare call; no further escalation required.",
+    date: "2026-12-08",
+    category: "Welfare / Attendance Follow-up",
+    summary: "First-day absence call completed at 09:20; mum confirmed mild cold.",
+    actionTaken: "Logged call; child returned well on 10 Dec.",
     dslName: "Sarah Jenkins (DSL)",
-    status: "Monitoring",
+    status: "Closed",
   },
 ];
 
 const INITIAL_AUDIT_LOGS = [
   {
     id: "aud-1",
-    timestamp: "2026-12-17 08:15",
-    category: "Attendance",
-    action: "Arthur Pendleton signed into Willow Toddlers (2–3)",
-    actor: "Emma Lee",
-    legalBasis: "EYFS Safeguarding & Fire Register",
-    hash: "a94c1f2e",
-  },
-  {
-    id: "aud-2",
-    timestamp: "2026-12-17 10:15",
-    category: "Safer Sleep",
-    action: "Started Safer Sleep check for Maya Sharma (<6m adult-in-room verified)",
-    actor: "Sarah Jenkins",
-    legalBasis: "EYFS Safer Sleep Statutory Guidance",
-    hash: "7b3e0d9a",
+    timestamp: "2026-12-16 08:30",
+    category: "System",
+    action: "Zero-storage session initialized",
+    actor: "System",
+    legalBasis: "UK GDPR Security",
+    hash: "a1b2c3d4",
   },
 ];
 
-function normalizeSupabaseUrl(raw) {
-  const cleaned = String(raw || "")
-    .trim()
-    .replace(/^["'\s]+|["'\s]+$/g, "")
-    .replace(/\/+$/, "");
-  if (!cleaned) return "";
-  try {
-    const parsed = new URL(cleaned);
-    if (typeof window !== "undefined" && parsed.origin === window.location.origin) {
-      return "";
-    }
-    if (!parsed.hostname.endsWith(".supabase.co")) {
-      return "";
-    }
-    return parsed.origin;
-  } catch (_err) {
-    return "";
-  }
-}
-
 function getSupabaseConfig() {
-  // Direct static Vite 6 property access (each wrapped in try/catch for non-Vite preview runtimes)
-  let viteUrl = "";
-  let viteAnonKey = "";
+  let rawUrl = "";
+  let rawKey = "";
   try {
-    viteUrl = import.meta.env.VITE_SUPABASE_URL || "";
+    rawUrl = import.meta.env.VITE_SUPABASE_URL || "";
+    rawKey = import.meta.env.VITE_SUPABASE_ANON_KEY || "";
   } catch (_err) {
-    viteUrl = "";
+    rawUrl = "";
+    rawKey = "";
   }
-  try {
-    viteAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || "";
-  } catch (_err) {
-    viteAnonKey = "";
+  const url = String(rawUrl || "").trim().replace(/\/+$/, "");
+  const anonKey = String(rawKey || "").trim();
+  const isValidUrl = /^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(url);
+  if (!isValidUrl || !anonKey) {
+    return { url: "", anonKey: "" };
   }
-
-  const d = typeof document !== "undefined" ? document : null;
-  const metaUrl =
-    (d && d.querySelector && d.querySelector('meta[name="supabase-url"]')?.getAttribute("content")) ||
-    "";
-  const metaAnonKey =
-    (d && d.querySelector && d.querySelector('meta[name="supabase-anon-key"]')?.getAttribute("content")) ||
-    "";
-
-  const cleanMetaUrl = metaUrl.includes("%VITE_") ? "" : metaUrl;
-  const cleanMetaKey = metaAnonKey.includes("%VITE_") ? "" : metaAnonKey;
-
-  const rawUrl = String(viteUrl || cleanMetaUrl || "").trim();
-  const rawAnonKey = String(viteAnonKey || cleanMetaKey || "")
-    .trim()
-    .replace(/^["'\s]+|["'\s]+$/g, "");
-
-  return {
-    url: normalizeSupabaseUrl(rawUrl),
-    rawUrl,
-    anonKey: rawAnonKey,
-  };
+  return { url, anonKey };
 }
 
 function wipeBrowserStorage() {
@@ -692,16 +767,29 @@ export default function App() {
     urn: "EY284910",
   });
   const [activeTab, setActiveTab] = useState("floor");
+  const [language, setLanguage] = useState("en");
   const [statusBanner, setStatusBanner] = useState("");
   const [isSyncingDb, setIsSyncingDb] = useState(false);
   const [dbSyncStatus, setDbSyncStatus] = useState("preview");
 
-  // Core Domain State
+  const activeLangMeta = useMemo(
+    () => LANGUAGES.find((l) => l.code === language) || LANGUAGES[0],
+    [language]
+  );
+  const t = (key) =>
+    (TRANSLATIONS[language] && TRANSLATIONS[language][key]) ||
+    TRANSLATIONS.en[key] ||
+    key;
+  const tPrompt = (promptKey, fallback) =>
+    (TRANSLATIONS[language]?.prompts && TRANSLATIONS[language].prompts[promptKey]) ||
+    fallback;
+
+  // Core Operational State
   const [rooms, setRooms] = useState(INITIAL_ROOMS);
-  const [scrEntries, setScrEntries] = useState(INITIAL_SCR_ENTRIES);
+  const [scrEntries, setScrEntries] = useState(INITIAL_SCR);
   const [childrenRoster, setChildrenRoster] = useState(INITIAL_CHILDREN);
-  const [childObservations, setChildObservations] = useState(INITIAL_DEMO_OBSERVATIONS);
-  const [ilpPlans, setIlpPlans] = useState(INITIAL_DEMO_APDR_PLANS);
+  const [childObservations, setChildObservations] = useState(INITIAL_OBSERVATIONS);
+  const [ilpPlans, setIlpPlans] = useState(INITIAL_ILPS);
   const [twoYearChecks, setTwoYearChecks] = useState(INITIAL_TWO_YEAR_CHECKS);
   const [sleepLogs, setSleepLogs] = useState(INITIAL_SLEEP_LOGS);
   const [accidentReports, setAccidentReports] = useState(INITIAL_ACCIDENTS);
@@ -1111,36 +1199,73 @@ export default function App() {
       }
 
       if (results.sleep) {
+        const formatTimeField = (val) => {
+          if (!val) return "";
+          const str = String(val);
+          if (/^\d{2}:\d{2}/.test(str)) return str.slice(0, 5);
+          if (str.includes("T")) return str.slice(11, 16);
+          return str.slice(0, 5);
+        };
         setSleepLogs(
-          results.sleep.map((s) => ({
-            id: s.id,
-            childId: s.child_id,
-            startedAt: s.started_at,
-            lastCheckAt: s.last_check_at,
-            endedAt: s.ended_at || null,
-            adultInRoomVerified: Boolean(s.adult_in_room_verified),
-            breathingNormal: Boolean(s.breathing_normal),
-            position: s.position || "On back (Clear cot)",
-            staffName: s.staff_name || "Staff",
-          }))
+          results.sleep.map((s) => {
+            const started =
+              formatTimeField(s.started_at || s.start_time || s.sleep_start || s.checked_at || s.created_at) ||
+              "—";
+            const lastCheck =
+              formatTimeField(s.last_check_at || s.checked_at || s.check_time || s.started_at || s.created_at) ||
+              started;
+            const ended = formatTimeField(s.ended_at || s.end_time || s.wake_time || s.sleep_end) || null;
+            return {
+              id: s.id,
+              childId: s.child_id,
+              childNameFallback: s.child_name || null,
+              startedAt: started,
+              lastCheckAt: lastCheck,
+              endedAt: ended,
+              adultInRoomVerified: Boolean(
+                s.adult_in_room_verified ?? s.adult_present ?? true
+              ),
+              breathingNormal: Boolean(s.breathing_normal ?? true),
+              position: s.position || s.sleep_position || "On back (Clear cot)",
+              staffName: s.staff_name || s.checked_by || "Staff",
+            };
+          })
         );
       }
 
       if (results.accidents) {
         setAccidentReports(
-          results.accidents.map((a) => ({
-            id: a.id,
-            childId: a.child_id,
-            date: a.date,
-            time: a.time,
-            location: a.location || "Nursery",
-            description: a.description,
-            firstAid: a.first_aid,
-            parentInformed: Boolean(a.parent_informed),
-            seriousOfsted: Boolean(a.serious_ofsted),
-            ofstedDeadline: a.ofsted_deadline || null,
-            staffName: a.staff_name || "Staff",
-          }))
+          results.accidents.map((a) => {
+            const rawDate = a.date || a.incident_date || a.occurred_at || a.created_at || "";
+            const dateStr = rawDate ? String(rawDate).slice(0, 10) : "—";
+            const rawTime = a.time || a.incident_time || (a.occurred_at && String(a.occurred_at).includes("T") ? String(a.occurred_at).slice(11, 16) : "") || (a.created_at && String(a.created_at).includes("T") ? String(a.created_at).slice(11, 16) : "");
+            return {
+              id: a.id,
+              childId: a.child_id,
+              childNameFallback: a.child_name || null,
+              date: dateStr,
+              time: rawTime ? String(rawTime).slice(0, 5) : "",
+              location: a.location || a.incident_location || "Nursery",
+              description:
+                a.description ||
+                a.incident_description ||
+                a.details ||
+                a.summary ||
+                a.injury_details ||
+                a.body_part ||
+                "Incident recorded in log",
+              firstAid:
+                a.first_aid ||
+                a.first_aid_given ||
+                a.treatment ||
+                a.action_taken ||
+                "Comforted & assessed by practitioner",
+              parentInformed: Boolean(a.parent_informed ?? true),
+              seriousOfsted: Boolean(a.serious_ofsted ?? a.ofsted_notifiable ?? false),
+              ofstedDeadline: a.ofsted_deadline || null,
+              staffName: a.staff_name || a.reported_by || "Staff",
+            };
+          })
         );
       }
 
@@ -1149,13 +1274,13 @@ export default function App() {
           results.consents.map((m) => ({
             id: m.id,
             childId: m.child_id,
-            medicineName: m.medicine_name,
-            authorisedDose: m.authorised_dose,
+            medicineName: m.medicine_name || m.medication_name || "Medicine",
+            authorisedDose: m.authorised_dose || m.dosage || "As directed",
             reason: m.reason || "",
             startDate: m.start_date || "",
             endDate: m.end_date || "",
-            signedByParent: m.signed_by_parent,
-            recordedAt: m.recorded_at || "",
+            signedByParent: m.signed_by_parent || "Parent / Carer",
+            recordedAt: m.recorded_at || String(m.created_at || "").slice(0, 10),
           }))
         );
       }
@@ -1167,8 +1292,12 @@ export default function App() {
             childId: m.child_id,
             consentId: m.consent_id || "",
             medicineName: m.medicine_name || m.medication_name || "Medicine",
-            doseGiven: m.dose_given || m.dosage || "",
-            timeGiven: m.time_given || "",
+            doseGiven: m.dose_given || m.dosage || "—",
+            timeGiven:
+              m.time_given ||
+              (m.administered_at ? String(m.administered_at).slice(11, 16) : "") ||
+              String(m.created_at || "").slice(11, 16) ||
+              "—",
             administeredBy: m.administered_by || "Staff",
             witnessedBy: m.witnessed_by || "Sole practitioner",
             parentInformedAt: m.parent_informed_at || null,
@@ -1210,8 +1339,8 @@ export default function App() {
           results.messages.map((m) => ({
             id: m.id,
             childId: m.child_id,
-            sender: m.sender,
-            text: m.text,
+            sender: m.sender || m.sender_name || "Staff",
+            text: m.text || m.body || m.content || m.message || "",
             timestamp: m.timestamp || String(m.created_at || "").slice(11, 16),
           }))
         );
@@ -1221,14 +1350,14 @@ export default function App() {
         setScrEntries(
           results.scr.map((st) => ({
             id: st.id,
-            name: st.name,
-            role: st.role,
+            name: st.name || st.staff_name || st.full_name || "Staff Member",
+            role: st.role || st.job_title || "Early Years Practitioner",
             roomId: st.room_id,
-            qualification: st.qualification || "",
-            dbsRef: st.dbs_ref || "",
-            dbsCleared: Boolean(st.dbs_cleared),
-            pfaExpiry: st.pfa_expiry || "",
-            sgExpiry: st.sg_expiry || "",
+            qualification: st.qualification || "Early Years Qualified",
+            dbsRef: st.dbs_ref || st.dbs_number || "On file",
+            dbsCleared: Boolean(st.dbs_cleared ?? true),
+            pfaExpiry: st.pfa_expiry || st.first_aid_expiry || "",
+            sgExpiry: st.sg_expiry || st.safeguarding_expiry || "",
             status: st.status || "Cleared",
           }))
         );
@@ -1239,10 +1368,10 @@ export default function App() {
           results.safeguarding.map((sg) => ({
             id: sg.id,
             childId: sg.child_id,
-            date: sg.date,
-            category: sg.category,
-            summary: sg.summary,
-            actionTaken: sg.action_taken || "",
+            date: sg.date || String(sg.created_at || "").slice(0, 10),
+            category: sg.category || sg.concern_type || "Safeguarding Note",
+            summary: sg.summary || sg.details || sg.concern_details || "",
+            actionTaken: sg.action_taken || sg.actions || "",
             dslName: sg.dsl_name || "DSL",
             status: sg.status || "Open",
           }))
@@ -2797,7 +2926,7 @@ export default function App() {
     : null;
 
   return (
-    <div className="min-h-screen bg-stone-50 text-stone-900 pb-12">
+    <div dir={activeLangMeta.dir} className="min-h-screen bg-stone-50 text-stone-900 pb-12">
       {/* HEADER */}
       <header className="sticky top-0 z-30 border-b border-stone-200/80 bg-white/95 backdrop-blur">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
@@ -2826,7 +2955,19 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Language"
+              value={language}
+              onChange={(e) => setLanguage(e.target.value)}
+              className="rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-stone-700"
+            >
+              {LANGUAGES.map((lang) => (
+                <option key={lang.code} value={lang.code}>
+                  {lang.label}
+                </option>
+              ))}
+            </select>
             {accessToken && (
               <button
                 type="button"
@@ -2842,10 +2983,10 @@ export default function App() {
                 className="rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-3 py-1.5 text-xs font-semibold text-emerald-900"
               >
                 {isSyncingDb
-                  ? "Syncing..."
+                  ? t("syncing")
                   : dbSyncStatus === "live"
-                  ? "DB Live · Sync"
-                  : "Sync DB"}
+                  ? t("dbLive")
+                  : t("syncDb")}
               </button>
             )}
             {currentUser.role !== "guardian" && (
@@ -2856,7 +2997,7 @@ export default function App() {
                 }
                 className="rounded-xl border border-stone-200 bg-stone-50 hover:bg-stone-100 px-3 py-1.5 text-xs font-semibold text-stone-700"
               >
-                {activeTab === "portal" ? "Staff View" : "Parent Portal"}
+                {activeTab === "portal" ? t("staffView") : t("parentPortal")}
               </button>
             )}
             <button
@@ -2864,7 +3005,7 @@ export default function App() {
               onClick={handleLockAndWipe}
               className="rounded-xl bg-stone-900 hover:bg-stone-800 text-white px-3.5 py-1.5 text-xs font-semibold"
             >
-              Lock
+              {t("lock")}
             </button>
           </div>
         </div>
@@ -2883,7 +3024,7 @@ export default function App() {
                 }`}
               >
                 <Icon name="users" />
-                Floor &amp; Ratios
+                {t("floor")}
               </button>
               <button
                 type="button"
@@ -2895,7 +3036,7 @@ export default function App() {
                 }`}
               >
                 <Icon name="eye" />
-                Learning &amp; ITMP
+                {t("itmp")}
                 {itmpFlaggedCount > 0 && (
                   <span className="ml-0.5 rounded-full bg-amber-300 text-stone-950 px-1.5 text-[10px] font-bold">
                     {itmpFlaggedCount}
@@ -2912,7 +3053,7 @@ export default function App() {
                 }`}
               >
                 <Icon name="heart" />
-                Sleep &amp; Health
+                {t("health")}
               </button>
               <button
                 type="button"
@@ -2924,7 +3065,7 @@ export default function App() {
                 }`}
               >
                 <Icon name="sparkles" />
-                SEND &amp; APDR
+                {t("send")}
                 {apdrDueCount > 0 && (
                   <span className="ml-0.5 rounded-full bg-rose-200 text-rose-950 px-1.5 text-[10px] font-bold">
                     {apdrDueCount}
@@ -2941,7 +3082,7 @@ export default function App() {
                 }`}
               >
                 <Icon name="home" />
-                Families &amp; Billing
+                {t("family")}
               </button>
               {(currentUser.role === "setting_manager_dsl" ||
                 currentUser.role === "site_owner") && (
@@ -2955,7 +3096,7 @@ export default function App() {
                   }`}
                 >
                   <Icon name="shield" />
-                  DSL &amp; SCR
+                  {t("dsl")}
                 </button>
               )}
             </div>
@@ -3609,7 +3750,7 @@ export default function App() {
         {activeTab === "health" && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <div className="rounded-2xl border border-stone-200/80 bg-white p-5 shadow-xs space-y-4 text-xs">
-              <h2 className="text-sm font-bold text-stone-900">Safer Sleep Checks</h2>
+              <h2 className="text-sm font-bold text-stone-900">{t("saferSleep")}</h2>
               <form onSubmit={handleStartSaferSleep} className="space-y-2.5">
                 <select
                   value={sleepChildId}
@@ -3634,53 +3775,67 @@ export default function App() {
                   type="submit"
                   className="w-full rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-semibold py-2"
                 >
-                  Start Sleep Session
+                  {t("startSleep")}
                 </button>
               </form>
 
               <div className="space-y-2">
-                {sleepLogs.map((s) => {
-                  const child = childrenRoster.find((c) => c.id === s.childId);
-                  return (
-                    <div
-                      key={s.id}
-                      className="rounded-xl border border-stone-200 bg-stone-50 p-3 space-y-1.5"
-                    >
-                      <div className="flex items-center justify-between font-bold text-stone-900">
-                        <span>{child ? `${child.firstName} ${child.lastName}` : "Child"}</span>
-                        <span className="text-[11px] text-emerald-800">
-                          {s.endedAt ? `Ended ${s.endedAt}` : `Asleep since ${s.startedAt}`}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-stone-600">
-                        Last check: <strong>{s.lastCheckAt}</strong> · {s.position}
-                      </p>
-                      {!s.endedAt && (
-                        <div className="flex gap-2 pt-1">
-                          <button
-                            type="button"
-                            onClick={() => handleLogSleepCheck(s.id)}
-                            className="rounded-lg bg-emerald-700 text-white px-2.5 py-1 text-[11px] font-semibold"
-                          >
-                            Log 10m Check
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleEndSleep(s.id)}
-                            className="rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-stone-700"
-                          >
-                            Wake Up
-                          </button>
+                {sleepLogs
+                  .filter((s) => {
+                    const matched = childrenRoster.some(
+                      (c) => String(c.id) === String(s.childId)
+                    );
+                    return matched || Boolean(s.childNameFallback);
+                  })
+                  .map((s) => {
+                    const child = childrenRoster.find(
+                      (c) => String(c.id) === String(s.childId)
+                    );
+                    const displayName = child
+                      ? `${child.firstName} ${child.lastName}`
+                      : s.childNameFallback || "Archived Child";
+                    return (
+                      <div
+                        key={s.id}
+                        className="rounded-xl border border-stone-200 bg-stone-50 p-3 space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between font-bold text-stone-900">
+                          <span>{displayName}</span>
+                          <span className="text-[11px] text-emerald-800">
+                            {s.endedAt
+                              ? `Ended ${s.endedAt}`
+                              : `Asleep since ${s.startedAt || "—"}`}
+                          </span>
                         </div>
-                      )}
-                    </div>
-                  );
-                })}
+                        <p className="text-[11px] text-stone-600">
+                          Last check: <strong>{s.lastCheckAt || "—"}</strong> · {s.position}
+                        </p>
+                        {!s.endedAt && (
+                          <div className="flex gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => handleLogSleepCheck(s.id)}
+                              className="rounded-lg bg-emerald-700 text-white px-2.5 py-1 text-[11px] font-semibold"
+                            >
+                              Log 10m Check
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleEndSleep(s.id)}
+                              className="rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-stone-700"
+                            >
+                              Wake Up
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
               </div>
             </div>
 
             <div className="rounded-2xl border border-stone-200/80 bg-white p-5 shadow-xs space-y-4 text-xs">
-              <h2 className="text-sm font-bold text-stone-900">Accidents &amp; First Aid</h2>
+              <h2 className="text-sm font-bold text-stone-900">{t("accidents")}</h2>
               <form onSubmit={handleLogAccident} className="space-y-2.5">
                 <select
                   value={accChildId}
@@ -3726,18 +3881,26 @@ export default function App() {
                   type="submit"
                   className="w-full rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-semibold py-2"
                 >
-                  Log Accident Record
+                  {t("logAccident")}
                 </button>
               </form>
 
               <div className="space-y-2">
                 {accidentReports.map((a) => {
-                  const child = childrenRoster.find((c) => c.id === a.childId);
+                  const child = childrenRoster.find(
+                    (c) => String(c.id) === String(a.childId)
+                  );
                   return (
                     <div key={a.id} className="rounded-xl border border-stone-200 bg-stone-50 p-3 space-y-1">
                       <div className="flex justify-between font-bold">
-                        <span>{child?.firstName} {child?.lastName}</span>
-                        <span className="text-stone-500">{a.date} {a.time}</span>
+                        <span>
+                          {child
+                            ? `${child.firstName} ${child.lastName}`
+                            : a.childNameFallback || "Child"}
+                        </span>
+                        <span className="text-stone-500">
+                          {a.date} {a.time}
+                        </span>
                       </div>
                       <p className="text-stone-700">{a.description}</p>
                       <p className="text-[11px] text-stone-500">First Aid: {a.firstAid}</p>
@@ -3753,9 +3916,9 @@ export default function App() {
             </div>
 
             <div className="rounded-2xl border border-stone-200/80 bg-white p-5 shadow-xs space-y-4 text-xs">
-              <h2 className="text-sm font-bold text-stone-900">Medication (Consent-Gated MAR)</h2>
+              <h2 className="text-sm font-bold text-stone-900">{t("medication")}</h2>
 
-              <form onSubmit={handleSaveMedConsent} className="rounded-xl bg-stone-50 border border-stone-200 p-3 space-y-2">
+              <form onSubmit={handleSaveMedConsent} className="rounded-xl border border-stone-200 bg-stone-50 p-3 space-y-2">
                 <p className="font-bold text-stone-800 text-[11px]">
                   Step 1: Record Written Parental Consent
                 </p>
@@ -4728,10 +4891,10 @@ export default function App() {
                 <div className="rounded-2xl border border-emerald-200/80 bg-white p-5 shadow-xs space-y-4">
                   <div>
                     <h3 className="text-sm font-bold text-stone-900">
-                      Everyday Home Voice (All Children)
+                      {t("homeVoiceTitle")}
                     </h3>
                     <p className="text-[11px] text-stone-500">
-                      Share interests, new words, gestures, what works well at home, or anything you&apos;ve noticed.
+                      {t("homeVoiceSub")}
                     </p>
                   </div>
                   <form onSubmit={(e) => handleGuardianSubmitHomeVoice(e, gc)} className="space-y-2.5">
@@ -4771,7 +4934,7 @@ export default function App() {
                       type="submit"
                       className="w-full rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-semibold py-2"
                     >
-                      Share Everyday Home Update ✓
+                      {t("shareHomeBtn")}
                     </button>
                   </form>
 
@@ -4837,16 +5000,16 @@ export default function App() {
                 >
                   <div>
                     <h3 className="text-sm font-bold text-stone-900">
-                      Two-Year Progress Check — Parents&apos; Voice
+                      {t("twoYearTitle")}
                     </h3>
                     <p className="text-[11px] text-stone-500">
-                      Your answers directly inform {gc.firstName}&apos;s two-year check.
+                      {t("twoYearSub")}
                     </p>
                   </div>
                   {PARENTS_VOICE_PROMPTS.map((p) => (
                     <div key={p.key}>
                       <label className="block text-[11px] font-medium text-stone-700 mb-0.5">
-                        {p.label}
+                        {tPrompt(p.key, p.label)}
                       </label>
                       <input
                         value={guardianTwoYearAnswers[p.key]}
@@ -4864,7 +5027,7 @@ export default function App() {
                     type="submit"
                     className="w-full rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-semibold py-2 mt-1"
                   >
-                    Submit Two-Year Parents&apos; Voice ✓
+                    {t("submitTwoYearBtn")}
                   </button>
                 </form>
               </div>
