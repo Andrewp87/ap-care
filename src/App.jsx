@@ -1,6 +1,7 @@
+// AP Care — Production Build v4.9.6 (APDR Cycle, Two-Year Check, Parents' Voice & Audit Trail)
 import React, { useState, useEffect, useMemo } from "react";
 
-const APP_VERSION = "4.9.2-CHILD-AND-STAFF-PROFILES";
+const APP_VERSION = "4.9.6-PARENT-PORTAL-APDR-AUDIT";
 const WEEKDAYS_LIST = ["Mon", "Tue", "Wed", "Thu", "Fri"];
 const QUALIFICATION_LEVELS = [
   "Level 3+ Early Years",
@@ -22,6 +23,109 @@ const COT_TYPES = [
   "Carrycot",
   "Floor Sleep Mat (>12m only)",
   "Toddler Bed (>12m only)",
+];
+
+const PRIME_DEVELOPMENTAL_AREAS = [
+  "Communication & Language",
+  "Personal, Social & Emotional Development",
+  "Physical Development",
+];
+
+const PARENTS_VOICE_PROMPTS = [
+  {
+    key: "homeEnjoys",
+    label: "What does your child particularly enjoy doing at home?",
+    placeholder: "Favourite toys, books, songs, outdoor play or routines...",
+  },
+  {
+    key: "homeCommunicates",
+    label: "How does your child communicate their needs and interests?",
+    placeholder: "Words, phrases, gestures, pointing, home language...",
+  },
+  {
+    key: "homeIndependence",
+    label: "How are they developing their independence?",
+    placeholder: "Feeding, drinking, dressing, handwashing, helping tidy...",
+  },
+  {
+    key: "homePlay",
+    label: "How do they play and interact with family members and other children?",
+    placeholder: "Turn-taking, imaginative play, siblings, social confidence...",
+  },
+  {
+    key: "homeMilestones",
+    label: "Have you noticed any new skills or milestones?",
+    placeholder: "New words, climbing, drawing, toileting interest...",
+  },
+  {
+    key: "homeConcerns",
+    label: "Is there anything you are concerned or unsure about?",
+    placeholder: "Speech, sleep, eating, hearing, transitions, behaviour...",
+  },
+  {
+    key: "homeSupport",
+    label: "Is there anything you would particularly like us to support?",
+    placeholder: "Shared goals we can work on together at nursery & home...",
+  },
+];
+
+const INITIAL_DEMO_TWO_YEAR_CHECKS = [
+  {
+    id: "chk-2yr-1",
+    childId: "c-1",
+    childName: "Arthur Pendleton",
+    completedDate: "2026-12-10",
+    completedBy: "Emma Lee",
+    ageAtCheckMonths: 34,
+    parentsVoice: {
+      status: "contributed",
+      contributorName: "Claire Pendleton (Mum)",
+      recordedMethod: "Conversation recorded by practitioner",
+      dateRecorded: "2026-12-08",
+      linkedAreas: [
+        "Communication & Language",
+        "Personal, Social & Emotional Development",
+      ],
+      answers: {
+        homeEnjoys: "Loves singing nursery rhymes, water play and wooden trains.",
+        homeCommunicates:
+          "Uses single words and points confidently at home; starting to join two words.",
+        homeIndependence: "Drinks from an open cup and puts on his own wellies.",
+        homePlay: "Enjoys parallel play with his older cousin and copies actions.",
+        homeMilestones: "Started asking for 'more water' and naming favourite animals.",
+        homeConcerns: "Sometimes gets upset when stopping play quickly.",
+        homeSupport: "Building confidence using spoken words in small groups.",
+      },
+      influenceOnAssessmentAndIlp:
+        "Mum's insight that Arthur communicates more confidently at home guided our Communication & Language APDR Cycle #1 to focus on small-group singing, 10-second response time, and shared Now & Next visuals.",
+      followUps: [],
+      amendments: [
+        {
+          date: "2026-12-08",
+          by: "Emma Lee",
+          note: "Recorded conversation with Claire Pendleton (Mum) to inform Two-Year Progress Check.",
+        },
+      ],
+    },
+    commSummary:
+      "Enjoys songs, rhymes and follows familiar instructions; using more spontaneous words during play.",
+    psedSummary:
+      "Warm attachment with key person; benefits from visual transition warnings between activities.",
+    physSummary:
+      "Confident climber outdoors; holds chunky crayons with developing control and feeds independently.",
+    areasLessThanExpected:
+      "Spoken vocabulary range during larger group times is slightly below age-related expectations.",
+    delayConcerns:
+      "Monitoring expressive speech in group contexts; no immediate referral required—reviewing with Health Visitor.",
+    plannedStrategies:
+      "Daily small-group singing, vocabulary modelling, 10-second wait time, Now & Next board, and weekly song cards shared with home.",
+    hvReviewDate: "2027-01-20",
+    parentShared: true,
+    primeSummary:
+      "C&L: Enjoys songs, rhymes and follows familiar instructions | PSED: Warm attachment with key person | Physical: Confident climber outdoors",
+    hvLink: "Health Visitor Integrated Review: 2027-01-20",
+    createdAt: "2026-12-10",
+  },
 ];
 
 function Icon({ name, className = "h-3.5 w-3.5" }) {
@@ -78,7 +182,6 @@ function getSupabaseConfig() {
   const w = typeof window !== "undefined" ? window : {};
   const d = typeof document !== "undefined" ? document : null;
 
-  // Vite 6 requires direct static member access for build-time replacement
   let viteUrl = "";
   let viteAnonKey = "";
   let viteAiEndpoint = "";
@@ -130,7 +233,9 @@ function normalizeSupabaseUrl(rawValue) {
   const rawStr = String(rawValue || "").trim();
   const mdMatch = rawStr.match(/\[?(https?:\/\/[a-z0-9-]+\.supabase\.co)\b/i);
   const candidate = mdMatch ? mdMatch[1] : rawStr;
-  const trimmed = candidate.replace(/^["'<\s]+|["'>)\]\s]+$/g, "").replace(/\/+$/, "");
+  const trimmed = candidate
+    .replace(/^["'<\s]+|["'>)\]\s]+$/g, "")
+    .replace(/\/+$/, "");
   if (!trimmed) return "";
   const withProtocol = /^https?:\/\//i.test(trimmed)
     ? trimmed
@@ -177,6 +282,31 @@ function evaluateExpiryTrafficLight(expiryIso) {
   if (diffDays < 0) return { status: "expired", label: `${expiryIso} (EXPIRED)` };
   if (diffDays <= 60) return { status: "warning", label: `${expiryIso} (${diffDays}d)` };
   return { status: "ok", label: expiryIso };
+}
+
+function evaluateReviewReminder(reviewDateIso, isReviewed) {
+  if (isReviewed) {
+    return { status: "completed", label: "Reviewed ✓" };
+  }
+  if (!reviewDateIso) {
+    return { status: "upcoming", label: "No review date set" };
+  }
+  const target = new Date(reviewDateIso);
+  if (Number.isNaN(target.getTime())) {
+    return { status: "upcoming", label: `Due ${reviewDateIso}` };
+  }
+  const now = new Date();
+  const diffDays = Math.ceil((target - now) / (1000 * 60 * 60 * 24));
+  if (diffDays < 0) {
+    return {
+      status: "overdue",
+      label: `Review Overdue (${Math.abs(diffDays)}d ago)`,
+    };
+  }
+  if (diffDays <= 14) {
+    return { status: "due_soon", label: `Review Due in ${diffDays}d` };
+  }
+  return { status: "upcoming", label: `Review Due ${reviewDateIso}` };
 }
 
 function wipeBrowserStorage() {
@@ -333,6 +463,69 @@ const INITIAL_DEMO_SCR = [
   },
 ];
 
+const INITIAL_DEMO_APDR_PLANS = [
+  {
+    id: "ilp-1",
+    childId: "c-1",
+    cycleNumber: 1,
+    previousCycleId: null,
+    areaOfNeed: "Communication & Language",
+    apdrStage: "Do",
+    reviewDate: "2026-12-28",
+    linkedObservationId: "obs-1",
+    assess: {
+      date: "2026-11-10",
+      practitioner: "Emma Lee",
+      summary:
+        "Enjoys songs and rhymes and follows familiar instructions, using a limited range of spoken words in nursery.",
+      parentVoice:
+        "Claire (Mum) reports Arthur communicates more confidently at home using single words and gestures.",
+    },
+    plan: {
+      date: "2026-11-12",
+      practitioner: "Emma Lee",
+      targets:
+        "Support Arthur to develop vocabulary and use words or gestures to communicate needs and interests during 4 out of 5 transitions.",
+    },
+    doStage: {
+      date: "2026-11-18",
+      practitioner: "Emma Lee",
+      actions:
+        "Daily small-group singing; model new vocabulary during play; allow 10 seconds response time; use Now & Next visual board and share songs with parents.",
+    },
+    review: {
+      date: "",
+      practitioner: "",
+      impact: "",
+      parentFeedback: "",
+      nextDecision: "",
+      linkedObservationId: null,
+    },
+    history: [
+      {
+        date: "2026-11-10",
+        stage: "Assess",
+        by: "Emma Lee",
+        note: "Initial assessment & parent voice recorded (linked to Obs obs-1).",
+      },
+      {
+        date: "2026-11-12",
+        stage: "Plan",
+        by: "Emma Lee",
+        note: "Agreed Communication & Language ILP target.",
+      },
+      {
+        date: "2026-11-18",
+        stage: "Do",
+        by: "Emma Lee",
+        note: "Started daily small-group singing, vocabulary modelling & home sharing.",
+      },
+    ],
+    targets:
+      "Support Arthur to develop vocabulary and use words or gestures to communicate needs and interests during 4 out of 5 transitions.",
+  },
+];
+
 export default function App() {
   const { url: supabaseUrl, anonKey: supabaseAnonKey } = useMemo(
     () => getSupabaseConfig(),
@@ -405,10 +598,9 @@ export default function App() {
   const [pinVerifyInput, setPinVerifyInput] = useState("");
   const [pinVerifyError, setPinVerifyError] = useState("");
 
-  // Consolidated Child Profile Drawer/Modal State
+  // Consolidated Child Profile & Staff Profile Modals
   const [profileChildId, setProfileChildId] = useState(null);
-
-  // Staff Vetting & Qualification Profile Modal State (4.9.2)
+  const [expandedProfilePlanId, setExpandedProfilePlanId] = useState(null);
   const [profileStaffId, setProfileStaffId] = useState(null);
 
   // Edit Child Modal State
@@ -433,7 +625,7 @@ export default function App() {
   const [editEyppEligible, setEditEyppEligible] = useState(false);
   const [editDafEligible, setEditDafEligible] = useState(false);
 
-  // On-Shift SCR Staff linked to rooms (Qualification-Aware Ratios)
+  // On-Shift SCR Staff linked to rooms
   const [onShiftStaffByRoom] = useState({
     "r-baby": [INITIAL_DEMO_SCR[1]],
     "r-toddler": [INITIAL_DEMO_SCR[0]],
@@ -456,7 +648,7 @@ export default function App() {
   const [newLogType, setNewLogType] = useState("Meal / Snack");
   const [newLogNote, setNewLogNote] = useState("");
 
-  // EYFS 1 Sept 2026 Safer Sleep State
+  // Safer Sleep State
   const [sleepLogs, setSleepLogs] = useState([
     {
       id: "slp-1",
@@ -489,7 +681,7 @@ export default function App() {
   const [accFirstAid, setAccFirstAid] = useState("");
   const [accIsSeriousOfsted, setAccIsSeriousOfsted] = useState(false);
 
-  // Medication Administration Record (MAR) with Prerequisite Written Parental Consent
+  // MAR with Prerequisite Written Parental Consent
   const [medicationConsents, setMedicationConsents] = useState([
     {
       id: "mc-1",
@@ -518,7 +710,7 @@ export default function App() {
   const [marWitnessName, setMarWitnessName] = useState("");
   const [isSavingMarDose, setIsSavingMarDose] = useState(false);
 
-  // SEND Observations, ILPs (APDR), Provision & Progress Check at Age Two
+  // SEND Observations & Connected APDR Cycles (Part 1)
   const [childObservations, setChildObservations] = useState([
     {
       id: "obs-1",
@@ -531,29 +723,35 @@ export default function App() {
       findingDifficult: "Transitions between outdoor play and tidy-up.",
       nextSteps: "Use Now & Next visual board 2 minutes prior to transitions.",
       parentCarerContribution: "Mum uses visual cue cards at home.",
-      createdAt: "Today",
+      createdAt: "2026-11-10",
     },
   ]);
   const [obsChildId, setObsChildId] = useState("c-1");
   const [obsArea, setObsArea] = useState("Communication & Language");
   const [obsWhatCanDo, setObsWhatCanDo] = useState("");
   const [obsNextSteps, setObsNextSteps] = useState("");
+  const [obsParentVoice, setObsParentVoice] = useState("");
 
-  const [ilpPlans, setIlpPlans] = useState([
-    {
-      id: "ilp-1",
-      childId: "c-1",
-      areaOfNeed: "Communication & Interaction",
-      apdrStage: "Do",
-      targets: "Respond to Now/Next visual board during 4 out of 5 transitions.",
-      reviewDate: "2027-01-20",
-    },
-  ]);
+  const [ilpPlans, setIlpPlans] = useState(INITIAL_DEMO_APDR_PLANS);
   const [ilpChildId, setIlpChildId] = useState("c-1");
   const [ilpAreaOfNeed, setIlpAreaOfNeed] = useState(
-    "Communication & Interaction"
+    "Communication & Language"
   );
+  const [ilpLinkedObsId, setIlpLinkedObsId] = useState("obs-1");
+  const [ilpAssessSummary, setIlpAssessSummary] = useState("");
+  const [ilpParentVoice, setIlpParentVoice] = useState("");
   const [ilpTargets, setIlpTargets] = useState("");
+  const [ilpDoActions, setIlpDoActions] = useState("");
+  const [ilpReviewDate, setIlpReviewDate] = useState("2027-01-30");
+  const [ilpFromCycleId, setIlpFromCycleId] = useState(null);
+
+  // Active Review Modal for an APDR Cycle
+  const [reviewingPlanId, setReviewingPlanId] = useState(null);
+  const [reviewDoActions, setReviewDoActions] = useState("");
+  const [reviewImpact, setReviewImpact] = useState("");
+  const [reviewParentFeedback, setReviewParentFeedback] = useState("");
+  const [reviewNextDecision, setReviewNextDecision] = useState("");
+  const [reviewLinkedObsId, setReviewLinkedObsId] = useState("");
 
   const [provisions, setProvisions] = useState([
     {
@@ -569,16 +767,43 @@ export default function App() {
   const [provIntervention, setProvIntervention] = useState("");
   const [provCost, setProvCost] = useState("150");
 
-  // Statutory Progress Check at Age Two (24-36 Months)
-  const [twoYearChecks, setTwoYearChecks] = useState([]);
+  // Progress Check at Age Two & Dedicated Parents' Voice (Batch 2)
+  const [twoYearChecks, setTwoYearChecks] = useState(
+    INITIAL_DEMO_TWO_YEAR_CHECKS
+  );
   const [twoYearChildId, setTwoYearChildId] = useState("c-1");
+  const [twoYearParentStatus, setTwoYearParentStatus] = useState("contributed");
+  const [twoYearParentName, setTwoYearParentName] = useState("");
+  const [twoYearParentMethod, setTwoYearParentMethod] = useState(
+    "Parent direct comment"
+  );
+  const [twoYearParentDate, setTwoYearParentDate] = useState(
+    new Date().toISOString().slice(0, 10)
+  );
+  const [twoYearParentAreas, setTwoYearParentAreas] = useState([
+    "Communication & Language",
+  ]);
+  const [twoYearParentAnswers, setTwoYearParentAnswers] = useState({
+    homeEnjoys: "",
+    homeCommunicates: "",
+    homeIndependence: "",
+    homePlay: "",
+    homeMilestones: "",
+    homeConcerns: "",
+    homeSupport: "",
+  });
+  const [twoYearParentInfluence, setTwoYearParentInfluence] = useState("");
   const [twoYearCommSummary, setTwoYearCommSummary] = useState("");
   const [twoYearPsedSummary, setTwoYearPsedSummary] = useState("");
   const [twoYearPhysSummary, setTwoYearPhysSummary] = useState("");
+  const [twoYearLessThanExpected, setTwoYearLessThanExpected] = useState("");
+  const [twoYearDelayConcerns, setTwoYearDelayConcerns] = useState("");
+  const [twoYearPlannedStrategies, setTwoYearPlannedStrategies] = useState("");
   const [twoYearHvReviewDate, setTwoYearHvReviewDate] = useState("");
   const [twoYearParentShared, setTwoYearParentShared] = useState(true);
+  const [viewingTwoYearCheckId, setViewingTwoYearCheckId] = useState(null);
 
-  // Family Messaging, Itemised Funded Invoices, Digest, Bank Cover
+  // Family Messaging, Invoices, Digest, Bank Cover
   const [messages, setMessages] = useState([
     {
       id: "msg-1",
@@ -618,6 +843,23 @@ export default function App() {
   const [extraRequests, setExtraRequests] = useState([]);
   const [newExtraSessionLabel, setNewExtraSessionLabel] = useState("");
   const [guardianNewPin, setGuardianNewPin] = useState("");
+
+  // Parent Portal — Direct Parents' Voice & Two-Year Check Submission (Batch 4)
+  const [guardianApdrPlanId, setGuardianApdrPlanId] = useState("");
+  const [guardianApdrVoiceText, setGuardianApdrVoiceText] = useState("");
+  const [guardianTwoYearAnswers, setGuardianTwoYearAnswers] = useState({
+    homeEnjoys: "",
+    homeCommunicates: "",
+    homeIndependence: "",
+    homePlay: "",
+    homeMilestones: "",
+    homeConcerns: "",
+    homeSupport: "",
+  });
+  const [guardianTwoYearAreas, setGuardianTwoYearAreas] = useState([
+    "Communication & Language",
+  ]);
+  const [expandedApdrAuditIds, setExpandedApdrAuditIds] = useState({});
 
   const [bankShifts, setBankShifts] = useState([
     {
@@ -789,21 +1031,6 @@ export default function App() {
     }
   }
 
-  function startDemoRoleSession(role, name, email) {
-    wipeBrowserStorage();
-    setAccessToken("");
-    setCurrentUser({
-      id: `demo-${role}`,
-      name,
-      email,
-      role,
-    });
-    setActiveTab(role === "guardian" ? "guardian_portal" : "floor");
-    setStatusBanner(
-      `Started in-memory ${name} preview session (zero browser storage).`
-    );
-  }
-
   async function handleLiveSignIn(e) {
     e.preventDefault();
     setLoginError("");
@@ -869,6 +1096,8 @@ export default function App() {
     setShowInitialPinDigits(false);
     setProfileChildId(null);
     setProfileStaffId(null);
+    setReviewingPlanId(null);
+    setViewingTwoYearCheckId(null);
   }
 
   function recomputeRoomHeadcounts(activeChildren, checkedIds, roomList) {
@@ -1064,7 +1293,7 @@ export default function App() {
       setStatusBanner(
         `Enrolled & signed in ${newChild.firstName} ${newChild.lastName}${
           childSync.persisted ? " (synced to Supabase)" : ""
-        }. Use the one-time reveal bar below to share their initial Collection PIN.`
+        }.`
       );
     }
     await appendAudit(
@@ -1314,7 +1543,7 @@ export default function App() {
     );
     if (!sync.error) {
       setStatusBanner(
-        `${child.firstName} ${child.lastName} archived under UK GDPR Storage Limitation until ${retentionPlan.dateIso} (Age ${retentionPlan.ageYears})${
+        `${child.firstName} ${child.lastName} archived until ${retentionPlan.dateIso} (Age ${retentionPlan.ageYears})${
           sync.persisted ? " & synced to Supabase" : ""
         }.`
       );
@@ -1384,7 +1613,7 @@ export default function App() {
     const ageMonths = calculateAgeInMonths(child.dob);
     if (ageMonths !== null && ageMonths < 6 && !newSleepUnder6SameRoomConfirmed) {
       setStatusBanner(
-        "EYFS Sept 2026 Rule: Confirm an adult will remain in the same room for babies under 6 months."
+        "Confirm an adult will remain in the same room for babies under 6 months."
       );
       return;
     }
@@ -1430,7 +1659,7 @@ export default function App() {
     );
     if (!sync.error) {
       setStatusBanner(
-        `Started Safer Sleep session for ${child.firstName} ${child.lastName} (${newSleepCotType})${
+        `Started Safer Sleep session for ${child.firstName} ${child.lastName}${
           sync.persisted ? " & synced to Supabase" : ""
         }.`
       );
@@ -1468,7 +1697,7 @@ export default function App() {
     const child = childrenRoster.find((c) => c.id === accChildId);
     if (!child || !accTime.trim() || !accLocation.trim() || !accSummary.trim()) {
       setStatusBanner(
-        "Enter exact time, exact location, and injury details (no pre-filled defaults)."
+        "Enter exact time, exact location, and injury details."
       );
       return;
     }
@@ -1514,12 +1743,8 @@ export default function App() {
     if (!sync.error) {
       setStatusBanner(
         accIsSeriousOfsted
-          ? `Serious incident logged for ${rec.childName} — Ofsted 14-day notification deadline: ${deadlineIso}${
-              sync.persisted ? " (synced to Supabase)" : ""
-            }.`
-          : `Accident logged for ${rec.childName} & guardian notified${
-              sync.persisted ? " (synced to Supabase)" : ""
-            }.`
+          ? `Serious incident logged for ${rec.childName} — Ofsted 14-day deadline: ${deadlineIso}.`
+          : `Accident logged for ${rec.childName} & guardian notified.`
       );
     }
     await appendAudit(
@@ -1597,9 +1822,7 @@ export default function App() {
     setConsentParentSig("");
     if (!sync.error) {
       setStatusBanner(
-        `Recorded written parental consent for ${newConsent.childName} (${newConsent.medicationName})${
-          sync.persisted ? " & synced to Supabase" : ""
-        }.`
+        `Recorded written parental consent for ${newConsent.childName} (${newConsent.medicationName}).`
       );
     }
     await appendAudit(
@@ -1654,9 +1877,7 @@ export default function App() {
       setMarWitnessName("");
       if (!sync.error) {
         setStatusBanner(
-          `Logged ${entry.medicationName} (${entry.dose}) for ${entry.childName} at ${entry.timeGiven}${
-            sync.persisted ? " & synced to Supabase" : ""
-          }. Remember to mark parent informed today.`
+          `Logged ${entry.medicationName} (${entry.dose}) for ${entry.childName} at ${entry.timeGiven}.`
         );
       }
       await appendAudit(
@@ -1696,9 +1917,12 @@ export default function App() {
     const child = childrenRoster.find((c) => c.id === obsChildId);
     const whatCanDoText = obsWhatCanDo.trim();
     const nextStepsText = obsNextSteps.trim() || "Continue scaffolded play";
+    const parentText = obsParentVoice.trim();
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const newObsId = `obs-${Date.now()}`;
     setChildObservations((prev) => [
       {
-        id: `obs-${Date.now()}`,
+        id: newObsId,
         childId: obsChildId,
         frameworkUsed: "EYFS 2026",
         developmentalArea: obsArea,
@@ -1706,8 +1930,8 @@ export default function App() {
         whatChildCanDo: whatCanDoText,
         findingDifficult: "",
         nextSteps: nextStepsText,
-        parentCarerContribution: "",
-        createdAt: "Today",
+        parentCarerContribution: parentText,
+        createdAt: todayIso,
       },
       ...prev,
     ]);
@@ -1722,17 +1946,17 @@ export default function App() {
           developmental_area: obsArea,
           what_child_can_do: whatCanDoText,
           next_steps: nextStepsText,
+          parent_carer_contribution: parentText || null,
         }),
       },
       "Observation"
     );
     setObsWhatCanDo("");
     setObsNextSteps("");
+    setObsParentVoice("");
     if (!sync.error) {
       setStatusBanner(
-        `Saved observation for ${child?.firstName || "child"} (${obsArea})${
-          sync.persisted ? " & synced to Supabase" : ""
-        }.`
+        `Saved observation for ${child?.firstName || "child"} (${obsArea}). You can now link it to an APDR cycle.`
       );
     }
     await appendAudit(
@@ -1742,22 +1966,84 @@ export default function App() {
     );
   }
 
+  // PART 1: Connected Assess–Plan–Do–Review (APDR) Cycle Creation
   async function handleAddIlp(e) {
     e.preventDefault();
-    if (!ilpTargets.trim()) return;
+    if (!ilpAssessSummary.trim() || !ilpTargets.trim()) return;
     const child = childrenRoster.find((c) => c.id === ilpChildId);
-    const targetText = ilpTargets.trim();
-    setIlpPlans((prev) => [
+    const existingForChild = ilpPlans.filter((p) => p.childId === ilpChildId);
+    const nextCycleNum = existingForChild.length + 1;
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const practitioner = currentUser?.name || "Emma Lee";
+    const stage = ilpDoActions.trim() ? "Do" : "Plan";
+    const prevCycleId = ilpFromCycleId || existingForChild[0]?.id || null;
+    const prevCycleObj = prevCycleId
+      ? ilpPlans.find((p) => p.id === prevCycleId)
+      : null;
+
+    const initialHistory = [
       {
-        id: `ilp-${Date.now()}`,
-        childId: ilpChildId,
-        areaOfNeed: ilpAreaOfNeed,
-        apdrStage: "Plan",
-        targets: targetText,
-        reviewDate: "2027-02-15",
+        date: todayIso,
+        stage: "Assess",
+        by: practitioner,
+        note: prevCycleObj
+          ? `Started from Cycle #${prevCycleObj.cycleNumber} Review.`
+          : "Initial assessment recorded.",
       },
-      ...prev,
-    ]);
+      {
+        date: todayIso,
+        stage: "Plan",
+        by: practitioner,
+        note: `ILP target set (Review due ${ilpReviewDate || "2027-02-15"}).`,
+      },
+    ];
+    if (ilpDoActions.trim()) {
+      initialHistory.push({
+        date: todayIso,
+        stage: "Do",
+        by: practitioner,
+        note: "Practitioner actions & strategies recorded.",
+      });
+    }
+
+    const newCycle = {
+      id: `ilp-${Date.now()}`,
+      childId: ilpChildId,
+      cycleNumber: nextCycleNum,
+      previousCycleId: prevCycleId,
+      areaOfNeed: ilpAreaOfNeed,
+      apdrStage: stage,
+      reviewDate: ilpReviewDate || "2027-02-15",
+      linkedObservationId: ilpLinkedObsId || null,
+      assess: {
+        date: todayIso,
+        practitioner,
+        summary: ilpAssessSummary.trim(),
+        parentVoice: ilpParentVoice.trim() || "Awaiting parent contribution",
+      },
+      plan: {
+        date: todayIso,
+        practitioner,
+        targets: ilpTargets.trim(),
+      },
+      doStage: {
+        date: ilpDoActions.trim() ? todayIso : "",
+        practitioner: ilpDoActions.trim() ? practitioner : "",
+        actions: ilpDoActions.trim(),
+      },
+      review: {
+        date: "",
+        practitioner: "",
+        impact: "",
+        parentFeedback: "",
+        nextDecision: "",
+        linkedObservationId: null,
+      },
+      history: initialHistory,
+      targets: ilpTargets.trim(),
+    };
+
+    setIlpPlans((prev) => [newCycle, ...prev]);
     const sync = await persistSupabaseRecord(
       "/rest/v1/ilp_plans",
       {
@@ -1766,25 +2052,150 @@ export default function App() {
           setting_id: activeSetting.id,
           child_id: ilpChildId,
           area_of_need: ilpAreaOfNeed,
-          apdr_stage: "Plan",
-          targets: targetText,
-          review_date: "2027-02-15",
+          apdr_stage: stage,
+          targets: ilpTargets.trim(),
+          review_date: newCycle.reviewDate,
         }),
       },
-      "SEND ILP"
+      "SEND APDR Cycle"
     );
+    setIlpAssessSummary("");
+    setIlpParentVoice("");
     setIlpTargets("");
+    setIlpDoActions("");
+    setIlpFromCycleId(null);
     if (!sync.error) {
       setStatusBanner(
-        `Added APDR Individual Learning Plan for ${child?.firstName || "child"}${
-          sync.persisted ? " & synced to Supabase" : ""
+        `Created APDR Cycle #${nextCycleNum} (${stage}) for ${
+          child?.firstName || "child"
         }.`
       );
     }
     await appendAudit(
-      "SEND APDR Plan",
-      `Created ILP (${ilpAreaOfNeed}) for ${child?.firstName} ${child?.lastName}`,
-      "SEND Code of Practice — Graduated Approach"
+      "SEND APDR Cycle",
+      `Created Cycle #${nextCycleNum} (${ilpAreaOfNeed}) for ${child?.firstName} ${child?.lastName}`,
+      "SEND Code of Practice — Graduated Approach (APDR)"
+    );
+  }
+
+  function openReviewModal(plan) {
+    setReviewingPlanId(plan.id);
+    setReviewDoActions(plan.doStage?.actions || "");
+    setReviewImpact(plan.review?.impact || "");
+    setReviewParentFeedback(plan.review?.parentFeedback || "");
+    setReviewNextDecision(plan.review?.nextDecision || "");
+    setReviewLinkedObsId(plan.review?.linkedObservationId || "");
+  }
+
+  async function handleSaveApdrReview(e) {
+    e.preventDefault();
+    if (!reviewingPlanId) return;
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const practitioner = currentUser?.name || "Emma Lee";
+    const isReviewed = Boolean(reviewImpact.trim());
+    const nextStage = isReviewed
+      ? "Review"
+      : reviewDoActions.trim()
+      ? "Do"
+      : "Plan";
+
+    const targetPlan = ilpPlans.find((p) => p.id === reviewingPlanId);
+    setIlpPlans((prev) =>
+      prev.map((p) => {
+        if (p.id !== reviewingPlanId) return p;
+        const nextHistory = [...(p.history || [])];
+        if (reviewDoActions.trim() && reviewDoActions.trim() !== p.doStage?.actions) {
+          nextHistory.push({
+            date: todayIso,
+            stage: "Do",
+            by: practitioner,
+            note: "Updated practitioner support actions & strategies.",
+          });
+        }
+        if (isReviewed) {
+          nextHistory.push({
+            date: todayIso,
+            stage: "Review",
+            by: practitioner,
+            note: reviewNextDecision.trim()
+              ? `Review recorded — Next decision: ${reviewNextDecision.trim()}`
+              : "Review impact & parent feedback recorded.",
+          });
+        }
+        return {
+          ...p,
+          apdrStage: nextStage,
+          doStage: {
+            date: p.doStage?.date || (reviewDoActions.trim() ? todayIso : ""),
+            practitioner: p.doStage?.practitioner || practitioner,
+            actions: reviewDoActions.trim(),
+          },
+          review: isReviewed
+            ? {
+                date: todayIso,
+                practitioner,
+                impact: reviewImpact.trim(),
+                parentFeedback:
+                  reviewParentFeedback.trim() || "Parent feedback to be added",
+                nextDecision:
+                  reviewNextDecision.trim() ||
+                  "Continue support into next cycle",
+                linkedObservationId: reviewLinkedObsId || null,
+              }
+            : p.review,
+          history: nextHistory,
+        };
+      })
+    );
+
+    if (targetPlan) {
+      await persistSupabaseRecord(
+        `/rest/v1/ilp_plans?id=eq.${encodeURIComponent(targetPlan.id)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            apdr_stage: nextStage,
+          }),
+        },
+        "APDR Review update"
+      );
+      const child = childrenRoster.find((c) => c.id === targetPlan.childId);
+      setStatusBanner(
+        `Updated Cycle #${targetPlan.cycleNumber} (${nextStage}) for ${
+          child?.firstName || "child"
+        }.`
+      );
+      await appendAudit(
+        "SEND APDR Review",
+        `Recorded ${nextStage} evidence for Cycle #${targetPlan.cycleNumber} (${child?.firstName} ${child?.lastName})`,
+        "SEND Code of Practice — Assess-Plan-Do-Review"
+      );
+    }
+    setReviewingPlanId(null);
+  }
+
+  // Feed completed Review directly into the next Assess cycle
+  function handleStartNextApdrCycleFromReview(plan) {
+    setIlpChildId(plan.childId);
+    setIlpAreaOfNeed(plan.areaOfNeed);
+    setIlpFromCycleId(plan.id);
+    setIlpLinkedObsId(plan.review?.linkedObservationId || "");
+    setIlpAssessSummary(
+      `Following Cycle #${plan.cycleNumber} Review (${
+        plan.review?.date || "recent"
+      }): ${plan.review?.impact || "Progress noted."} Next step agreed: ${
+        plan.review?.nextDecision || ""
+      }`
+    );
+    setIlpParentVoice(plan.review?.parentFeedback || "");
+    setIlpTargets(plan.review?.nextDecision || "");
+    setIlpDoActions("");
+    setActiveTab("send");
+    setProfileChildId(null);
+    setStatusBanner(
+      `Pre-filled Cycle #${plan.cycleNumber + 1} Assess & Plan directly from Cycle #${
+        plan.cycleNumber
+      } Review.`
     );
   }
 
@@ -1822,9 +2233,7 @@ export default function App() {
     setProvIntervention("");
     if (!sync.error) {
       setStatusBanner(
-        `Recorded costed SEND/EYPP provision (${currency}${cost.toFixed(2)})${
-          sync.persisted ? " & synced to Supabase" : ""
-        }.`
+        `Recorded costed SEND/EYPP provision (${currency}${cost.toFixed(2)}).`
       );
     }
     await appendAudit(
@@ -1850,22 +2259,63 @@ export default function App() {
     const childName = targetChild
       ? `${targetChild.firstName} ${targetChild.lastName}`
       : "Child";
+    const ageAtCheckMonths = calculateAgeInMonths(targetChild?.dob);
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const practitioner = currentUser?.name || "Emma Lee";
     const combinedSummary = `C&L: ${twoYearCommSummary.trim()} | PSED: ${twoYearPsedSummary.trim()} | Physical: ${twoYearPhysSummary.trim()}`;
     const hvLink = twoYearHvReviewDate
       ? `Health Visitor Integrated Review: ${twoYearHvReviewDate}`
       : "Health Visitor Integrated Review: To be scheduled";
 
-    setTwoYearChecks((prev) => [
-      {
-        id: `obs-2yr-${Date.now()}`,
-        childId: twoYearChildId,
-        childName,
-        primeSummary: combinedSummary,
-        hvLink,
-        createdAt: "Today",
+    const hasParentInput =
+      twoYearParentStatus === "contributed" &&
+      (twoYearParentName.trim() ||
+        Object.values(twoYearParentAnswers).some((v) => v.trim()));
+
+    const newCheck = {
+      id: `chk-2yr-${Date.now()}`,
+      childId: twoYearChildId,
+      childName,
+      completedDate: todayIso,
+      completedBy: practitioner,
+      ageAtCheckMonths,
+      parentsVoice: {
+        status: hasParentInput ? "contributed" : "awaiting",
+        contributorName:
+          twoYearParentName.trim() ||
+          (hasParentInput ? "Parent / Carer" : "Awaiting parent contribution"),
+        recordedMethod: twoYearParentMethod,
+        dateRecorded: hasParentInput ? twoYearParentDate || todayIso : "",
+        linkedAreas: twoYearParentAreas,
+        answers: { ...twoYearParentAnswers },
+        influenceOnAssessmentAndIlp: twoYearParentInfluence.trim(),
+        followUps: [],
+        amendments: [
+          {
+            date: todayIso,
+            by: practitioner,
+            note: hasParentInput
+              ? `Two-Year Check completed with Parents' Voice (${
+                  twoYearParentName.trim() || "Parent / Carer"
+                }).`
+              : "Two-Year Check saved — Parents' Voice flagged as pending.",
+          },
+        ],
       },
-      ...prev,
-    ]);
+      commSummary: twoYearCommSummary.trim(),
+      psedSummary: twoYearPsedSummary.trim(),
+      physSummary: twoYearPhysSummary.trim(),
+      areasLessThanExpected: twoYearLessThanExpected.trim(),
+      delayConcerns: twoYearDelayConcerns.trim(),
+      plannedStrategies: twoYearPlannedStrategies.trim(),
+      hvReviewDate: twoYearHvReviewDate,
+      parentShared: twoYearParentShared,
+      primeSummary: combinedSummary,
+      hvLink,
+      createdAt: todayIso,
+    };
+
+    setTwoYearChecks((prev) => [newCheck, ...prev]);
     const sync = await persistSupabaseRecord(
       "/rest/v1/child_observations",
       {
@@ -1876,26 +2326,180 @@ export default function App() {
           framework_used: "EYFS 2026 — Progress Check at Age Two",
           developmental_area: "Prime Areas (C&L, PSED, Physical)",
           what_child_can_do: combinedSummary,
-          next_steps: hvLink,
+          next_steps: twoYearPlannedStrategies.trim() || hvLink,
+          parent_carer_contribution: hasParentInput
+            ? `${newCheck.parentsVoice.contributorName} (${newCheck.parentsVoice.dateRecorded}): ${
+                twoYearParentInfluence.trim() || "Parents' Voice recorded"
+              }`
+            : "Awaiting parent contribution",
         }),
       },
       "Progress Check at Age Two"
     );
+
+    setTwoYearParentName("");
+    setTwoYearParentAnswers({
+      homeEnjoys: "",
+      homeCommunicates: "",
+      homeIndependence: "",
+      homePlay: "",
+      homeMilestones: "",
+      homeConcerns: "",
+      homeSupport: "",
+    });
+    setTwoYearParentInfluence("");
     setTwoYearCommSummary("");
     setTwoYearPsedSummary("");
     setTwoYearPhysSummary("");
+    setTwoYearLessThanExpected("");
+    setTwoYearDelayConcerns("");
+    setTwoYearPlannedStrategies("");
+    setTwoYearHvReviewDate("");
+
     if (!sync.error) {
       setStatusBanner(
-        `Saved EYFS Statutory Progress Check at Age Two for ${childName}${
-          sync.persisted ? " & synced to Supabase" : ""
+        `Saved Progress Check at Age Two for ${childName}${
+          hasParentInput ? " (with Parents' Voice embedded)" : " (Parents' Voice flagged as pending)"
         }.`
       );
     }
     await appendAudit(
       "Progress Check at Age Two",
-      `Completed 2-year Prime Areas summary for ${childName}`,
+      `Completed 2-year Prime Areas check for ${childName} (Parents' Voice: ${
+        hasParentInput ? newCheck.parentsVoice.contributorName : "Pending follow-up"
+      })`,
       "EYFS Statutory Framework — Progress Check at Age Two"
     );
+  }
+
+  async function handleLogParentsVoiceFollowUp(checkId) {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const timeStr = new Date().toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    const by = currentUser?.name || "Practitioner";
+    const target = twoYearChecks.find((c) => c.id === checkId);
+    if (!target) return;
+
+    setTwoYearChecks((prev) =>
+      prev.map((chk) =>
+        chk.id === checkId
+          ? {
+              ...chk,
+              parentsVoice: {
+                ...chk.parentsVoice,
+                followUps: [
+                  ...(chk.parentsVoice?.followUps || []),
+                  {
+                    date: `${todayIso} ${timeStr}`,
+                    by,
+                    note: "Invited parent/carer to share Parents' Voice for Two-Year Progress Check.",
+                  },
+                ],
+              },
+            }
+          : chk
+      )
+    );
+    setStatusBanner(
+      `Logged Parents' Voice follow-up for ${target.childName} at ${timeStr}.`
+    );
+    await appendAudit(
+      "Parents' Voice Follow-Up",
+      `Logged follow-up reminder for ${target.childName}'s Two-Year Progress Check`,
+      "EYFS Statutory Framework — Partnership with Parents"
+    );
+  }
+
+  function handleFeedTwoYearCheckToApdr(chk) {
+    setIlpChildId(chk.childId);
+    setIlpAreaOfNeed(
+      chk.parentsVoice?.linkedAreas?.[0] || "Communication & Language"
+    );
+    setIlpAssessSummary(
+      `From Two-Year Progress Check (${chk.completedDate}): ${
+        chk.areasLessThanExpected || chk.commSummary
+      }${chk.delayConcerns ? ` Concerns: ${chk.delayConcerns}` : ""}`
+    );
+    setIlpParentVoice(
+      chk.parentsVoice?.status === "contributed"
+        ? `${chk.parentsVoice.contributorName} (${chk.parentsVoice.dateRecorded}): ${
+            chk.parentsVoice.answers?.homeSupport ||
+            chk.parentsVoice.answers?.homeConcerns ||
+            chk.parentsVoice.influenceOnAssessmentAndIlp ||
+            "Parents' Voice recorded in 2-Year Check."
+          }`
+        : "Parents' Voice pending follow-up"
+    );
+    setIlpTargets(
+      chk.plannedStrategies ||
+        "Support priority prime area targets identified in Two-Year Progress Check."
+    );
+    setIlpDoActions(chk.plannedStrategies || "");
+    setViewingTwoYearCheckId(null);
+    setStatusBanner(
+      `Pre-filled APDR Assess & Plan from ${chk.childName}'s Two-Year Progress Check.`
+    );
+  }
+
+  function handleDownloadTwoYearCheckReport(chk) {
+    const pv = chk.parentsVoice || {};
+    const answersLines = PARENTS_VOICE_PROMPTS.map(
+      (q) => `  - ${q.label}\n    ${pv.answers?.[q.key] || "Not recorded"}`
+    ).join("\n");
+    const followUpLines =
+      pv.followUps && pv.followUps.length > 0
+        ? pv.followUps.map((f) => `  - ${f.date} (${f.by}): ${f.note}`).join("\n")
+        : "  None";
+
+    const reportText = [
+      `PROGRESS CHECK AT AGE TWO — SUMMARY REPORT`,
+      `Setting: ${activeSetting.name} (URN ${activeSetting.urn})`,
+      `Child: ${chk.childName} | Age at Check: ${
+        chk.ageAtCheckMonths ?? "N/A"
+      } months`,
+      `Completed: ${chk.completedDate} by ${chk.completedBy}`,
+      `Health Visitor Integrated Review: ${chk.hvReviewDate || "To be scheduled"}`,
+      `Shared with Parents/Carers: ${chk.parentShared ? "Yes" : "Pending"}`,
+      ``,
+      `1. PARENTS' VOICE (EMBEDDED IN ASSESSMENT)`,
+      `Status: ${
+        pv.status === "contributed"
+          ? `Contributed by ${pv.contributorName} on ${pv.dateRecorded} (${pv.recordedMethod})`
+          : "Awaiting parent contribution"
+      }`,
+      `Linked Developmental Areas: ${
+        (pv.linkedAreas || []).join(", ") || "Not specified"
+      }`,
+      answersLines,
+      `How Parents' Views Influenced Assessment & ILP:`,
+      `  ${pv.influenceOnAssessmentAndIlp || "Not recorded"}`,
+      `Parent Follow-Up Log:`,
+      followUpLines,
+      ``,
+      `2. EYFS PRIME AREAS SUMMARY`,
+      `Communication & Language: ${chk.commSummary}`,
+      `Personal, Social & Emotional Development: ${chk.psedSummary}`,
+      `Physical Development: ${chk.physSummary}`,
+      ``,
+      `3. AREAS WHERE PROGRESS IS LESS THAN EXPECTED & CONCERNS`,
+      `Progress Less Than Expected: ${chk.areasLessThanExpected || "None noted"}`,
+      `Possible Developmental Delay Concerns: ${chk.delayConcerns || "None noted"}`,
+      ``,
+      `4. PLANNED STRATEGIES & AGREED NEXT ACTIONS`,
+      `${chk.plannedStrategies || "Continue supportive prime-area play & review"}`,
+    ].join("\n");
+
+    const blob = new Blob([reportText], { type: "text/plain;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `two-year-progress-check-${chk.childName
+      .toLowerCase()
+      .replace(/\s+/g, "-")}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   async function handleSendMessage(e) {
@@ -1987,11 +2591,7 @@ export default function App() {
     setNewInvConsumablesCharge("0");
     setNewInvTfc("0");
     if (!sync.error) {
-      setStatusBanner(
-        `Issued itemised invoice ${invNum} (${fundedHrs} funded hrs = ${currency}0.00)${
-          sync.persisted ? " & synced to Supabase" : ""
-        }.`
-      );
+      setStatusBanner(`Issued itemised invoice ${invNum}.`);
     }
     await appendAudit(
       "Itemised Funded Billing",
@@ -2106,6 +2706,226 @@ export default function App() {
     );
   }
 
+  async function handleGuardianSubmitApdrVoice(e, child) {
+    e.preventDefault();
+    const text = guardianApdrVoiceText.trim();
+    if (!text || !child) return;
+    const childPlans = ilpPlans.filter((p) => p.childId === child.id);
+    const targetPlan =
+      childPlans.find((p) => p.id === guardianApdrPlanId) || childPlans[0];
+    if (!targetPlan) {
+      setStatusBanner("No active APDR cycle found for this child yet.");
+      return;
+    }
+
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const timeStr = new Date().toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    const actor = currentUser?.name || "Parent / Carer";
+    const attributedEntry = `${actor} (${todayIso}): ${text}`;
+
+    setIlpPlans((prev) =>
+      prev.map((p) => {
+        if (p.id !== targetPlan.id) return p;
+        const needsAssessVoice =
+          !p.assess?.parentVoice ||
+          p.assess.parentVoice.toLowerCase().includes("awaiting");
+        return {
+          ...p,
+          assess: {
+            ...p.assess,
+            parentVoice: needsAssessVoice
+              ? attributedEntry
+              : p.assess.parentVoice,
+          },
+          review: {
+            ...p.review,
+            parentFeedback: p.review?.parentFeedback
+              ? `${p.review.parentFeedback} | ${attributedEntry}`
+              : attributedEntry,
+          },
+          history: [
+            ...(p.history || []),
+            {
+              date: `${todayIso} ${timeStr}`,
+              stage: "Parents' Voice",
+              by: `${actor} (Parent Portal)`,
+              note: text,
+            },
+          ],
+        };
+      })
+    );
+
+    await persistSupabaseRecord(
+      "/rest/v1/child_observations",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_id: child.id,
+          framework_used: "Parent Portal — APDR Parents' Voice",
+          developmental_area: targetPlan.areaOfNeed,
+          what_child_can_do: `Parent update for APDR Cycle #${targetPlan.cycleNumber}`,
+          parent_carer_contribution: attributedEntry,
+        }),
+      },
+      "Parent Portal APDR contribution"
+    );
+
+    setGuardianApdrVoiceText("");
+    setStatusBanner(
+      `Your Parents' Voice update was added to Cycle #${targetPlan.cycleNumber} (${targetPlan.areaOfNeed}) ✓`
+    );
+    await appendAudit(
+      "Parent Portal — Parents' Voice",
+      `${actor} added Parents' Voice to APDR Cycle #${targetPlan.cycleNumber} for ${child.firstName} ${child.lastName}`,
+      "EYFS Partnership with Parents & SEND APDR"
+    );
+  }
+
+  async function handleGuardianSubmitTwoYearVoice(e, child) {
+    e.preventDefault();
+    if (!child) return;
+    const hasAnyAnswer = Object.values(guardianTwoYearAnswers).some((v) =>
+      v.trim()
+    );
+    if (!hasAnyAnswer) {
+      setStatusBanner(
+        "Please answer at least one Parents' Voice question before submitting."
+      );
+      return;
+    }
+
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const timeStr = new Date().toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    const actor = currentUser?.name || "Parent / Carer";
+    const existingCheck = twoYearChecks.find((c) => c.childId === child.id);
+
+    if (existingCheck) {
+      setTwoYearChecks((prev) =>
+        prev.map((chk) => {
+          if (chk.id !== existingCheck.id) return chk;
+          const mergedAnswers = { ...(chk.parentsVoice?.answers || {}) };
+          Object.entries(guardianTwoYearAnswers).forEach(([k, val]) => {
+            if (val.trim()) mergedAnswers[k] = val.trim();
+          });
+          const mergedAreas = Array.from(
+            new Set([
+              ...(chk.parentsVoice?.linkedAreas || []),
+              ...guardianTwoYearAreas,
+            ])
+          );
+          return {
+            ...chk,
+            parentsVoice: {
+              ...chk.parentsVoice,
+              status: "contributed",
+              contributorName: actor,
+              recordedMethod: "Parent direct submission (Parent Portal)",
+              dateRecorded: todayIso,
+              linkedAreas: mergedAreas,
+              answers: mergedAnswers,
+              amendments: [
+                ...(chk.parentsVoice?.amendments || []),
+                {
+                  date: `${todayIso} ${timeStr}`,
+                  by: `${actor} (Parent Portal)`,
+                  note: "Submitted/updated Parents' Voice responses for Two-Year Progress Check.",
+                },
+              ],
+            },
+          };
+        })
+      );
+    } else {
+      const childName = `${child.firstName} ${child.lastName}`;
+      const newDraftCheck = {
+        id: `chk-2yr-${Date.now()}`,
+        childId: child.id,
+        childName,
+        completedDate: todayIso,
+        completedBy: "Awaiting Practitioner Summary",
+        ageAtCheckMonths: calculateAgeInMonths(child.dob),
+        parentsVoice: {
+          status: "contributed",
+          contributorName: actor,
+          recordedMethod: "Parent direct submission (Parent Portal)",
+          dateRecorded: todayIso,
+          linkedAreas: guardianTwoYearAreas,
+          answers: { ...guardianTwoYearAnswers },
+          influenceOnAssessmentAndIlp: "",
+          followUps: [],
+          amendments: [
+            {
+              date: `${todayIso} ${timeStr}`,
+              by: `${actor} (Parent Portal)`,
+              note: "Submitted initial Parents' Voice for Two-Year Progress Check.",
+            },
+          ],
+        },
+        commSummary: "Pending practitioner Prime Areas summary.",
+        psedSummary: "Pending practitioner Prime Areas summary.",
+        physSummary: "Pending practitioner Prime Areas summary.",
+        areasLessThanExpected: "",
+        delayConcerns: "",
+        plannedStrategies: "",
+        hvReviewDate: "",
+        parentShared: true,
+        primeSummary:
+          "Parents' Voice submitted via Parent Portal — awaiting practitioner Prime Areas summary.",
+        hvLink: "Health Visitor Integrated Review: To be scheduled",
+        createdAt: todayIso,
+      };
+      setTwoYearChecks((prev) => [newDraftCheck, ...prev]);
+    }
+
+    await persistSupabaseRecord(
+      "/rest/v1/child_observations",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_id: child.id,
+          framework_used: "Parent Portal — Two-Year Check Parents' Voice",
+          developmental_area: guardianTwoYearAreas.join(", "),
+          what_child_can_do:
+            guardianTwoYearAnswers.homeEnjoys.trim() ||
+            "Parents' Voice submitted for Two-Year Progress Check",
+          parent_carer_contribution: `${actor} (${todayIso}): ${
+            guardianTwoYearAnswers.homeSupport.trim() ||
+            guardianTwoYearAnswers.homeCommunicates.trim() ||
+            "Submitted guided Parents' Voice answers"
+          }`,
+        }),
+      },
+      "Parent Portal Two-Year Check submission"
+    );
+
+    setGuardianTwoYearAnswers({
+      homeEnjoys: "",
+      homeCommunicates: "",
+      homeIndependence: "",
+      homePlay: "",
+      homeMilestones: "",
+      homeConcerns: "",
+      homeSupport: "",
+    });
+    setStatusBanner(
+      `Thank you! Your Parents' Voice has been saved to ${child.firstName}'s Two-Year Progress Check ✓`
+    );
+    await appendAudit(
+      "Parent Portal — Two-Year Parents' Voice",
+      `${actor} submitted Two-Year Progress Check Parents' Voice for ${child.firstName} ${child.lastName}`,
+      "EYFS Progress Check at Age Two — Partnership with Parents"
+    );
+  }
+
   function handlePostBankShift(e) {
     e.preventDefault();
     if (!newShiftWindow.trim()) return;
@@ -2177,12 +2997,7 @@ export default function App() {
     setSgOfstedNotifiedDate("");
     setSgNote("");
     if (!sync.error) {
-      setStatusBanner(
-        (sgRecordCategory === "staff_allegation_2026"
-          ? "Saved Sept 2026 Allegation of Harm record to restricted DSL Vault."
-          : "Saved restricted Child Welfare record to DSL Vault.") +
-          (sync.persisted ? " (Synced to Supabase)" : "")
-      );
+      setStatusBanner("Saved restricted record to DSL Vault.");
     }
     await appendAudit(
       "DSL Safeguarding Vault",
@@ -2238,11 +3053,7 @@ export default function App() {
     setNewScrRole("");
     setNewScrVettingRef("");
     if (!sync.error) {
-      setStatusBanner(
-        `Added ${entry.staffName} (${entry.personType}) to Single Central Record${
-          sync.persisted ? " & synced to Supabase" : ""
-        }.`
-      );
+      setStatusBanner(`Added ${entry.staffName} to Single Central Record.`);
     }
     await appendAudit(
       "Safer Recruitment SCR",
@@ -2371,6 +3182,44 @@ export default function App() {
         ? scrEntries.find((s) => s.id === profileStaffId) || null
         : null,
     [profileStaffId, scrEntries]
+  );
+
+  const reviewingPlan = useMemo(
+    () =>
+      reviewingPlanId
+        ? ilpPlans.find((p) => p.id === reviewingPlanId) || null
+        : null,
+    [reviewingPlanId, ilpPlans]
+  );
+
+  const viewingTwoYearCheck = useMemo(
+    () =>
+      viewingTwoYearCheckId
+        ? twoYearChecks.find((c) => c.id === viewingTwoYearCheckId) || null
+        : null,
+    [viewingTwoYearCheckId, twoYearChecks]
+  );
+
+  const selectedTwoYearChildAgeMonths = useMemo(() => {
+    const child = childrenRoster.find((c) => c.id === twoYearChildId);
+    return calculateAgeInMonths(child?.dob);
+  }, [childrenRoster, twoYearChildId]);
+
+  const observationsForIlpChild = useMemo(
+    () => childObservations.filter((o) => o.childId === ilpChildId),
+    [childObservations, ilpChildId]
+  );
+
+  const apdrDueCount = useMemo(
+    () =>
+      ilpPlans.filter((p) => {
+        const rem = evaluateReviewReminder(
+          p.reviewDate,
+          Boolean(p.review?.date)
+        );
+        return rem.status === "overdue" || rem.status === "due_soon";
+      }).length,
+    [ilpPlans]
   );
 
   if (!currentUser) {
@@ -2592,7 +3441,12 @@ export default function App() {
                 }`}
               >
                 <Icon name="sparkles" />
-                SEND &amp; 2-Yr Check
+                SEND &amp; APDR
+                {apdrDueCount > 0 && (
+                  <span className="ml-0.5 rounded-full bg-amber-400 text-stone-950 px-1.5 py-0.2 text-[10px] font-bold">
+                    {apdrDueCount}
+                  </span>
+                )}
               </button>
               <button
                 type="button"
@@ -2698,7 +3552,366 @@ export default function App() {
           </div>
         )}
 
-        {/* Consolidated Child Profile Modal */}
+        {/* APDR Do & Review Modal (Part 1) */}
+        {reviewingPlan && (
+          <div className="fixed inset-0 z-50 bg-stone-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+            <form
+              onSubmit={handleSaveApdrReview}
+              className="rounded-3xl border border-stone-200 bg-white p-6 shadow-xl max-w-lg w-full space-y-3 text-xs max-h-[90vh] overflow-y-auto"
+            >
+              <div className="flex items-center justify-between border-b border-stone-100 pb-2">
+                <h3 className="text-sm font-bold text-stone-900">
+                  Update Do &amp; Review — Cycle #{reviewingPlan.cycleNumber} (
+                  {reviewingPlan.areaOfNeed})
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setReviewingPlanId(null)}
+                  className="text-stone-500 hover:text-stone-900 font-semibold"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div className="rounded-xl bg-stone-50 border border-stone-200 p-3 space-y-1">
+                <p className="font-bold text-stone-800">
+                  Assess ({reviewingPlan.assess?.date}):
+                </p>
+                <p className="text-stone-600">{reviewingPlan.assess?.summary}</p>
+                <p className="font-bold text-stone-800 pt-1">
+                  Plan / ILP Target:
+                </p>
+                <p className="text-stone-600">
+                  {reviewingPlan.plan?.targets || reviewingPlan.targets}
+                </p>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-stone-700 mb-1">
+                  DO — Practitioner Actions &amp; Strategies Provided
+                </label>
+                <textarea
+                  rows={2}
+                  value={reviewDoActions}
+                  onChange={(e) => setReviewDoActions(e.target.value)}
+                  placeholder="Activities, interactions, strategies delivered..."
+                  className="w-full rounded-xl border border-stone-300 px-3 py-2"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-stone-700 mb-1">
+                  REVIEW — Impact &amp; Progress Against Target
+                </label>
+                <textarea
+                  rows={2}
+                  value={reviewImpact}
+                  onChange={(e) => setReviewImpact(e.target.value)}
+                  placeholder="What difference has the support made? New observations..."
+                  className="w-full rounded-xl border border-stone-300 px-3 py-2"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-stone-700 mb-1">
+                  Link Review Observation Evidence (Optional)
+                </label>
+                <select
+                  value={reviewLinkedObsId}
+                  onChange={(e) => setReviewLinkedObsId(e.target.value)}
+                  className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2"
+                >
+                  <option value="">No new observation linked yet</option>
+                  {childObservations
+                    .filter((o) => o.childId === reviewingPlan.childId)
+                    .map((obs) => (
+                      <option key={obs.id} value={obs.id}>
+                        [{obs.createdAt}] {obs.developmentalArea}:{" "}
+                        {obs.whatChildCanDo.slice(0, 60)}
+                      </option>
+                    ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-stone-700 mb-1">
+                  Parents&apos; Feedback at Review
+                </label>
+                <textarea
+                  rows={2}
+                  value={reviewParentFeedback}
+                  onChange={(e) => setReviewParentFeedback(e.target.value)}
+                  placeholder="What progress have parents noticed at home?"
+                  className="w-full rounded-xl border border-stone-300 px-3 py-2"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-stone-700 mb-1">
+                  Agreed Next Decision (Feeds into Next Assess Cycle)
+                </label>
+                <input
+                  type="text"
+                  value={reviewNextDecision}
+                  onChange={(e) => setReviewNextDecision(e.target.value)}
+                  placeholder="e.g. Continue vocabulary building & introduce two-word phrases"
+                  className="w-full rounded-xl border border-stone-300 px-3 py-2"
+                />
+              </div>
+
+              {Array.isArray(reviewingPlan.history) &&
+                reviewingPlan.history.length > 0 && (
+                  <div className="rounded-xl bg-stone-50 border border-stone-200 p-3 space-y-1">
+                    <p className="font-bold text-stone-800 text-[11px]">
+                      Cycle Audit Trail ({reviewingPlan.history.length})
+                    </p>
+                    {reviewingPlan.history.map((h, idx) => (
+                      <p key={idx} className="text-[11px] text-stone-600">
+                        <strong>{h.date}</strong> · {h.stage} ({h.by}): {h.note}
+                      </p>
+                    ))}
+                  </div>
+                )}
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setReviewingPlanId(null)}
+                  className="rounded-xl border border-stone-300 px-4 py-2 font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white px-4 py-2 font-semibold"
+                >
+                  Save Stage Progress ✓
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+
+        {/* Two-Year Progress Check Shareable Report Modal (Batch 2) */}
+        {viewingTwoYearCheck && (
+          <div className="fixed inset-0 z-50 bg-stone-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-xl max-w-2xl w-full space-y-4 text-xs max-h-[92vh] overflow-y-auto">
+              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-stone-100 pb-3">
+                <div>
+                  <h3 className="text-base font-bold text-stone-900">
+                    Progress Check at Age Two — {viewingTwoYearCheck.childName}
+                  </h3>
+                  <p className="text-stone-500 mt-0.5">
+                    {activeSetting.name} (URN {activeSetting.urn}) · Completed{" "}
+                    {viewingTwoYearCheck.completedDate} by{" "}
+                    {viewingTwoYearCheck.completedBy}
+                    {viewingTwoYearCheck.ageAtCheckMonths !== null
+                      ? ` · Age ${viewingTwoYearCheck.ageAtCheckMonths} months`
+                      : ""}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setViewingTwoYearCheckId(null)}
+                  className="rounded-xl border border-stone-300 px-3 py-1 font-semibold text-stone-700 hover:bg-stone-100"
+                >
+                  Close ✕
+                </button>
+              </div>
+
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-bold text-emerald-950">
+                    1. Parents&apos; Voice (Home &amp; Nursery Partnership)
+                  </p>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                      viewingTwoYearCheck.parentsVoice?.status === "contributed"
+                        ? "bg-emerald-100 text-emerald-900"
+                        : "bg-amber-100 text-amber-950"
+                    }`}
+                  >
+                    {viewingTwoYearCheck.parentsVoice?.status === "contributed"
+                      ? `Contributed · ${viewingTwoYearCheck.parentsVoice.dateRecorded}`
+                      : "Parents' Voice Pending"}
+                  </span>
+                </div>
+
+                {viewingTwoYearCheck.parentsVoice?.status === "contributed" ? (
+                  <>
+                    <p className="text-stone-700">
+                      <strong>Attribution:</strong>{" "}
+                      {viewingTwoYearCheck.parentsVoice.contributorName} (
+                      {viewingTwoYearCheck.parentsVoice.recordedMethod})
+                    </p>
+                    {viewingTwoYearCheck.parentsVoice.linkedAreas?.length >
+                      0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {viewingTwoYearCheck.parentsVoice.linkedAreas.map(
+                          (area) => (
+                            <span
+                              key={area}
+                              className="rounded-md bg-white border border-emerald-200 px-2 py-0.5 text-[10px] font-semibold text-emerald-900"
+                            >
+                              {area}
+                            </span>
+                          )
+                        )}
+                      </div>
+                    )}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                      {PARENTS_VOICE_PROMPTS.map((q) => {
+                        const ans =
+                          viewingTwoYearCheck.parentsVoice?.answers?.[q.key];
+                        if (!ans) return null;
+                        return (
+                          <div
+                            key={q.key}
+                            className="rounded-xl bg-white border border-emerald-100 p-2.5"
+                          >
+                            <p className="font-semibold text-stone-800 text-[11px]">
+                              {q.label}
+                            </p>
+                            <p className="text-stone-600 mt-0.5">{ans}</p>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {viewingTwoYearCheck.parentsVoice
+                      .influenceOnAssessmentAndIlp && (
+                      <div className="rounded-xl bg-white border border-emerald-200 p-2.5">
+                        <p className="font-bold text-emerald-950 text-[11px]">
+                          How Parents&apos; Views Influenced Assessment &amp; ILP
+                        </p>
+                        <p className="text-stone-700 mt-0.5">
+                          {
+                            viewingTwoYearCheck.parentsVoice
+                              .influenceOnAssessmentAndIlp
+                          }
+                        </p>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="space-y-2">
+                    <p className="text-amber-950">
+                      Parents have not yet contributed to this check.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleLogParentsVoiceFollowUp(viewingTwoYearCheck.id)
+                      }
+                      className="rounded-lg bg-amber-700 text-white px-3 py-1 font-semibold"
+                    >
+                      Log Parent Follow-Up ✓
+                    </button>
+                  </div>
+                )}
+
+                {viewingTwoYearCheck.parentsVoice?.followUps?.length > 0 && (
+                  <div className="pt-1 text-[11px] text-stone-600">
+                    <p className="font-semibold text-stone-800">
+                      Follow-Up Log:
+                    </p>
+                    {viewingTwoYearCheck.parentsVoice.followUps.map((f, i) => (
+                      <p key={i}>
+                        {f.date} ({f.by}): {f.note}
+                      </p>
+                    ))}
+                  </div>
+                )}
+
+                {viewingTwoYearCheck.parentsVoice?.amendments?.length > 0 && (
+                  <div className="pt-2 border-t border-emerald-200/70 text-[11px] text-stone-600 space-y-0.5">
+                    <p className="font-semibold text-stone-800">
+                      Attribution &amp; Amendment Trail:
+                    </p>
+                    {viewingTwoYearCheck.parentsVoice.amendments.map((am, i) => (
+                      <p key={i}>
+                        <strong>{am.date}</strong> · {am.by}: {am.note}
+                      </p>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4 space-y-2">
+                <p className="font-bold text-stone-900">
+                  2. Prime Areas Summary (EYFS)
+                </p>
+                <p>
+                  <strong>Communication &amp; Language:</strong>{" "}
+                  {viewingTwoYearCheck.commSummary}
+                </p>
+                <p>
+                  <strong>Personal, Social &amp; Emotional Development:</strong>{" "}
+                  {viewingTwoYearCheck.psedSummary}
+                </p>
+                <p>
+                  <strong>Physical Development:</strong>{" "}
+                  {viewingTwoYearCheck.physSummary}
+                </p>
+                {viewingTwoYearCheck.areasLessThanExpected && (
+                  <p className="pt-1">
+                    <strong>Areas Less Than Expected:</strong>{" "}
+                    {viewingTwoYearCheck.areasLessThanExpected}
+                  </p>
+                )}
+                {viewingTwoYearCheck.delayConcerns && (
+                  <p>
+                    <strong>Possible Developmental Delay Concerns:</strong>{" "}
+                    {viewingTwoYearCheck.delayConcerns}
+                  </p>
+                )}
+                {viewingTwoYearCheck.plannedStrategies && (
+                  <p>
+                    <strong>Planned Strategies &amp; Agreed Actions:</strong>{" "}
+                    {viewingTwoYearCheck.plannedStrategies}
+                  </p>
+                )}
+                <p className="text-emerald-800 font-semibold pt-1">
+                  {viewingTwoYearCheck.hvLink} ·{" "}
+                  {viewingTwoYearCheck.parentShared
+                    ? "Shared with Parents ✓"
+                    : "Ready to Share"}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap justify-between gap-2 pt-2 border-t border-stone-100">
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleFeedTwoYearCheckToApdr(viewingTwoYearCheck)
+                  }
+                  className="rounded-xl border border-emerald-700 text-emerald-800 hover:bg-emerald-50 px-3.5 py-2 font-semibold"
+                >
+                  Create Linked APDR Cycle →
+                </button>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleDownloadTwoYearCheckReport(viewingTwoYearCheck)
+                    }
+                    className="rounded-xl border border-stone-300 bg-white hover:bg-stone-50 px-3.5 py-2 font-semibold text-stone-800"
+                  >
+                    Download Summary (.txt)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="rounded-xl bg-stone-900 hover:bg-stone-800 text-white px-4 py-2 font-semibold"
+                  >
+                    Print / Save PDF
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Consolidated Child Profile Modal with Continuous APDR Journey */}
         {profChild && (
           <div className="fixed inset-0 z-50 bg-stone-900/50 backdrop-blur-sm flex items-center justify-center p-4">
             <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-xl max-w-3xl w-full space-y-4 max-h-[92vh] overflow-y-auto">
@@ -2741,6 +3954,409 @@ export default function App() {
                 </button>
               </div>
 
+              {/* Continuous Assess -> Plan -> Do -> Review Journey (Manager / Inspector View) */}
+              {(() => {
+                const childSend = getChildSendSummary(profChild.id);
+                const childTwoYearChecks = twoYearChecks.filter(
+                  (c) => c.childId === profChild.id
+                );
+                const latestPlan = childSend.ilpPlans[0] || null;
+                const latestReviewedPlan =
+                  childSend.ilpPlans.find((p) => Boolean(p.review?.date)) ||
+                  null;
+
+                const parentsVoiceTimeline = [
+                  ...childTwoYearChecks.map((chk) => ({
+                    id: `pv-2yr-${chk.id}`,
+                    date:
+                      chk.parentsVoice?.dateRecorded ||
+                      chk.completedDate ||
+                      "",
+                    source: "Two-Year Progress Check",
+                    contributor:
+                      chk.parentsVoice?.status === "contributed"
+                        ? chk.parentsVoice.contributorName
+                        : "Pending follow-up",
+                    text:
+                      chk.parentsVoice?.status === "contributed"
+                        ? chk.parentsVoice.influenceOnAssessmentAndIlp ||
+                          chk.parentsVoice.answers?.homeSupport ||
+                          chk.parentsVoice.answers?.homeEnjoys ||
+                          "Parents' Voice recorded."
+                        : "Awaiting parent contribution.",
+                    pending: chk.parentsVoice?.status !== "contributed",
+                  })),
+                  ...childSend.ilpPlans.flatMap((p) => {
+                    const items = [];
+                    if (p.assess?.parentVoice) {
+                      items.push({
+                        id: `pv-ass-${p.id}`,
+                        date: p.assess.date || "",
+                        source: `APDR Cycle #${p.cycleNumber} (Assess)`,
+                        contributor: "Parent / Carer",
+                        text: p.assess.parentVoice,
+                        pending: p.assess.parentVoice
+                          .toLowerCase()
+                          .includes("awaiting"),
+                      });
+                    }
+                    if (p.review?.parentFeedback) {
+                      items.push({
+                        id: `pv-rev-${p.id}`,
+                        date: p.review.date || "",
+                        source: `APDR Cycle #${p.cycleNumber} (Review)`,
+                        contributor: "Parent / Carer",
+                        text: p.review.parentFeedback,
+                        pending: false,
+                      });
+                    }
+                    return items;
+                  }),
+                  ...childSend.observations
+                    .filter((o) => Boolean(o.parentCarerContribution))
+                    .map((o) => ({
+                      id: `pv-obs-${o.id}`,
+                      date: o.createdAt || "",
+                      source: `Observation (${o.developmentalArea})`,
+                      contributor: "Parent / Carer",
+                      text: o.parentCarerContribution,
+                      pending: false,
+                    })),
+                ];
+
+                return (
+                  <div className="space-y-4 text-xs">
+                    {/* 6-Question Inspector & Manager Summary */}
+                    <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="font-bold text-emerald-950">
+                          Manager &amp; Inspector Snapshot — One Continuous Child
+                          Journey
+                        </p>
+                        <span className="text-[11px] font-medium text-emerald-800">
+                          {childSend.ilpPlansCount} APDR cycle(s) ·{" "}
+                          {childSend.observationsCount} observation(s) ·{" "}
+                          {parentsVoiceTimeline.length} parent contribution(s)
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-[11px]">
+                        <div className="rounded-xl bg-white border border-emerald-200/70 p-2.5">
+                          <p className="font-bold text-stone-900">
+                            1. What did we identify?
+                          </p>
+                          <p className="text-stone-600 mt-0.5">
+                            {latestPlan?.assess?.summary ||
+                              childSend.observations[0]?.whatChildCanDo ||
+                              "No initial assessment recorded yet."}
+                          </p>
+                        </div>
+                        <div className="rounded-xl bg-white border border-emerald-200/70 p-2.5">
+                          <p className="font-bold text-stone-900">
+                            2. What did we decide to do?
+                          </p>
+                          <p className="text-stone-600 mt-0.5">
+                            {latestPlan?.plan?.targets ||
+                              latestPlan?.targets ||
+                              "No ILP target set yet."}
+                          </p>
+                        </div>
+                        <div className="rounded-xl bg-white border border-emerald-200/70 p-2.5">
+                          <p className="font-bold text-stone-900">
+                            3. What support did we provide?
+                          </p>
+                          <p className="text-stone-600 mt-0.5">
+                            {latestPlan?.doStage?.actions ||
+                              "Practitioner actions pending."}
+                          </p>
+                        </div>
+                        <div className="rounded-xl bg-white border border-emerald-200/70 p-2.5">
+                          <p className="font-bold text-stone-900">
+                            4. What difference did it make?
+                          </p>
+                          <p className="text-stone-600 mt-0.5">
+                            {latestReviewedPlan?.review?.impact ||
+                              (latestPlan
+                                ? `Review scheduled for ${latestPlan.reviewDate}`
+                                : "No review completed yet.")}
+                          </p>
+                        </div>
+                        <div className="rounded-xl bg-white border border-emerald-200/70 p-2.5">
+                          <p className="font-bold text-stone-900">
+                            5. What do we need to do next?
+                          </p>
+                          <p className="text-stone-600 mt-0.5">
+                            {latestReviewedPlan?.review?.nextDecision ||
+                              childSend.observations[0]?.nextSteps ||
+                              "Continue monitoring & planned review."}
+                          </p>
+                        </div>
+                        <div className="rounded-xl bg-white border border-emerald-200/70 p-2.5">
+                          <p className="font-bold text-stone-900">
+                            6. How were parents involved?
+                          </p>
+                          <p className="text-stone-600 mt-0.5">
+                            {parentsVoiceTimeline[0]
+                              ? `${parentsVoiceTimeline[0].source}: ${parentsVoiceTimeline[0].text}`
+                              : "No parent contribution logged yet."}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Interactive ILP Targets, Evidence Linking & Progress History */}
+                    <div className="rounded-2xl border border-stone-200 bg-stone-50/70 p-4 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="font-bold text-stone-900">
+                          Linked ILP Targets &amp; Progress History (Click any
+                          target to inspect evidence)
+                        </p>
+                      </div>
+
+                      {childSend.ilpPlans.length === 0 ? (
+                        <p className="text-stone-600">
+                          No Assess–Plan–Do–Review cycles recorded yet for{" "}
+                          {profChild.firstName}.
+                        </p>
+                      ) : (
+                        childSend.ilpPlans.map((plan) => {
+                          const rem = evaluateReviewReminder(
+                            plan.reviewDate,
+                            Boolean(plan.review?.date)
+                          );
+                          const isExpanded =
+                            expandedProfilePlanId === plan.id ||
+                            (expandedProfilePlanId === null &&
+                              plan.id === latestPlan?.id);
+                          const linkedAssessObs = childObservations.find(
+                            (o) => o.id === plan.linkedObservationId
+                          );
+                          const linkedReviewObs = childObservations.find(
+                            (o) => o.id === plan.review?.linkedObservationId
+                          );
+                          const prevCycle = plan.previousCycleId
+                            ? ilpPlans.find(
+                                (p) => p.id === plan.previousCycleId
+                              )
+                            : null;
+
+                          return (
+                            <div
+                              key={plan.id}
+                              className="rounded-xl border border-stone-200 bg-white overflow-hidden"
+                            >
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedProfilePlanId(
+                                    isExpanded ? "" : plan.id
+                                  )
+                                }
+                                className="w-full text-left p-3.5 hover:bg-stone-50/80 transition flex flex-wrap items-center justify-between gap-2"
+                              >
+                                <div>
+                                  <p className="font-bold text-stone-900">
+                                    Cycle #{plan.cycleNumber} ·{" "}
+                                    {plan.areaOfNeed}
+                                    {prevCycle && (
+                                      <span className="ml-1.5 text-[10px] font-normal text-stone-500">
+                                        (Linked from Cycle #
+                                        {prevCycle.cycleNumber})
+                                      </span>
+                                    )}
+                                  </p>
+                                  <p className="text-[11px] text-stone-600 mt-0.5">
+                                    Target:{" "}
+                                    {plan.plan?.targets || plan.targets}
+                                  </p>
+                                </div>
+                                <div className="flex items-center gap-1.5">
+                                  <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-bold text-stone-700">
+                                    Stage: {plan.apdrStage}
+                                  </span>
+                                  <span
+                                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                      rem.status === "overdue"
+                                        ? "bg-rose-100 text-rose-900"
+                                        : rem.status === "due_soon"
+                                        ? "bg-amber-100 text-amber-950"
+                                        : "bg-emerald-100 text-emerald-900"
+                                    }`}
+                                  >
+                                    {rem.label}
+                                  </span>
+                                  <span className="text-[11px] font-bold text-stone-400">
+                                    {isExpanded ? "▲" : "▼"}
+                                  </span>
+                                </div>
+                              </button>
+
+                              {isExpanded && (
+                                <div className="border-t border-stone-100 p-3.5 space-y-3 bg-stone-50/40">
+                                  {/* What Changed (Initial Assessment vs Review) */}
+                                  <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[11px]">
+                                    <div>
+                                      <p className="font-bold text-indigo-950">
+                                        Starting Point (Assess ·{" "}
+                                        {plan.assess?.date || "N/A"})
+                                      </p>
+                                      <p className="text-stone-700 mt-0.5">
+                                        {plan.assess?.summary || "Not recorded"}
+                                      </p>
+                                      {linkedAssessObs && (
+                                        <p className="mt-1 text-[10px] text-indigo-900 bg-white/80 rounded-lg px-2 py-1 border border-indigo-100">
+                                          <strong>Linked Obs:</strong> [
+                                          {linkedAssessObs.createdAt}]{" "}
+                                          {linkedAssessObs.whatChildCanDo}
+                                        </p>
+                                      )}
+                                    </div>
+                                    <div>
+                                      <p className="font-bold text-emerald-950">
+                                        What Changed (Review ·{" "}
+                                        {plan.review?.date || "In Progress"})
+                                      </p>
+                                      <p className="text-stone-700 mt-0.5">
+                                        {plan.review?.impact ||
+                                          `Support currently underway; review due ${plan.reviewDate}.`}
+                                      </p>
+                                      {linkedReviewObs && (
+                                        <p className="mt-1 text-[10px] text-emerald-900 bg-white/80 rounded-lg px-2 py-1 border border-emerald-100">
+                                          <strong>Review Obs:</strong> [
+                                          {linkedReviewObs.createdAt}]{" "}
+                                          {linkedReviewObs.whatChildCanDo}
+                                        </p>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                                    <div className="rounded-lg bg-white border border-stone-200 p-2.5">
+                                      <p className="font-bold text-stone-900">
+                                        DO — Practitioner Actions (
+                                        {plan.doStage?.practitioner ||
+                                          "Pending"}
+                                        )
+                                      </p>
+                                      <p className="text-stone-700 mt-0.5">
+                                        {plan.doStage?.actions ||
+                                          "Not yet recorded"}
+                                      </p>
+                                    </div>
+                                    <div className="rounded-lg bg-white border border-stone-200 p-2.5">
+                                      <p className="font-bold text-stone-900">
+                                        Parents&apos; Voice &amp; Review
+                                        Decision
+                                      </p>
+                                      <p className="text-stone-700 mt-0.5">
+                                        <strong>Assess:</strong>{" "}
+                                        {plan.assess?.parentVoice || "Pending"}
+                                      </p>
+                                      {plan.review?.parentFeedback && (
+                                        <p className="text-stone-700 mt-0.5">
+                                          <strong>Review:</strong>{" "}
+                                          {plan.review.parentFeedback}
+                                        </p>
+                                      )}
+                                      {plan.review?.nextDecision && (
+                                        <p className="text-emerald-900 font-semibold mt-0.5">
+                                          Next Decision:{" "}
+                                          {plan.review.nextDecision}
+                                        </p>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  {Array.isArray(plan.history) &&
+                                    plan.history.length > 0 && (
+                                      <div className="rounded-lg bg-white border border-stone-200 p-2.5 text-[11px] space-y-0.5">
+                                        <p className="font-bold text-stone-800">
+                                          Stage Audit Trail
+                                        </p>
+                                        {plan.history.map((h, idx) => (
+                                          <p
+                                            key={idx}
+                                            className="text-stone-600"
+                                          >
+                                            <strong>{h.date}</strong> ·{" "}
+                                            {h.stage} ({h.by}): {h.note}
+                                          </p>
+                                        ))}
+                                      </div>
+                                    )}
+
+                                  <div className="flex flex-wrap justify-end gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => openReviewModal(plan)}
+                                      className="rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-stone-800 hover:bg-stone-50"
+                                    >
+                                      Update Do / Record Review
+                                    </button>
+                                    {plan.review?.date && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          handleStartNextApdrCycleFromReview(
+                                            plan
+                                          )
+                                        }
+                                        className="rounded-lg bg-emerald-800 text-white px-2.5 py-1 text-[11px] font-semibold hover:bg-emerald-900"
+                                      >
+                                        Feed into Next Cycle →
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+
+                    {/* Parents' Voice Chronological Timeline */}
+                    <div className="rounded-2xl border border-stone-200 bg-stone-50/70 p-4 space-y-2">
+                      <p className="font-bold text-stone-900">
+                        Parents&apos; Voice Timeline (
+                        {parentsVoiceTimeline.length})
+                      </p>
+                      {parentsVoiceTimeline.length === 0 ? (
+                        <p className="text-stone-600">
+                          No parent contributions logged yet for{" "}
+                          {profChild.firstName}.
+                        </p>
+                      ) : (
+                        <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                          {parentsVoiceTimeline.map((item) => (
+                            <div
+                              key={item.id}
+                              className={`rounded-xl border p-2.5 text-[11px] ${
+                                item.pending
+                                  ? "border-amber-200 bg-amber-50/60"
+                                  : "border-stone-200 bg-white"
+                              }`}
+                            >
+                              <div className="flex flex-wrap justify-between gap-1 font-semibold text-stone-900">
+                                <span>
+                                  {item.source} · {item.contributor}
+                                </span>
+                                <span className="text-stone-500">
+                                  {item.date || "Pending"}
+                                </span>
+                              </div>
+                              <p className="text-stone-700 mt-0.5">
+                                {item.text}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                 <div className="rounded-2xl border border-stone-200 bg-stone-50 p-3.5 space-y-1">
                   <p className="font-bold text-stone-900">
@@ -2777,21 +4393,7 @@ export default function App() {
 
                 <div className="rounded-2xl border border-stone-200 bg-stone-50 p-3.5 space-y-1">
                   <p className="font-bold text-stone-900">
-                    Learning, SEND &amp; UK GDPR Retention
-                  </p>
-                  <p>
-                    Observations:{" "}
-                    <strong>
-                      {getChildSendSummary(profChild.id).observationsCount}
-                    </strong>{" "}
-                    · Active ILPs:{" "}
-                    <strong>
-                      {getChildSendSummary(profChild.id).ilpPlansCount}
-                    </strong>{" "}
-                    · Provisions:{" "}
-                    <strong>
-                      {getChildSendSummary(profChild.id).provisionCount}
-                    </strong>
+                    Care, MAR &amp; Retention
                   </p>
                   <p>
                     Active MAR Consents:{" "}
@@ -2823,85 +4425,53 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-3 space-y-1.5">
-                  <p className="font-bold text-emerald-950">
-                    Written Medication Consents (MAR)
+              {/* Two-Year Progress Check & Parents' Voice in Child Profile */}
+              {twoYearChecks.filter((c) => c.childId === profChild.id).length >
+                0 && (
+                <div className="rounded-2xl border border-stone-200 bg-stone-50 p-3.5 space-y-2 text-xs">
+                  <p className="font-bold text-stone-900">
+                    Progress Check at Age Two &amp; Parents&apos; Voice
                   </p>
-                  {medicationConsents.filter((mc) => mc.childId === profChild.id)
-                    .length === 0 ? (
-                    <p className="text-stone-500">
-                      No active parental medication consents on file.
-                    </p>
-                  ) : (
-                    medicationConsents
-                      .filter((mc) => mc.childId === profChild.id)
-                      .map((mc) => (
-                        <div
-                          key={mc.id}
-                          className="rounded-lg bg-white border border-emerald-200 px-2.5 py-1.5"
-                        >
+                  {twoYearChecks
+                    .filter((c) => c.childId === profChild.id)
+                    .map((chk) => (
+                      <div
+                        key={chk.id}
+                        className="rounded-xl bg-white border border-stone-200 p-3 flex flex-wrap items-center justify-between gap-2"
+                      >
+                        <div>
                           <p className="font-semibold text-stone-900">
-                            {mc.medicationName} ({mc.authorisedDose})
+                            Completed {chk.completedDate} · Parents&apos; Voice:{" "}
+                            <span
+                              className={
+                                chk.parentsVoice?.status === "contributed"
+                                  ? "text-emerald-800"
+                                  : "text-amber-800"
+                              }
+                            >
+                              {chk.parentsVoice?.status === "contributed"
+                                ? `${chk.parentsVoice.contributorName} (${chk.parentsVoice.dateRecorded})`
+                                : "Pending follow-up"}
+                            </span>
                           </p>
                           <p className="text-[11px] text-stone-600">
-                            Signed: {mc.parentSignature} · Until {mc.endDate}
+                            {chk.hvLink}
                           </p>
                         </div>
-                      ))
-                  )}
-                </div>
-
-                <div className="rounded-2xl border border-indigo-200 bg-indigo-50/50 p-3 space-y-1.5">
-                  <p className="font-bold text-indigo-950">
-                    Recent Safer Sleep Checks
-                  </p>
-                  {sleepLogs.filter((s) => s.childId === profChild.id)
-                    .length === 0 ? (
-                    <p className="text-stone-500">
-                      No Safer Sleep sessions recorded today.
-                    </p>
-                  ) : (
-                    sleepLogs
-                      .filter((s) => s.childId === profChild.id)
-                      .slice(0, 4)
-                      .map((sl) => (
-                        <div
-                          key={sl.id}
-                          className="rounded-lg bg-white border border-indigo-200 px-2.5 py-1.5"
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setProfileChildId(null);
+                            setViewingTwoYearCheckId(chk.id);
+                          }}
+                          className="rounded-lg bg-stone-900 text-white px-2.5 py-1 text-[11px] font-semibold"
                         >
-                          <p className="font-semibold text-stone-900">
-                            {sl.cotIdentifier} · {sl.checkedAt}
-                          </p>
-                          <p className="text-[11px] text-stone-600">
-                            {sl.sleepPosition}
-                          </p>
-                        </div>
-                      ))
-                  )}
+                          View Report
+                        </button>
+                      </div>
+                    ))}
                 </div>
-              </div>
-
-              <div className="space-y-2">
-                <p className="text-xs font-bold text-stone-900">
-                  Recent Care &amp; Attendance Entries (
-                  {dailyLogs.filter((l) => l.childId === profChild.id).length})
-                </p>
-                {dailyLogs
-                  .filter((l) => l.childId === profChild.id)
-                  .slice(0, 6)
-                  .map((l) => (
-                    <div
-                      key={l.id}
-                      className="rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-xs"
-                    >
-                      <span className="font-semibold text-stone-900">
-                        {l.time} · {l.type}:
-                      </span>{" "}
-                      <span className="text-stone-700">{l.note}</span>
-                    </div>
-                  ))}
-              </div>
+              )}
 
               <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-stone-100">
                 <button
@@ -2926,7 +4496,7 @@ export default function App() {
           </div>
         )}
 
-        {/* Staff Vetting & Qualification Profile Modal (4.9.2) */}
+        {/* Staff Vetting & Qualification Profile Modal */}
         {profStaff && (
           <div className="fixed inset-0 z-50 bg-stone-900/50 backdrop-blur-sm flex items-center justify-center p-4">
             <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-xl max-w-xl w-full space-y-4">
@@ -2970,8 +4540,7 @@ export default function App() {
                     Safer Recruitment &amp; DBS
                   </p>
                   <p>
-                    DBS / Vetting Ref:{" "}
-                    <strong>{profStaff.vettingRef}</strong>
+                    DBS / Vetting Ref: <strong>{profStaff.vettingRef}</strong>
                   </p>
                   <p>DBS Issue Date: {profStaff.dbsIssueDate}</p>
                   <p>
@@ -3155,7 +4724,7 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB 1: FLOOR REGISTER, QUALIFICATION-AWARE RATIOS, ABSENCE FOLLOW-UP & 15-SECOND DAILY LOGS */}
+        {/* TAB 1: FLOOR REGISTER & RATIOS */}
         {activeTab === "floor" && (
           <div className="space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -3192,7 +4761,6 @@ export default function App() {
                           type="button"
                           onClick={() => setProfileStaffId(st.id)}
                           className="rounded-md bg-stone-100 hover:bg-stone-200 px-2 py-0.5 text-[11px] font-medium text-stone-700 underline decoration-stone-300"
-                          title="Open Staff Vetting & Qualification Profile"
                         >
                           {st.staffName} ({st.qualificationLevel.split(" ")[0]})
                         </button>
@@ -3244,24 +4812,39 @@ export default function App() {
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
               <div className="lg:col-span-2 rounded-2xl border border-stone-200/80 bg-white p-5 shadow-xs space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h2 className="text-sm font-bold text-stone-900">
-                      Live Register ({checkedInChildIds.length} Signed In)
-                    </h2>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setShowArchivedLeavers((v) => !v)}
-                      className="rounded-xl border border-stone-300 px-3 py-1.5 text-xs font-semibold text-stone-700"
-                    >
-                      {showArchivedLeavers ? "Hide Leavers" : "Show Leavers"}
-                    </button>
+                  <h2 className="text-sm font-bold text-stone-900">
+                    Live Room &amp; Fire Register ({checkedInChildIds.length}{" "}
+                    Signed In)
+                  </h2>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative">
+                      <Icon
+                        name="search"
+                        className="h-3.5 w-3.5 text-stone-400 absolute left-2.5 top-2"
+                      />
+                      <input
+                        type="text"
+                        value={rosterSearch}
+                        onChange={(e) => setRosterSearch(e.target.value)}
+                        placeholder="Search child or allergy..."
+                        className="rounded-xl border border-stone-300 pl-8 pr-3 py-1.5 text-xs"
+                      />
+                    </div>
+                    <label className="flex items-center gap-1 text-xs text-stone-600">
+                      <input
+                        type="checkbox"
+                        checked={showArchivedLeavers}
+                        onChange={(e) =>
+                          setShowArchivedLeavers(e.target.checked)
+                        }
+                      />
+                      Archived
+                    </label>
                     {canManageCrud && (
                       <button
                         type="button"
                         onClick={() => setShowEnrolForm((v) => !v)}
-                        className="inline-flex items-center gap-1 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white px-3 py-1.5 text-xs font-semibold"
+                        className="inline-flex items-center gap-1 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white px-3 py-1.5 text-xs font-semibold"
                       >
                         <Icon name="plus" />
                         Enrol Child
@@ -3273,10 +4856,10 @@ export default function App() {
                 {showEnrolForm && (
                   <form
                     onSubmit={handleAddChild}
-                    className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 space-y-3 text-xs"
+                    className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 space-y-2.5 text-xs"
                   >
                     <p className="font-bold text-emerald-950">
-                      Enrol New Child &amp; Emergency Contacts (2+ Required)
+                      New Child Enrolment &amp; Emergency Contacts
                     </p>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                       <input
@@ -3297,7 +4880,6 @@ export default function App() {
                       />
                       <input
                         type="date"
-                        required
                         value={newDob}
                         onChange={(e) => setNewDob(e.target.value)}
                         className="rounded-xl border border-stone-300 bg-white px-3 py-2"
@@ -3319,32 +4901,30 @@ export default function App() {
                         type="text"
                         value={newAllergies}
                         onChange={(e) => setNewAllergies(e.target.value)}
-                        placeholder="Allergies / Medical"
+                        placeholder="Allergies / Dietary"
                         className="rounded-xl border border-stone-300 bg-white px-3 py-2"
                       />
                       <input
                         type="text"
                         value={newFundingCode}
                         onChange={(e) => setNewFundingCode(e.target.value)}
-                        placeholder="11-digit Funding Code"
+                        placeholder="Funding Code"
                         className="rounded-xl border border-stone-300 bg-white px-3 py-2"
                       />
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                       <input
                         type="text"
-                        required
                         value={newContact1}
                         onChange={(e) => setNewContact1(e.target.value)}
-                        placeholder="Parent/Carer Contact 1 & Tel"
+                        placeholder="Emergency Contact 1"
                         className="rounded-xl border border-stone-300 bg-white px-3 py-2"
                       />
                       <input
                         type="text"
-                        required
                         value={newContact2}
                         onChange={(e) => setNewContact2(e.target.value)}
-                        placeholder="Alternative Contact 2 & Tel"
+                        placeholder="Emergency Contact 2"
                         className="rounded-xl border border-stone-300 bg-white px-3 py-2"
                       />
                       <input
@@ -3356,10 +4936,7 @@ export default function App() {
                       />
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-semibold text-stone-700">
-                          Expected Days:
-                        </span>
+                      <div className="flex flex-wrap gap-1.5">
                         {WEEKDAYS_LIST.map((day) => {
                           const active = newExpectedDays.includes(day);
                           return (
@@ -3393,7 +4970,7 @@ export default function App() {
                               setNewEyppEligible(e.target.checked)
                             }
                           />
-                          EYPP (£1.15/hr)
+                          EYPP
                         </label>
                         <label className="flex items-center gap-1 font-semibold">
                           <input
@@ -3403,156 +4980,108 @@ export default function App() {
                               setNewDafEligible(e.target.checked)
                             }
                           />
-                          DAF (£975/yr)
+                          DAF
                         </label>
+                        <button
+                          type="submit"
+                          className="rounded-xl bg-emerald-800 text-white font-semibold px-4 py-1.5"
+                        >
+                          Save &amp; Sign In Child ✓
+                        </button>
                       </div>
-                    </div>
-                    <div className="flex justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setShowEnrolForm(false)}
-                        className="rounded-xl border border-stone-300 bg-white px-3 py-1.5 font-semibold"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="submit"
-                        className="rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white px-4 py-1.5 font-semibold"
-                      >
-                        Save &amp; Sign In Child ✓
-                      </button>
                     </div>
                   </form>
                 )}
 
-                <div className="relative">
-                  <Icon
-                    name="search"
-                    className="h-3.5 w-3.5 text-stone-400 absolute left-3 top-2.5"
-                  />
-                  <input
-                    type="text"
-                    value={rosterSearch}
-                    onChange={(e) => setRosterSearch(e.target.value)}
-                    placeholder="Filter register by child name or allergy..."
-                    className="w-full rounded-xl border border-stone-300 pl-8 pr-3 py-1.5 text-xs"
-                  />
-                </div>
-
-                <div className="divide-y divide-stone-200">
+                <div className="space-y-2.5">
                   {visibleRoster.map((child) => {
-                    const isCheckedIn = checkedInChildIds.includes(child.id);
+                    const isPresent = checkedInChildIds.includes(child.id);
                     const roomName =
-                      rooms.find((r) => r.id === child.roomId)?.name ||
-                      "Main Room";
-                    const hasAllergy =
-                      child.allergies &&
-                      child.allergies.toLowerCase() !== "none";
-                    const contactMeta = childContactsByChildId[child.id] || {};
+                      rooms.find((r) => r.id === child.roomId)?.name || "Room";
                     return (
                       <div
                         key={child.id}
-                        className="py-3 flex flex-wrap items-center justify-between gap-2"
+                        className="rounded-xl border border-stone-200 bg-stone-50/70 p-3.5 text-xs flex flex-wrap items-center justify-between gap-3"
                       >
-                        <div>
-                          <div className="flex flex-wrap items-center gap-1.5">
+                        <div className="space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-2">
                             <button
                               type="button"
-                              onClick={() => setProfileChildId(child.id)}
-                              className="text-sm font-semibold text-stone-900 hover:text-amber-700 underline decoration-stone-300"
-                              title="Open Consolidated Child Profile"
+                              onClick={() => {
+                                setExpandedProfilePlanId(null);
+                                setProfileChildId(child.id);
+                              }}
+                              className="font-bold text-stone-900 hover:text-emerald-800 underline decoration-stone-300"
                             >
                               {child.firstName} {child.lastName}
                             </button>
-                            <span className="rounded-md bg-stone-100 px-2 py-0.5 text-[11px] text-stone-600">
+                            <span className="text-[11px] text-stone-500">
                               {roomName}
                             </span>
-                            {hasAllergy && (
-                              <span className="rounded-md bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-800">
+                            {child.allergies && child.allergies !== "None" && (
+                              <span className="rounded-full bg-rose-100 text-rose-900 px-2 py-0.5 text-[10px] font-bold">
                                 Allergy: {child.allergies}
                               </span>
                             )}
-                            {contactMeta?.eyppEligible && (
-                              <span className="rounded-md bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-900">
-                                EYPP (£1.15/hr)
-                              </span>
-                            )}
-                            {contactMeta?.dafEligible && (
-                              <span className="rounded-md bg-indigo-100 px-2 py-0.5 text-[10px] font-bold text-indigo-900">
-                                DAF (£975/yr)
+                            {child.isArchived && (
+                              <span className="rounded-full bg-stone-200 text-stone-700 px-2 py-0.5 text-[10px] font-bold">
+                                Archived until {child.retentionUntilDate}
                               </span>
                             )}
                           </div>
-                          <p className="text-xs text-stone-500 mt-0.5">
-                            {child.isArchived ? (
-                              <>
-                                Archived until {child.retentionUntilDate} (UK
-                                GDPR Storage Limitation)
-                              </>
-                            ) : (
-                              <>
-                                Key Person: {child.keyPerson} · PIN:{" "}
-                                <strong>••••</strong> · Days:{" "}
-                                {(
-                                  contactMeta.expectedDays || [
-                                    "Mon",
-                                    "Tue",
-                                    "Wed",
-                                    "Thu",
-                                    "Fri",
-                                  ]
-                                ).join("/")}
-                              </>
-                            )}
+                          <p className="text-[11px] text-stone-500">
+                            Key Person: {child.keyPerson} · Collection PIN: ••••
                           </p>
                         </div>
 
-                        {!child.isArchived && (
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => openEditChildModal(child)}
-                              className="rounded-lg border border-stone-300 px-2 py-1 text-[11px] font-semibold text-stone-700 hover:bg-stone-50"
-                              title="Edit Child & Contacts"
-                            >
-                              <Icon name="edit" className="h-3 w-3" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleArchiveChildLeaver(child)}
-                              className="rounded-lg border border-stone-300 px-2 py-1 text-[11px] font-semibold text-stone-700 hover:bg-stone-50"
-                              title="Archive Leaver"
-                            >
-                              <Icon name="archive" className="h-3 w-3" />
-                            </button>
-                            {isCheckedIn ? (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {!child.isArchived && (
+                            <>
+                              {isPresent ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setPinSignOutChild(child)}
+                                  className="rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white px-2.5 py-1.5 font-semibold"
+                                >
+                                  Signed In ✓ (PIN Sign Out)
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => handleChildCheckIn(child)}
+                                  className="rounded-lg bg-stone-900 hover:bg-stone-800 text-white px-2.5 py-1.5 font-semibold"
+                                >
+                                  Sign In
+                                </button>
+                              )}
                               <button
                                 type="button"
-                                onClick={() => setPinSignOutChild(child)}
-                                className="rounded-xl bg-amber-700 hover:bg-amber-800 text-white px-3 py-1.5 text-xs font-semibold"
+                                onClick={() => openEditChildModal(child)}
+                                className="rounded-lg border border-stone-300 bg-white hover:bg-stone-100 px-2 py-1.5 text-stone-700"
+                                title="Edit Child"
                               >
-                                PIN Sign Out
+                                <Icon name="edit" />
                               </button>
-                            ) : (
                               <button
                                 type="button"
-                                onClick={() => handleChildCheckIn(child)}
-                                className="rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white px-3 py-1.5 text-xs font-semibold"
+                                onClick={() => handleArchiveChildLeaver(child)}
+                                className="rounded-lg border border-stone-300 bg-white hover:bg-stone-100 px-2 py-1.5 text-stone-700"
+                                title="Archive Leaver"
                               >
-                                Sign In ✓
+                                <Icon name="archive" />
                               </button>
-                            )}
-                          </div>
-                        )}
+                            </>
+                          )}
+                        </div>
                       </div>
                     );
                   })}
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
+              <div className="rounded-2xl border border-stone-200/80 bg-white p-5 shadow-xs space-y-4">
                 <h2 className="text-sm font-bold text-stone-900">
-                  15-Second Care &amp; Floor Log
+                  15-Second Floor Care Logs
                 </h2>
                 <form
                   onSubmit={handleAddDailyLog}
@@ -3576,38 +5105,40 @@ export default function App() {
                   >
                     <option value="Meal / Snack">Meal / Snack</option>
                     <option value="Nappy / Toileting">Nappy / Toileting</option>
-                    <option value="Play & Wellbeing">Play &amp; Wellbeing</option>
+                    <option value="Fluid / Bottle">Fluid / Bottle</option>
+                    <option value="Play & Activity">Play &amp; Activity</option>
                   </select>
                   <textarea
                     rows={2}
                     required
                     value={newLogNote}
                     onChange={(e) => setNewLogNote(e.target.value)}
-                    placeholder="Quick care update..."
+                    placeholder="Quick care note..."
                     className="w-full rounded-xl border border-stone-300 px-3 py-2"
                   />
                   <button
                     type="submit"
                     className="w-full rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-semibold py-2"
                   >
-                    Save Floor Log ✓
+                    Log Floor Care Entry ✓
                   </button>
                 </form>
 
-                <div className="space-y-2 pt-2 border-t border-stone-100 max-h-72 overflow-y-auto">
-                  {dailyLogs.map((l) => (
+                <div className="space-y-2 max-h-72 overflow-y-auto pt-1">
+                  {dailyLogs.map((dl) => (
                     <div
-                      key={l.id}
-                      className="rounded-xl border border-stone-200 bg-stone-50 p-2.5 text-xs"
+                      key={dl.id}
+                      className="rounded-xl border border-stone-200 bg-stone-50 p-2.5 text-xs space-y-0.5"
                     >
                       <div className="flex justify-between font-bold text-stone-900">
-                        <span>{l.childName}</span>
-                        <span className="text-stone-500">{l.time}</span>
+                        <span>
+                          {dl.childName} · {dl.type}
+                        </span>
+                        <span className="text-[10px] text-stone-500">
+                          {dl.time}
+                        </span>
                       </div>
-                      <p className="text-[11px] font-semibold text-emerald-800">
-                        {l.type}
-                      </p>
-                      <p className="text-stone-700 mt-0.5">{l.note}</p>
+                      <p className="text-stone-700">{dl.note}</p>
                     </div>
                   ))}
                 </div>
@@ -3616,13 +5147,19 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB 2: SAFER SLEEP (EYFS SEPT 2026), SERIOUS ACCIDENTS (14-DAY OFSTED) & MAR */}
+        {/* TAB 2: SAFER SLEEP, ACCIDENTS & CONSENT-GATED MAR */}
         {activeTab === "health" && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            {/* Safer Sleep */}
             <div className="rounded-2xl border border-stone-200/80 bg-white p-5 shadow-xs space-y-4">
-              <h2 className="text-sm font-bold text-stone-900">Safer Sleep</h2>
-
-              <form onSubmit={handleStartSaferSleep} className="space-y-2.5 text-xs">
+              <h2 className="text-sm font-bold text-stone-900 flex items-center gap-1.5">
+                <Icon name="moon" className="h-4 w-4 text-indigo-700" />
+                Safer Sleep Checks
+              </h2>
+              <form
+                onSubmit={handleStartSaferSleep}
+                className="space-y-2.5 text-xs"
+              >
                 <select
                   value={newSleepChildId}
                   onChange={(e) => setNewSleepChildId(e.target.value)}
@@ -3650,8 +5187,8 @@ export default function App() {
                     type="text"
                     value={newSleepCotLabel}
                     onChange={(e) => setNewSleepCotLabel(e.target.value)}
-                    placeholder="Cot / Mat ID"
-                    className="rounded-xl border border-stone-300 px-2.5 py-2"
+                    placeholder="Cot Label"
+                    className="rounded-xl border border-stone-300 px-3 py-2"
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -3661,8 +5198,8 @@ export default function App() {
                     className="rounded-xl border border-stone-300 bg-white px-2.5 py-2"
                   >
                     <option value="Supine (On Back)">Supine (On Back)</option>
-                    <option value="Rolled Independently (>6m)">
-                      Rolled Independently (&gt;6m)
+                    <option value="Rolled Independently">
+                      Rolled Independently
                     </option>
                   </select>
                   <input
@@ -3670,83 +5207,75 @@ export default function App() {
                     value={newSleepTempC}
                     onChange={(e) => setNewSleepTempC(e.target.value)}
                     placeholder="Room °C"
-                    className="rounded-xl border border-stone-300 px-2.5 py-2"
+                    className="rounded-xl border border-stone-300 px-3 py-2"
                   />
                 </div>
                 <div className="flex flex-wrap gap-3 text-[11px]">
-                  <label className="flex items-center gap-1.5 font-medium">
+                  <label className="flex items-center gap-1">
                     <input
                       type="checkbox"
                       checked={newSleepBreathingOk}
-                      onChange={(e) => setNewSleepBreathingOk(e.target.checked)}
+                      onChange={(e) =>
+                        setNewSleepBreathingOk(e.target.checked)
+                      }
                     />
-                    Breathing regular
+                    Breathing Regular
                   </label>
-                  <label className="flex items-center gap-1.5 font-medium">
+                  <label className="flex items-center gap-1">
                     <input
                       type="checkbox"
                       checked={newSleepHeadUncovered}
-                      onChange={(e) => setNewSleepHeadUncovered(e.target.checked)}
+                      onChange={(e) =>
+                        setNewSleepHeadUncovered(e.target.checked)
+                      }
                     />
-                    Head uncovered
+                    Head Uncovered
                   </label>
                 </div>
-
                 {selectedSleepChildAgeMonths !== null &&
                   selectedSleepChildAgeMonths < 6 && (
-                    <div className="rounded-xl border border-rose-300 bg-rose-50 p-3 text-rose-950 space-y-1.5">
-                      <p className="font-bold flex items-center gap-1">
-                        <Icon
-                          name="alert"
-                          className="h-3.5 w-3.5 text-rose-700"
-                        />
-                        Under 6 Months — Adult in Room Required
-                      </p>
-                      <label className="flex items-center gap-1.5 font-semibold">
-                        <input
-                          type="checkbox"
-                          checked={newSleepUnder6SameRoomConfirmed}
-                          onChange={(e) =>
-                            setNewSleepUnder6SameRoomConfirmed(e.target.checked)
-                          }
-                        />
-                        Confirm adult staying in same room ✓
-                      </label>
-                    </div>
+                    <label className="flex items-center gap-1.5 rounded-xl bg-amber-50 border border-amber-300 p-2 text-[11px] font-semibold text-amber-950">
+                      <input
+                        type="checkbox"
+                        checked={newSleepUnder6SameRoomConfirmed}
+                        onChange={(e) =>
+                          setNewSleepUnder6SameRoomConfirmed(e.target.checked)
+                        }
+                      />
+                      Under 6m: Adult remaining in same room confirmed
+                    </label>
                   )}
-
                 <button
                   type="submit"
-                  className="w-full rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-semibold py-2"
+                  className="w-full rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white font-semibold py-2"
                 >
-                  Start Safer Sleep Session
+                  Start / Log 10-Min Sleep Check ✓
                 </button>
               </form>
 
-              <div className="space-y-2 pt-2 border-t border-stone-100">
-                {sleepLogs.map((sl) => (
+              <div className="space-y-2 max-h-64 overflow-y-auto pt-1">
+                {sleepLogs.map((s) => (
                   <div
-                    key={sl.id}
+                    key={s.id}
                     className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs space-y-1"
                   >
-                    <div className="flex justify-between items-center font-bold text-stone-900">
-                      <span>{sl.childLabel}</span>
-                      <span className="text-stone-500">
-                        {sl.endedAt
-                          ? `${sl.startedAt}–${sl.endedAt}`
-                          : `Started ${sl.startedAt}`}
+                    <div className="flex justify-between font-bold text-stone-900">
+                      <span>{s.childLabel}</span>
+                      <span className="text-[11px] text-indigo-800">
+                        {s.endedAt ? `Ended ${s.endedAt}` : `Since ${s.startedAt}`}
                       </span>
                     </div>
-                    <p className="text-[11px] text-stone-600">
-                      {sl.cotIdentifier} · {sl.sleepPosition}
+                    <p className="text-stone-600">{s.cotIdentifier}</p>
+                    <p className="text-[11px] text-stone-700">
+                      {s.sleepPosition}
                     </p>
-                    {!sl.endedAt && (
+                    {!s.endedAt && (
                       <button
                         type="button"
-                        onClick={() => handleEndSaferSleep(sl.id)}
+                        onClick={() => handleEndSaferSleep(s.id)}
                         className="rounded-lg bg-stone-900 text-white px-2.5 py-1 text-[11px] font-semibold"
                       >
-                        End Sleep ✓
+                        End Sleep Session
                       </button>
                     )}
                   </div>
@@ -3754,12 +5283,16 @@ export default function App() {
               </div>
             </div>
 
+            {/* Accidents & 14-Day Ofsted Tracker */}
             <div className="rounded-2xl border border-stone-200/80 bg-white p-5 shadow-xs space-y-4">
-              <h2 className="text-sm font-bold text-stone-900">
-                Accidents &amp; Ofsted 14-Day Tracker
+              <h2 className="text-sm font-bold text-stone-900 flex items-center gap-1.5">
+                <Icon name="alert" className="h-4 w-4 text-rose-700" />
+                Accidents &amp; Ofsted 14-Day Duty
               </h2>
-
-              <form onSubmit={handleLogAccident} className="space-y-2.5 text-xs">
+              <form
+                onSubmit={handleLogAccident}
+                className="space-y-2.5 text-xs"
+              >
                 <select
                   value={accChildId}
                   onChange={(e) => setAccChildId(e.target.value)}
@@ -3777,7 +5310,7 @@ export default function App() {
                     required
                     value={accTime}
                     onChange={(e) => setAccTime(e.target.value)}
-                    className="rounded-xl border border-stone-300 px-2.5 py-2"
+                    className="rounded-xl border border-stone-300 px-3 py-2"
                   />
                   <input
                     type="text"
@@ -3785,7 +5318,7 @@ export default function App() {
                     value={accLocation}
                     onChange={(e) => setAccLocation(e.target.value)}
                     placeholder="Exact location"
-                    className="rounded-xl border border-stone-300 px-2.5 py-2"
+                    className="rounded-xl border border-stone-300 px-3 py-2"
                   />
                 </div>
                 <textarea
@@ -3793,90 +5326,85 @@ export default function App() {
                   required
                   value={accSummary}
                   onChange={(e) => setAccSummary(e.target.value)}
-                  placeholder="Describe injury & how it happened..."
+                  placeholder="Exact injury & circumstances..."
                   className="w-full rounded-xl border border-stone-300 px-3 py-2"
                 />
                 <input
                   type="text"
                   value={accFirstAid}
                   onChange={(e) => setAccFirstAid(e.target.value)}
-                  placeholder="Paediatric First Aid administered"
+                  placeholder="First aid administered"
                   className="w-full rounded-xl border border-stone-300 px-3 py-2"
                 />
-                <label className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50/70 p-2.5 font-semibold text-rose-950">
+                <label className="flex items-center gap-1.5 font-semibold text-rose-900">
                   <input
                     type="checkbox"
                     checked={accIsSeriousOfsted}
                     onChange={(e) => setAccIsSeriousOfsted(e.target.checked)}
                   />
-                  Serious Incident (14-day Ofsted notification)
+                  Serious injury (starts 14-day Ofsted notification tracker)
                 </label>
                 <button
                   type="submit"
-                  className="w-full rounded-xl bg-amber-700 hover:bg-amber-800 text-white font-semibold py-2"
+                  className="w-full rounded-xl bg-rose-700 hover:bg-rose-800 text-white font-semibold py-2"
                 >
-                  Log Accident &amp; Notify Guardian
+                  Log Accident Report ✓
                 </button>
               </form>
 
-              <div className="space-y-2 pt-2 border-t border-stone-100">
-                {accidentReports.length === 0 ? (
-                  <p className="text-xs text-stone-500">
-                    No accidents recorded today.
-                  </p>
-                ) : (
-                  accidentReports.map((a) => (
-                    <div
-                      key={a.id}
-                      className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs space-y-1"
-                    >
-                      <div className="flex justify-between font-bold text-stone-900">
-                        <span>
-                          {a.childName} · {a.time}
+              <div className="space-y-2 max-h-60 overflow-y-auto pt-1">
+                {accidentReports.map((a) => (
+                  <div
+                    key={a.id}
+                    className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs space-y-1"
+                  >
+                    <p className="font-bold text-stone-900">
+                      {a.childName} · {a.time} ({a.location})
+                    </p>
+                    <p className="text-stone-700">{a.summary}</p>
+                    {a.isSeriousOfsted && (
+                      <div className="pt-1 flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-rose-800">
+                          Ofsted Due: {a.ofstedDeadlineIso}
                         </span>
-                        <span className="text-stone-500">{a.location}</span>
+                        {a.ofstedNotifiedAt ? (
+                          <span className="text-[11px] font-bold text-emerald-700">
+                            Notified {a.ofstedNotifiedAt} ✓
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleMarkOfstedNotified(a.id)}
+                            className="rounded-lg bg-rose-800 text-white px-2 py-1 text-[11px] font-semibold"
+                          >
+                            Mark Notified
+                          </button>
+                        )}
                       </div>
-                      <p className="text-stone-700">{a.summary}</p>
-                      <p className="text-[11px] text-stone-500">
-                        First Aid: {a.firstAid}
-                      </p>
-                      {a.isSeriousOfsted && (
-                        <div className="pt-1">
-                          {a.ofstedNotifiedAt ? (
-                            <span className="text-[11px] font-bold text-emerald-800">
-                              Ofsted Notified: {a.ofstedNotifiedAt} ✓
-                            </span>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => handleMarkOfstedNotified(a.id)}
-                              className="rounded-lg bg-rose-700 text-white px-2.5 py-1 text-[11px] font-semibold"
-                            >
-                              Mark Ofsted Notified (Due {a.ofstedDeadlineIso})
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  ))
-                )}
+                    )}
+                  </div>
+                ))}
               </div>
             </div>
 
+            {/* Consent-Gated MAR */}
             <div className="rounded-2xl border border-stone-200/80 bg-white p-5 shadow-xs space-y-4">
-              <h2 className="text-sm font-bold text-stone-900">
-                Medication (MAR)
+              <h2 className="text-sm font-bold text-stone-900 flex items-center gap-1.5">
+                <Icon name="heart" className="h-4 w-4 text-emerald-700" />
+                Medication Consent &amp; MAR
               </h2>
 
               <form
                 onSubmit={handleSaveMedicationConsent}
-                className="rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-3 space-y-2 text-xs"
+                className="space-y-2 rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs"
               >
-                <p className="font-bold text-emerald-950">1. Parental Consent</p>
+                <p className="font-bold text-stone-800">
+                  1. Written Parental Consent
+                </p>
                 <select
                   value={consentChildId}
                   onChange={(e) => setConsentChildId(e.target.value)}
-                  className="w-full rounded-xl border border-stone-300 bg-white px-2.5 py-1.5"
+                  className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5"
                 >
                   {activeChildrenRoster.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -3891,7 +5419,7 @@ export default function App() {
                     value={consentMedName}
                     onChange={(e) => setConsentMedName(e.target.value)}
                     placeholder="Medicine Name"
-                    className="rounded-xl border border-stone-300 bg-white px-2.5 py-1.5"
+                    className="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5"
                   />
                   <input
                     type="text"
@@ -3899,7 +5427,7 @@ export default function App() {
                     value={consentDose}
                     onChange={(e) => setConsentDose(e.target.value)}
                     placeholder="Authorised Dose"
-                    className="rounded-xl border border-stone-300 bg-white px-2.5 py-1.5"
+                    className="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5"
                   />
                 </div>
                 <input
@@ -3907,55 +5435,40 @@ export default function App() {
                   required
                   value={consentReason}
                   onChange={(e) => setConsentReason(e.target.value)}
-                  placeholder="Clinical Reason"
-                  className="w-full rounded-xl border border-stone-300 bg-white px-2.5 py-1.5"
+                  placeholder="Clinical reason"
+                  className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5"
                 />
-                <div className="grid grid-cols-2 gap-1.5">
-                  <input
-                    type="date"
-                    value={consentStartDate}
-                    onChange={(e) => setConsentStartDate(e.target.value)}
-                    className="rounded-xl border border-stone-300 bg-white px-2 py-1.5"
-                  />
-                  <input
-                    type="date"
-                    value={consentEndDate}
-                    onChange={(e) => setConsentEndDate(e.target.value)}
-                    className="rounded-xl border border-stone-300 bg-white px-2 py-1.5"
-                  />
-                </div>
                 <input
                   type="text"
                   required
                   value={consentParentSig}
                   onChange={(e) => setConsentParentSig(e.target.value)}
-                  placeholder="Parent/Carer Signature Name"
-                  className="w-full rounded-xl border border-stone-300 bg-white px-2.5 py-1.5"
+                  placeholder="Parent/Carer Signed Name"
+                  className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5"
                 />
                 <button
                   type="submit"
-                  className="w-full rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-semibold py-2"
+                  className="w-full rounded-lg bg-stone-900 text-white font-semibold py-1.5"
                 >
                   Save Written Consent ✓
                 </button>
               </form>
 
-              <form
-                onSubmit={handleLogMarDose}
-                className="space-y-2 text-xs border-t border-stone-100 pt-3"
-              >
-                <p className="font-bold text-stone-900">2. Log Dose</p>
+              <form onSubmit={handleLogMarDose} className="space-y-2 text-xs">
+                <p className="font-bold text-stone-800">
+                  2. Administer Dose (Consent-Gated)
+                </p>
                 <select
                   value={marChildId}
                   onChange={(e) => {
-                    const cid = e.target.value;
-                    setMarChildId(cid);
+                    const nextId = e.target.value;
+                    setMarChildId(nextId);
                     const first = medicationConsents.find(
-                      (m) => m.childId === cid
+                      (mc) => mc.childId === nextId
                     );
-                    setMarSelectedConsentId(first?.id || "");
+                    setMarSelectedConsentId(first ? first.id : "");
                   }}
-                  className="w-full rounded-xl border border-stone-300 bg-white px-2.5 py-1.5"
+                  className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2"
                 >
                   {activeChildrenRoster.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -3963,9 +5476,8 @@ export default function App() {
                     </option>
                   ))}
                 </select>
-
                 {validConsentsForSelectedMarChild.length === 0 ? (
-                  <p className="rounded-xl bg-rose-50 border border-rose-200 p-2 text-rose-900 font-semibold">
+                  <p className="rounded-xl bg-amber-50 border border-amber-200 p-2.5 text-amber-950">
                     No written parental consent on file for this child.
                   </p>
                 ) : (
@@ -3973,7 +5485,7 @@ export default function App() {
                     <select
                       value={marSelectedConsentId}
                       onChange={(e) => setMarSelectedConsentId(e.target.value)}
-                      className="w-full rounded-xl border border-stone-300 bg-white px-2.5 py-1.5"
+                      className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2"
                     >
                       {validConsentsForSelectedMarChild.map((mc) => (
                         <option key={mc.id} value={mc.id}>
@@ -3982,59 +5494,58 @@ export default function App() {
                         </option>
                       ))}
                     </select>
-                    <div className="grid grid-cols-2 gap-1.5">
+                    <div className="grid grid-cols-2 gap-2">
                       <input
                         type="time"
                         required
                         value={marTimeGiven}
                         onChange={(e) => setMarTimeGiven(e.target.value)}
-                        className="rounded-xl border border-stone-300 px-2.5 py-1.5"
+                        className="rounded-xl border border-stone-300 px-3 py-2"
                       />
                       <input
                         type="text"
                         value={marWitnessName}
                         onChange={(e) => setMarWitnessName(e.target.value)}
-                        placeholder="2nd Witness (Optional)"
-                        className="rounded-xl border border-stone-300 px-2.5 py-1.5"
+                        placeholder="Witness (Optional)"
+                        className="rounded-xl border border-stone-300 px-3 py-2"
                       />
                     </div>
                     <button
                       type="submit"
                       disabled={isSavingMarDose}
-                      className="w-full rounded-xl bg-stone-900 hover:bg-stone-800 disabled:opacity-60 text-white font-semibold py-2"
+                      className="w-full rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold py-2"
                     >
-                      {isSavingMarDose
-                        ? "Logging Dose..."
-                        : "Log Administered Dose ✓"}
+                      {isSavingMarDose ? "Saving..." : "Log MAR Dose ✓"}
                     </button>
                   </>
                 )}
               </form>
 
-              <div className="space-y-2 pt-1">
+              <div className="space-y-2 max-h-40 overflow-y-auto">
                 {medicationLogs.map((m) => (
                   <div
                     key={m.id}
-                    className="rounded-xl border border-stone-200 bg-stone-50 p-2.5 text-xs space-y-1"
+                    className="rounded-xl border border-stone-200 bg-stone-50 p-2.5 text-xs flex items-center justify-between gap-2"
                   >
-                    <p className="font-bold text-stone-900">
-                      {m.childName} — {m.medicationName} ({m.dose}) at{" "}
-                      {m.timeGiven}
-                    </p>
-                    <p className="text-[11px] text-stone-600">
-                      Signed Consent: {m.parentSignature} · Witness: {m.witness}
-                    </p>
-                    {m.parentInformedAt ? (
-                      <p className="text-[11px] font-bold text-emerald-800">
-                        Parent Informed Same Day at {m.parentInformedAt} ✓
+                    <div>
+                      <p className="font-bold text-stone-900">
+                        {m.childName} · {m.medicationName} ({m.dose})
                       </p>
+                      <p className="text-[11px] text-stone-600">
+                        Given {m.timeGiven}
+                      </p>
+                    </div>
+                    {m.parentInformedAt ? (
+                      <span className="text-[11px] font-bold text-emerald-700">
+                        Parent Informed {m.parentInformedAt} ✓
+                      </span>
                     ) : (
                       <button
                         type="button"
                         onClick={() => handleMarkMarParentInformed(m.id)}
-                        className="rounded-lg bg-emerald-700 text-white px-2.5 py-1 text-[11px] font-semibold"
+                        className="rounded-lg bg-amber-700 text-white px-2 py-1 text-[11px] font-semibold"
                       >
-                        Mark Parent Informed Today ✓
+                        Inform Parent
                       </button>
                     )}
                   </div>
@@ -4044,277 +5555,774 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB 3: SEND APDR, PROGRESS CHECK AT AGE TWO & EYPP/DAF */}
+        {/* TAB 3: SEND, CONNECTED APDR CYCLES & TWO-YEAR PROGRESS CHECK */}
         {activeTab === "send" && (
           <div className="space-y-6">
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3 text-xs">
-                <h2 className="text-sm font-bold text-stone-900">
-                  EYFS &amp; SEND Observations
-                </h2>
-                <form onSubmit={handleAddObservation} className="space-y-2">
+              {/* Connected Assess -> Plan -> Do -> Review Cycle Builder */}
+              <div className="lg:col-span-2 rounded-2xl border border-stone-200/80 bg-white p-5 shadow-xs space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-bold text-stone-900">
+                      Connected Assess → Plan → Do → Review (APDR) Cycles
+                    </h2>
+                    <p className="text-[11px] text-stone-500">
+                      Link observations &amp; parent views directly into ILP
+                      targets, practitioner actions, and reviews.
+                    </p>
+                  </div>
+                  {apdrDueCount > 0 && (
+                    <span className="rounded-full bg-amber-100 border border-amber-300 px-2.5 py-1 text-[11px] font-bold text-amber-950">
+                      {apdrDueCount} Review Reminder(s)
+                    </span>
+                  )}
+                </div>
+
+                <form
+                  onSubmit={handleAddIlp}
+                  className="rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-4 space-y-2.5 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-bold text-emerald-950">
+                      Start New Connected APDR Cycle
+                      {ilpFromCycleId ? " (Continuing from Review)" : ""}
+                    </p>
+                    {ilpFromCycleId && (
+                      <button
+                        type="button"
+                        onClick={() => setIlpFromCycleId(null)}
+                        className="text-[11px] text-stone-500 underline"
+                      >
+                        Clear cycle link
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <select
+                      value={ilpChildId}
+                      onChange={(e) => setIlpChildId(e.target.value)}
+                      className="rounded-xl border border-stone-300 bg-white px-3 py-2"
+                    >
+                      {activeChildrenRoster.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.firstName} {c.lastName}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      value={ilpAreaOfNeed}
+                      onChange={(e) => setIlpAreaOfNeed(e.target.value)}
+                      placeholder="Area of Need (e.g. Communication & Language)"
+                      className="rounded-xl border border-stone-300 bg-white px-3 py-2"
+                    />
+                    <input
+                      type="date"
+                      value={ilpReviewDate}
+                      onChange={(e) => setIlpReviewDate(e.target.value)}
+                      className="rounded-xl border border-stone-300 bg-white px-3 py-2"
+                      title="Target Review Date"
+                    />
+                  </div>
+
                   <select
-                    value={obsChildId}
-                    onChange={(e) => setObsChildId(e.target.value)}
+                    value={ilpLinkedObsId}
+                    onChange={(e) => setIlpLinkedObsId(e.target.value)}
                     className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2"
                   >
-                    {activeChildrenRoster.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.firstName} {c.lastName}
+                    <option value="">
+                      Link Supporting Assessment Observation (Optional)
+                    </option>
+                    {observationsForIlpChild.map((obs) => (
+                      <option key={obs.id} value={obs.id}>
+                        [{obs.createdAt}] {obs.developmentalArea}:{" "}
+                        {obs.whatChildCanDo.slice(0, 65)}
                       </option>
                     ))}
                   </select>
-                  <select
-                    value={obsArea}
-                    onChange={(e) => setObsArea(e.target.value)}
-                    className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2"
-                  >
-                    <option value="Communication & Language">
-                      Communication &amp; Language
-                    </option>
-                    <option value="Personal, Social & Emotional Development">
-                      Personal, Social &amp; Emotional Development
-                    </option>
-                    <option value="Physical Development">
-                      Physical Development
-                    </option>
-                  </select>
-                  <textarea
-                    rows={2}
-                    required
-                    value={obsWhatCanDo}
-                    onChange={(e) => setObsWhatCanDo(e.target.value)}
-                    placeholder="What the child can do..."
-                    className="w-full rounded-xl border border-stone-300 px-3 py-2"
-                  />
-                  <input
-                    type="text"
-                    value={obsNextSteps}
-                    onChange={(e) => setObsNextSteps(e.target.value)}
-                    placeholder="Next steps & scaffold"
-                    className="w-full rounded-xl border border-stone-300 px-3 py-2"
-                  />
-                  <button
-                    type="submit"
-                    className="w-full rounded-xl bg-stone-900 text-white font-semibold py-2"
-                  >
-                    Save Observation
-                  </button>
-                </form>
-                <div className="space-y-2 pt-2">
-                  {childObservations.map((o) => (
-                    <div
-                      key={o.id}
-                      className="rounded-xl border border-stone-200 bg-stone-50 p-2.5"
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <textarea
+                      rows={2}
+                      required
+                      value={ilpAssessSummary}
+                      onChange={(e) => setIlpAssessSummary(e.target.value)}
+                      placeholder="1. ASSESS — Strengths, interests & emerging skills..."
+                      className="rounded-xl border border-stone-300 bg-white px-3 py-2"
+                    />
+                    <textarea
+                      rows={2}
+                      value={ilpParentVoice}
+                      onChange={(e) => setIlpParentVoice(e.target.value)}
+                      placeholder="Parents' Voice at Assess — What have parents noticed at home?"
+                      className="rounded-xl border border-stone-300 bg-white px-3 py-2"
+                    />
+                    <textarea
+                      rows={2}
+                      required
+                      value={ilpTargets}
+                      onChange={(e) => setIlpTargets(e.target.value)}
+                      placeholder="2. PLAN — Identified priorities & ILP target..."
+                      className="rounded-xl border border-stone-300 bg-white px-3 py-2"
+                    />
+                    <textarea
+                      rows={2}
+                      value={ilpDoActions}
+                      onChange={(e) => setIlpDoActions(e.target.value)}
+                      placeholder="3. DO — Daily activities, strategies & practitioner support..."
+                      className="rounded-xl border border-stone-300 bg-white px-3 py-2"
+                    />
+                  </div>
+
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      className="rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-semibold px-4 py-2"
                     >
-                      <p className="font-bold text-stone-900">
-                        {o.developmentalArea}
-                      </p>
-                      <p className="text-stone-700">{o.whatChildCanDo}</p>
-                    </div>
-                  ))}
+                      Save APDR Cycle ✓
+                    </button>
+                  </div>
+                </form>
+
+                {/* Active APDR Cycles List */}
+                <div className="space-y-3">
+                  {ilpPlans.map((plan) => {
+                    const child = childrenRoster.find(
+                      (c) => c.id === plan.childId
+                    );
+                    const rem = evaluateReviewReminder(
+                      plan.reviewDate,
+                      Boolean(plan.review?.date)
+                    );
+                    return (
+                      <div
+                        key={plan.id}
+                        className="rounded-2xl border border-stone-200 bg-stone-50/70 p-4 text-xs space-y-2.5"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setExpandedProfilePlanId(plan.id);
+                                setProfileChildId(plan.childId);
+                              }}
+                              className="font-bold text-stone-900 hover:text-emerald-800 underline decoration-stone-300"
+                            >
+                              {child
+                                ? `${child.firstName} ${child.lastName}`
+                                : "Child"}{" "}
+                              · Cycle #{plan.cycleNumber} ({plan.areaOfNeed})
+                            </button>
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                rem.status === "overdue"
+                                  ? "bg-rose-100 text-rose-900"
+                                  : rem.status === "due_soon"
+                                  ? "bg-amber-100 text-amber-950"
+                                  : "bg-emerald-100 text-emerald-900"
+                              }`}
+                            >
+                              {rem.label}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => openReviewModal(plan)}
+                              className="rounded-lg border border-stone-300 bg-white hover:bg-stone-100 px-2.5 py-1 text-[11px] font-semibold text-stone-800"
+                            >
+                              Update Do / Record Review
+                            </button>
+                            {plan.review?.date && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleStartNextApdrCycleFromReview(plan)
+                                }
+                                className="rounded-lg bg-emerald-800 hover:bg-emerald-900 text-white px-2.5 py-1 text-[11px] font-semibold"
+                              >
+                                Feed into Next Cycle →
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-[11px]">
+                          <div className="rounded-xl bg-white border border-stone-200 p-2.5 space-y-1">
+                            <p className="font-bold text-stone-900">
+                              1. Assess
+                            </p>
+                            <p className="text-stone-600">
+                              {plan.assess?.summary}
+                            </p>
+                            <p className="text-[10px] text-stone-400">
+                              {plan.assess?.date || "—"} ·{" "}
+                              {plan.assess?.practitioner || "Pending"}
+                            </p>
+                          </div>
+                          <div className="rounded-xl bg-white border border-stone-200 p-2.5 space-y-1">
+                            <p className="font-bold text-stone-900">2. Plan</p>
+                            <p className="text-stone-600">
+                              {plan.plan?.targets || plan.targets}
+                            </p>
+                            <p className="text-[10px] text-stone-400">
+                              {plan.plan?.date || "—"} ·{" "}
+                              {plan.plan?.practitioner || "Pending"}
+                            </p>
+                          </div>
+                          <div className="rounded-xl bg-white border border-stone-200 p-2.5 space-y-1">
+                            <p className="font-bold text-stone-900">3. Do</p>
+                            <p className="text-stone-600">
+                              {plan.doStage?.actions || "Pending"}
+                            </p>
+                            <p className="text-[10px] text-stone-400">
+                              {plan.doStage?.date || "—"} ·{" "}
+                              {plan.doStage?.practitioner || "Pending"}
+                            </p>
+                          </div>
+                          <div className="rounded-xl bg-white border border-stone-200 p-2.5 space-y-1">
+                            <p className="font-bold text-stone-900">
+                              4. Review
+                            </p>
+                            <p className="text-stone-600">
+                              {plan.review?.impact || `Due ${plan.reviewDate}`}
+                            </p>
+                            <p className="text-[10px] text-stone-400">
+                              {plan.review?.date || `Due ${plan.reviewDate}`}{" "}
+                              {plan.review?.practitioner
+                                ? `· ${plan.review.practitioner}`
+                                : ""}
+                            </p>
+                          </div>
+                        </div>
+
+                        {Array.isArray(plan.history) &&
+                          plan.history.length > 0 && (
+                            <div className="pt-1">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedApdrAuditIds((prev) => ({
+                                    ...prev,
+                                    [plan.id]: !prev[plan.id],
+                                  }))
+                                }
+                                className="text-[11px] font-semibold text-stone-600 hover:text-stone-900 underline decoration-stone-300"
+                              >
+                                {expandedApdrAuditIds[plan.id]
+                                  ? `Hide Cycle Audit & Amendment Trail (${plan.history.length})`
+                                  : `Show Cycle Audit & Amendment Trail (${plan.history.length})`}
+                              </button>
+                              {expandedApdrAuditIds[plan.id] && (
+                                <div className="mt-2 rounded-xl border border-stone-200 bg-white p-2.5 space-y-1 text-[11px]">
+                                  {plan.history.map((h, idx) => (
+                                    <p key={idx} className="text-stone-700">
+                                      <strong>{h.date}</strong> ·{" "}
+                                      <span className="font-semibold text-emerald-900">
+                                        {h.stage}
+                                      </span>{" "}
+                                      ({h.by}): {h.note}
+                                    </p>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3 text-xs">
-                <h2 className="text-sm font-bold text-stone-900">
-                  SEND ILPs (Assess, Plan, Do, Review)
-                </h2>
-                <form onSubmit={handleAddIlp} className="space-y-2">
-                  <select
-                    value={ilpChildId}
-                    onChange={(e) => setIlpChildId(e.target.value)}
-                    className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2"
+              {/* EYFS Observations & Costed Provisions */}
+              <div className="space-y-6">
+                <div className="rounded-2xl border border-stone-200/80 bg-white p-5 shadow-xs space-y-3">
+                  <h2 className="text-sm font-bold text-stone-900">
+                    EYFS Observations (Evidence)
+                  </h2>
+                  <form
+                    onSubmit={handleAddObservation}
+                    className="space-y-2 text-xs"
                   >
-                    {activeChildrenRoster.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.firstName} {c.lastName}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="text"
-                    value={ilpAreaOfNeed}
-                    onChange={(e) => setIlpAreaOfNeed(e.target.value)}
-                    className="w-full rounded-xl border border-stone-300 px-3 py-2"
-                  />
-                  <textarea
-                    rows={2}
-                    required
-                    value={ilpTargets}
-                    onChange={(e) => setIlpTargets(e.target.value)}
-                    placeholder="SMART APDR Target..."
-                    className="w-full rounded-xl border border-stone-300 px-3 py-2"
-                  />
-                  <button
-                    type="submit"
-                    className="w-full rounded-xl bg-amber-700 text-white font-semibold py-2"
-                  >
-                    Save APDR Target
-                  </button>
-                </form>
-                <div className="space-y-2 pt-2">
-                  {ilpPlans.map((p) => (
-                    <div
-                      key={p.id}
-                      className="rounded-xl border border-amber-200 bg-amber-50/50 p-2.5"
+                    <select
+                      value={obsChildId}
+                      onChange={(e) => setObsChildId(e.target.value)}
+                      className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2"
                     >
-                      <p className="font-bold text-amber-950">
-                        [{p.apdrStage}] {p.areaOfNeed}
-                      </p>
-                      <p className="text-stone-800">{p.targets}</p>
-                    </div>
-                  ))}
+                      {activeChildrenRoster.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.firstName} {c.lastName}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={obsArea}
+                      onChange={(e) => setObsArea(e.target.value)}
+                      className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2"
+                    >
+                      {PRIME_DEVELOPMENTAL_AREAS.map((area) => (
+                        <option key={area} value={area}>
+                          {area}
+                        </option>
+                      ))}
+                      <option value="Literacy">Literacy</option>
+                      <option value="Mathematics">Mathematics</option>
+                    </select>
+                    <textarea
+                      rows={2}
+                      required
+                      value={obsWhatCanDo}
+                      onChange={(e) => setObsWhatCanDo(e.target.value)}
+                      placeholder="What can the child do now?"
+                      className="w-full rounded-xl border border-stone-300 px-3 py-2"
+                    />
+                    <input
+                      type="text"
+                      value={obsNextSteps}
+                      onChange={(e) => setObsNextSteps(e.target.value)}
+                      placeholder="Suggested next steps"
+                      className="w-full rounded-xl border border-stone-300 px-3 py-2"
+                    />
+                    <input
+                      type="text"
+                      value={obsParentVoice}
+                      onChange={(e) => setObsParentVoice(e.target.value)}
+                      placeholder="Parent/carer comment (Optional)"
+                      className="w-full rounded-xl border border-stone-300 px-3 py-2"
+                    />
+                    <button
+                      type="submit"
+                      className="w-full rounded-xl bg-stone-900 text-white font-semibold py-2"
+                    >
+                      Save Observation ✓
+                    </button>
+                  </form>
                 </div>
-              </div>
 
-              <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3 text-xs">
-                <h2 className="text-sm font-bold text-stone-900">
-                  Costed Provision (EYPP £1.15/hr · DAF £975/yr)
-                </h2>
-                <form onSubmit={handleAddProvision} className="space-y-2">
-                  <select
-                    value={provChildId}
-                    onChange={(e) => setProvChildId(e.target.value)}
-                    className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2"
+                <div className="rounded-2xl border border-stone-200/80 bg-white p-5 shadow-xs space-y-3">
+                  <h2 className="text-sm font-bold text-stone-900">
+                    Costed SEND / EYPP / DAF Provision
+                  </h2>
+                  <form
+                    onSubmit={handleAddProvision}
+                    className="space-y-2 text-xs"
                   >
-                    {activeChildrenRoster.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.firstName} {c.lastName}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="text"
-                    required
-                    value={provIntervention}
-                    onChange={(e) => setProvIntervention(e.target.value)}
-                    placeholder="Specialist Intervention / Resource"
-                    className="w-full rounded-xl border border-stone-300 px-3 py-2"
-                  />
-                  <input
-                    type="number"
-                    value={provCost}
-                    onChange={(e) => setProvCost(e.target.value)}
-                    placeholder="Allocated Cost (£)"
-                    className="w-full rounded-xl border border-stone-300 px-3 py-2"
-                  />
-                  <button
-                    type="submit"
-                    className="w-full rounded-xl bg-emerald-700 text-white font-semibold py-2"
-                  >
-                    Record Costed Provision
-                  </button>
-                </form>
-                <div className="space-y-2 pt-2">
-                  {provisions.map((pr) => (
-                    <div
-                      key={pr.id}
-                      className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-2.5"
+                    <select
+                      value={provChildId}
+                      onChange={(e) => setProvChildId(e.target.value)}
+                      className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2"
                     >
-                      <p className="font-bold text-emerald-950">
-                        {pr.childName} — {currency}
-                        {pr.costAllocated}
-                      </p>
-                      <p className="text-stone-700">{pr.intervention}</p>
-                    </div>
-                  ))}
+                      {activeChildrenRoster.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.firstName} {c.lastName}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      required
+                      value={provIntervention}
+                      onChange={(e) => setProvIntervention(e.target.value)}
+                      placeholder="Intervention / resource"
+                      className="w-full rounded-xl border border-stone-300 px-3 py-2"
+                    />
+                    <input
+                      type="number"
+                      step="1"
+                      value={provCost}
+                      onChange={(e) => setProvCost(e.target.value)}
+                      placeholder={`Cost (${currency})`}
+                      className="w-full rounded-xl border border-stone-300 px-3 py-2"
+                    />
+                    <button
+                      type="submit"
+                      className="w-full rounded-xl bg-emerald-800 text-white font-semibold py-2"
+                    >
+                      Record Costed Provision ✓
+                    </button>
+                  </form>
+                  <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                    {provisions.map((pr) => (
+                      <div
+                        key={pr.id}
+                        className="rounded-xl border border-stone-200 bg-stone-50 p-2.5 text-xs"
+                      >
+                        <p className="font-bold text-stone-900">
+                          {pr.childName} · {currency}
+                          {Number(pr.costAllocated || 0).toFixed(2)}
+                        </p>
+                        <p className="text-stone-600">{pr.intervention}</p>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               </div>
             </div>
 
-            <div className="rounded-2xl border border-stone-200/80 bg-white p-5 shadow-xs space-y-4">
-              <h2 className="text-sm font-bold text-stone-900">
-                Progress Check at Age Two (24–36 Months)
-              </h2>
-
-              <form
-                onSubmit={handleSaveTwoYearCheck}
-                className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs"
-              >
-                <select
-                  value={twoYearChildId}
-                  onChange={(e) => setTwoYearChildId(e.target.value)}
-                  className="rounded-xl border border-stone-300 bg-white px-3 py-2"
-                >
-                  {activeChildrenRoster.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.firstName} {c.lastName}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="date"
-                  value={twoYearHvReviewDate}
-                  onChange={(e) => setTwoYearHvReviewDate(e.target.value)}
-                  className="rounded-xl border border-stone-300 px-3 py-2"
-                  title="Health Visitor Integrated Review Date"
-                />
-                <textarea
-                  rows={2}
-                  required
-                  value={twoYearCommSummary}
-                  onChange={(e) => setTwoYearCommSummary(e.target.value)}
-                  placeholder="Communication & Language summary..."
-                  className="rounded-xl border border-stone-300 px-3 py-2"
-                />
-                <textarea
-                  rows={2}
-                  required
-                  value={twoYearPsedSummary}
-                  onChange={(e) => setTwoYearPsedSummary(e.target.value)}
-                  placeholder="Personal, Social & Emotional Development summary..."
-                  className="rounded-xl border border-stone-300 px-3 py-2"
-                />
-                <textarea
-                  rows={2}
-                  required
-                  value={twoYearPhysSummary}
-                  onChange={(e) => setTwoYearPhysSummary(e.target.value)}
-                  placeholder="Physical Development summary..."
-                  className="md:col-span-2 rounded-xl border border-stone-300 px-3 py-2"
-                />
-                <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-2">
-                  <label className="flex items-center gap-1.5 font-medium text-stone-700">
-                    <input
-                      type="checkbox"
-                      checked={twoYearParentShared}
-                      onChange={(e) => setTwoYearParentShared(e.target.checked)}
-                    />
-                    Shared written summary with parent/carer
-                  </label>
-                  <button
-                    type="submit"
-                    className="rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-semibold px-4 py-2"
-                  >
-                    Save Progress Check ✓
-                  </button>
+            {/* Two-Year Progress Check & Dedicated Parents' Voice */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+              <div className="lg:col-span-3 rounded-2xl border border-stone-200/80 bg-white p-5 shadow-xs space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-bold text-stone-900">
+                      Progress Check at Age Two &amp; Parents&apos; Voice (24–36
+                      Months)
+                    </h2>
+                    <p className="text-[11px] text-stone-500">
+                      Capture home insights first so Parents&apos; Voice informs
+                      the Prime Areas summary &amp; ILP.
+                    </p>
+                  </div>
                 </div>
-              </form>
 
-              {twoYearChecks.length > 0 && (
-                <div className="space-y-2 pt-2 border-t border-stone-100">
-                  {twoYearChecks.map((chk) => (
-                    <div
-                      key={chk.id}
-                      className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs space-y-0.5"
-                    >
-                      <p className="font-bold text-stone-900">
-                        {chk.childName} · {chk.createdAt}
-                      </p>
-                      <p className="text-stone-700">{chk.primeSummary}</p>
-                      <p className="text-[11px] text-emerald-800 font-medium">
-                        {chk.hvLink}
-                      </p>
+                {selectedTwoYearChildAgeMonths !== null &&
+                  (selectedTwoYearChildAgeMonths < 24 ||
+                    selectedTwoYearChildAgeMonths > 36) && (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-[11px] text-amber-950">
+                      Advisory: Selected child is currently{" "}
+                      <strong>{selectedTwoYearChildAgeMonths} months old</strong>{" "}
+                      (EYFS Two-Year Progress Check is typically completed
+                      between 24 and 36 months).
                     </div>
-                  ))}
-                </div>
-              )}
+                  )}
+
+                <form
+                  onSubmit={handleSaveTwoYearCheck}
+                  className="space-y-4 text-xs"
+                >
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <select
+                      value={twoYearChildId}
+                      onChange={(e) => setTwoYearChildId(e.target.value)}
+                      className="rounded-xl border border-stone-300 bg-white px-3 py-2"
+                    >
+                      {activeChildrenRoster.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.firstName} {c.lastName}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="date"
+                      value={twoYearHvReviewDate}
+                      onChange={(e) => setTwoYearHvReviewDate(e.target.value)}
+                      className="rounded-xl border border-stone-300 px-3 py-2"
+                      title="Health Visitor Integrated Review Date"
+                    />
+                  </div>
+
+                  {/* Dedicated Parents' Voice Section */}
+                  <div className="rounded-2xl border border-emerald-200/90 bg-emerald-50/40 p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="font-bold text-emerald-950">
+                        Section A — Parents&apos; Voice (Informing the
+                        Assessment)
+                      </p>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setTwoYearParentStatus("contributed")}
+                          className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+                            twoYearParentStatus === "contributed"
+                              ? "bg-emerald-800 text-white"
+                              : "bg-white border border-stone-300 text-stone-700"
+                          }`}
+                        >
+                          Parent Contributed
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTwoYearParentStatus("awaiting")}
+                          className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+                            twoYearParentStatus === "awaiting"
+                              ? "bg-amber-700 text-white"
+                              : "bg-white border border-stone-300 text-stone-700"
+                          }`}
+                        >
+                          Not Yet Contributed
+                        </button>
+                      </div>
+                    </div>
+
+                    {twoYearParentStatus === "awaiting" ? (
+                      <p className="rounded-xl bg-amber-50 border border-amber-200 p-2.5 text-amber-950">
+                        This check will be flagged as{" "}
+                        <strong>Parents&apos; Voice Pending</strong> so staff
+                        can track and log follow-up invitations.
+                      </p>
+                    ) : (
+                      <>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <input
+                            type="text"
+                            value={twoYearParentName}
+                            onChange={(e) =>
+                              setTwoYearParentName(e.target.value)
+                            }
+                            placeholder="Parent / Carer Name (Attribution)"
+                            className="rounded-xl border border-stone-300 bg-white px-3 py-2"
+                          />
+                          <select
+                            value={twoYearParentMethod}
+                            onChange={(e) =>
+                              setTwoYearParentMethod(e.target.value)
+                            }
+                            className="rounded-xl border border-stone-300 bg-white px-3 py-2"
+                          >
+                            <option value="Parent direct comment">
+                              Parent direct comment
+                            </option>
+                            <option value="Conversation recorded by practitioner">
+                              Conversation recorded by practitioner
+                            </option>
+                          </select>
+                          <input
+                            type="date"
+                            value={twoYearParentDate}
+                            onChange={(e) =>
+                              setTwoYearParentDate(e.target.value)
+                            }
+                            className="rounded-xl border border-stone-300 bg-white px-3 py-2"
+                          />
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-semibold text-stone-700 text-[11px]">
+                            Link to Prime Areas:
+                          </span>
+                          {PRIME_DEVELOPMENTAL_AREAS.map((area) => {
+                            const active = twoYearParentAreas.includes(area);
+                            return (
+                              <button
+                                key={area}
+                                type="button"
+                                onClick={() =>
+                                  setTwoYearParentAreas((prev) =>
+                                    active
+                                      ? prev.filter((a) => a !== area)
+                                      : [...prev, area]
+                                  )
+                                }
+                                className={`rounded-lg px-2 py-1 text-[11px] font-semibold ${
+                                  active
+                                    ? "bg-emerald-800 text-white"
+                                    : "bg-white border border-stone-300 text-stone-700"
+                                }`}
+                              >
+                                {area}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                          {PARENTS_VOICE_PROMPTS.map((prompt) => (
+                            <div key={prompt.key} className="space-y-1">
+                              <label className="block font-semibold text-stone-700 text-[11px]">
+                                {prompt.label}
+                              </label>
+                              <input
+                                type="text"
+                                value={twoYearParentAnswers[prompt.key] || ""}
+                                onChange={(e) =>
+                                  setTwoYearParentAnswers((prev) => ({
+                                    ...prev,
+                                    [prompt.key]: e.target.value,
+                                  }))
+                                }
+                                placeholder={prompt.placeholder}
+                                className="w-full rounded-xl border border-stone-300 bg-white px-3 py-1.5"
+                              />
+                            </div>
+                          ))}
+                        </div>
+
+                        <div>
+                          <label className="block font-semibold text-emerald-950 text-[11px] mb-1">
+                            How have parents&apos; views influenced this
+                            assessment &amp; ILP?
+                          </label>
+                          <textarea
+                            rows={2}
+                            value={twoYearParentInfluence}
+                            onChange={(e) =>
+                              setTwoYearParentInfluence(e.target.value)
+                            }
+                            placeholder="Record how home insights shaped identified priorities, strategies or ILP targets..."
+                            className="w-full rounded-xl border border-emerald-300 bg-white px-3 py-2"
+                          />
+                        </div>
+                      </>
+                    )}
+                  </div>
+
+                  {/* Section B: EYFS Prime Areas & DfE Statutory Summary */}
+                  <div className="space-y-2.5">
+                    <p className="font-bold text-stone-900">
+                      Section B — Prime Areas Summary &amp; Planned Strategies
+                    </p>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                      <textarea
+                        rows={2}
+                        required
+                        value={twoYearCommSummary}
+                        onChange={(e) => setTwoYearCommSummary(e.target.value)}
+                        placeholder="Communication & Language — strengths & current development..."
+                        className="rounded-xl border border-stone-300 px-3 py-2"
+                      />
+                      <textarea
+                        rows={2}
+                        required
+                        value={twoYearPsedSummary}
+                        onChange={(e) => setTwoYearPsedSummary(e.target.value)}
+                        placeholder="Personal, Social & Emotional Development — strengths & current development..."
+                        className="rounded-xl border border-stone-300 px-3 py-2"
+                      />
+                      <textarea
+                        rows={2}
+                        required
+                        value={twoYearPhysSummary}
+                        onChange={(e) => setTwoYearPhysSummary(e.target.value)}
+                        placeholder="Physical Development — strengths & current development..."
+                        className="md:col-span-2 rounded-xl border border-stone-300 px-3 py-2"
+                      />
+                      <textarea
+                        rows={2}
+                        value={twoYearLessThanExpected}
+                        onChange={(e) =>
+                          setTwoYearLessThanExpected(e.target.value)
+                        }
+                        placeholder="Areas where progress is less than expected (if any)..."
+                        className="rounded-xl border border-stone-300 px-3 py-2"
+                      />
+                      <textarea
+                        rows={2}
+                        value={twoYearDelayConcerns}
+                        onChange={(e) =>
+                          setTwoYearDelayConcerns(e.target.value)
+                        }
+                        placeholder="Any concerns about possible developmental delay / SEND..."
+                        className="rounded-xl border border-stone-300 px-3 py-2"
+                      />
+                      <textarea
+                        rows={2}
+                        value={twoYearPlannedStrategies}
+                        onChange={(e) =>
+                          setTwoYearPlannedStrategies(e.target.value)
+                        }
+                        placeholder="Planned strategies & agreed actions to support progress at nursery & home..."
+                        className="md:col-span-2 rounded-xl border border-stone-300 px-3 py-2"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <label className="flex items-center gap-1.5 font-medium text-stone-700">
+                      <input
+                        type="checkbox"
+                        checked={twoYearParentShared}
+                        onChange={(e) =>
+                          setTwoYearParentShared(e.target.checked)
+                        }
+                      />
+                      Shared written summary with parent/carer
+                    </label>
+                    <button
+                      type="submit"
+                      className="rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-semibold px-4 py-2"
+                    >
+                      Save Two-Year Progress Check ✓
+                    </button>
+                  </div>
+                </form>
+
+                {twoYearChecks.length > 0 && (
+                  <div className="space-y-2.5 pt-3 border-t border-stone-100">
+                    <p className="text-xs font-bold text-stone-800">
+                      Completed Two-Year Progress Checks ({twoYearChecks.length}
+                      )
+                    </p>
+                    {twoYearChecks.map((chk) => {
+                      const pvPending =
+                        chk.parentsVoice?.status !== "contributed";
+                      return (
+                        <div
+                          key={chk.id}
+                          className="rounded-xl border border-stone-200 bg-stone-50 p-3.5 text-xs space-y-1.5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="font-bold text-stone-900">
+                                {chk.childName} · {chk.completedDate}
+                              </p>
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                  pvPending
+                                    ? "bg-amber-100 text-amber-950"
+                                    : "bg-emerald-100 text-emerald-900"
+                                }`}
+                              >
+                                {pvPending
+                                  ? "Parents' Voice Pending"
+                                  : `Parents' Voice: ${chk.parentsVoice.contributorName}`}
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {pvPending && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleLogParentsVoiceFollowUp(chk.id)
+                                  }
+                                  className="rounded-lg bg-amber-700 hover:bg-amber-800 text-white px-2.5 py-1 text-[11px] font-semibold"
+                                >
+                                  Log Follow-Up
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setViewingTwoYearCheckId(chk.id)}
+                                className="rounded-lg border border-stone-300 bg-white hover:bg-stone-100 px-2.5 py-1 text-[11px] font-semibold text-stone-800"
+                              >
+                                View / Share Report
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleFeedTwoYearCheckToApdr(chk)
+                                }
+                                className="rounded-lg bg-emerald-800 hover:bg-emerald-900 text-white px-2.5 py-1 text-[11px] font-semibold"
+                              >
+                                Link to APDR →
+                              </button>
+                            </div>
+                          </div>
+                          <p className="text-stone-700">{chk.primeSummary}</p>
+                          {chk.parentsVoice?.influenceOnAssessmentAndIlp && (
+                            <p className="text-[11px] text-emerald-900">
+                              <strong>Parents&apos; Influence:</strong>{" "}
+                              {chk.parentsVoice.influenceOnAssessmentAndIlp}
+                            </p>
+                          )}
+                          <p className="text-[11px] text-stone-500">
+                            {chk.hvLink}
+                            {chk.parentsVoice?.followUps?.length > 0
+                              ? ` · Follow-ups logged: ${chk.parentsVoice.followUps.length}`
+                              : ""}
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}
 
-        {/* TAB 4: FAMILIES, ITEMISED FUNDED INVOICES & DIGEST */}
+        {/* TAB 4: FAMILIES, INVOICES & DIGEST */}
         {activeTab === "family" && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <div className="rounded-2xl border border-stone-200/80 bg-white p-5 shadow-xs space-y-4">
@@ -4358,13 +6366,11 @@ export default function App() {
             </div>
 
             <div className="rounded-2xl border border-stone-200/80 bg-white p-5 shadow-xs space-y-4">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Icon name="card" className="h-4 w-4 text-emerald-700" />
-                  <h2 className="text-sm font-bold text-stone-900">
-                    Funded &amp; TFC Invoices
-                  </h2>
-                </div>
+              <div className="flex items-center gap-2">
+                <Icon name="card" className="h-4 w-4 text-emerald-700" />
+                <h2 className="text-sm font-bold text-stone-900">
+                  Funded &amp; TFC Invoices
+                </h2>
               </div>
 
               <form onSubmit={handleCreateInvoice} className="space-y-2.5">
@@ -4484,7 +6490,7 @@ export default function App() {
                     </p>
                     <div className="flex items-center justify-between pt-1">
                       <span className="font-bold text-stone-900">
-                        Net Parent Balance Due: {currency}
+                        Net Due: {currency}
                         {inv.netDue.toFixed(2)}
                       </span>
                       {inv.status !== "Paid" && (
@@ -4616,71 +6622,233 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB 4B: DEDICATED PARENT / GUARDIAN PORTAL */}
+        {/* TAB 4B: PARENT PORTAL */}
         {activeTab === "guardian_portal" && (
           <div className="space-y-6">
-            <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-5 flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <span className="inline-block rounded-full bg-amber-200/80 px-2.5 py-0.5 text-[10px] font-bold uppercase text-amber-950">
-                  Parent &amp; Guardian Home View
-                </span>
-                <h2 className="text-base font-bold text-stone-900 mt-1">
-                  Welcome, {currentUser.name} · {activeSetting.name}
-                </h2>
-                <p className="text-xs text-stone-600">
-                  Manage your child&apos;s 4-digit Collection PIN and view
-                  today&apos;s care feed.
-                </p>
-              </div>
+            <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-5">
+              <h2 className="text-base font-bold text-stone-900">
+                Welcome, {currentUser.name} · {activeSetting.name}
+              </h2>
+              <p className="text-xs text-stone-600 mt-1">
+                Manage your child&apos;s 4-digit Collection PIN, share your{" "}
+                <strong>Parents&apos; Voice</strong> on active learning plans,
+                and contribute directly to the{" "}
+                <strong>Two-Year Progress Check</strong>.
+              </p>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {guardianChildren.map((gc) => (
-                <div
-                  key={gc.id}
-                  className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3"
-                >
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-bold text-stone-900">
-                      {gc.firstName} {gc.lastName}
-                    </h3>
-                    <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-xs font-semibold text-emerald-900">
-                      {checkedInChildIds.includes(gc.id)
-                        ? "Signed In Today ✓"
-                        : "Not Signed In"}
-                    </span>
+            {guardianChildren.map((gc) => {
+              const childPlans = ilpPlans.filter((p) => p.childId === gc.id);
+              const existingTwoYear = twoYearChecks.find(
+                (c) => c.childId === gc.id
+              );
+              return (
+                <div key={gc.id} className="space-y-6">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3">
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-sm font-bold text-stone-900">
+                          {gc.firstName} {gc.lastName}
+                        </h3>
+                        <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-xs font-semibold text-emerald-900">
+                          {checkedInChildIds.includes(gc.id)
+                            ? "Signed In Today ✓"
+                            : "Not Signed In"}
+                        </span>
+                      </div>
+                      <p className="text-xs text-stone-600">
+                        Allergies: <strong>{gc.allergies}</strong> · Funding
+                        Code: <strong>{gc.fundingCode}</strong>
+                      </p>
+                      <form
+                        onSubmit={(e) => handleGuardianRotatePin(e, gc.id)}
+                        className="flex items-center gap-2 pt-1"
+                      >
+                        <input
+                          type="password"
+                          inputMode="numeric"
+                          maxLength={4}
+                          value={guardianNewPin}
+                          onChange={(e) => setGuardianNewPin(e.target.value)}
+                          placeholder="New 4-digit PIN"
+                          className="rounded-xl border border-stone-300 px-3 py-1.5 text-xs font-mono w-36"
+                        />
+                        <button
+                          type="submit"
+                          className="rounded-xl bg-stone-900 text-white px-3 py-1.5 text-xs font-semibold"
+                        >
+                          Update Collection PIN
+                        </button>
+                      </form>
+                    </div>
+
+                    {/* Direct Parents' Voice on Active APDR Cycle */}
+                    <div className="rounded-2xl border border-emerald-200/80 bg-white p-5 shadow-sm space-y-3 text-xs">
+                      <div>
+                        <h3 className="text-sm font-bold text-stone-900">
+                          Share Parents&apos; Voice on Learning Plan (APDR)
+                        </h3>
+                        <p className="text-[11px] text-stone-500">
+                          Your dated contribution feeds straight into{" "}
+                          {gc.firstName}&apos;s Assess–Plan–Do–Review record.
+                        </p>
+                      </div>
+
+                      {childPlans.length === 0 ? (
+                        <p className="rounded-xl bg-stone-50 border border-stone-200 p-3 text-stone-600">
+                          No active APDR learning plans yet for {gc.firstName}.
+                        </p>
+                      ) : (
+                        <form
+                          onSubmit={(e) => handleGuardianSubmitApdrVoice(e, gc)}
+                          className="space-y-2.5"
+                        >
+                          <select
+                            value={guardianApdrPlanId || childPlans[0].id}
+                            onChange={(e) =>
+                              setGuardianApdrPlanId(e.target.value)
+                            }
+                            className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2"
+                          >
+                            {childPlans.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                Cycle #{p.cycleNumber} · {p.areaOfNeed} (
+                                {p.apdrStage})
+                              </option>
+                            ))}
+                          </select>
+                          <div className="rounded-xl bg-emerald-50/50 border border-emerald-200/70 p-2.5 text-[11px] text-stone-700">
+                            <strong>Current Target:</strong>{" "}
+                            {(
+                              childPlans.find(
+                                (p) =>
+                                  p.id ===
+                                  (guardianApdrPlanId || childPlans[0].id)
+                              ) || childPlans[0]
+                            ).plan?.targets || childPlans[0].targets}
+                          </div>
+                          <textarea
+                            rows={2}
+                            required
+                            value={guardianApdrVoiceText}
+                            onChange={(e) =>
+                              setGuardianApdrVoiceText(e.target.value)
+                            }
+                            placeholder={`What have you noticed ${gc.firstName} doing at home recently?`}
+                            className="w-full rounded-xl border border-stone-300 px-3 py-2"
+                          />
+                          <button
+                            type="submit"
+                            className="w-full rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-semibold py-2"
+                          >
+                            Submit Parents&apos; Voice Update ✓
+                          </button>
+                        </form>
+                      )}
+                    </div>
                   </div>
-                  <p className="text-xs text-stone-600">
-                    Allergies: <strong>{gc.allergies}</strong> · Funding Code:{" "}
-                    <strong>{gc.fundingCode}</strong>
-                  </p>
-                  <form
-                    onSubmit={(e) => handleGuardianRotatePin(e, gc.id)}
-                    className="flex items-center gap-2 pt-1"
-                  >
-                    <input
-                      type="password"
-                      inputMode="numeric"
-                      maxLength={4}
-                      value={guardianNewPin}
-                      onChange={(e) => setGuardianNewPin(e.target.value)}
-                      placeholder="New 4-digit PIN"
-                      className="rounded-xl border border-stone-300 px-3 py-1.5 text-xs font-mono w-36"
-                    />
-                    <button
-                      type="submit"
-                      className="rounded-xl bg-stone-900 text-white px-3 py-1.5 text-xs font-semibold"
+
+                  {/* Direct Two-Year Progress Check Parents' Voice Form */}
+                  <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-4 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-bold text-stone-900">
+                          Two-Year Progress Check — Parents&apos; Voice
+                        </h3>
+                        <p className="text-[11px] text-stone-500">
+                          Share what you know about {gc.firstName} at home so
+                          your views shape the assessment &amp; next steps.
+                        </p>
+                      </div>
+                      {existingTwoYear && (
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                            existingTwoYear.parentsVoice?.status ===
+                            "contributed"
+                              ? "bg-emerald-100 text-emerald-900"
+                              : "bg-amber-100 text-amber-950"
+                          }`}
+                        >
+                          {existingTwoYear.parentsVoice?.status ===
+                          "contributed"
+                            ? `Submitted ${existingTwoYear.parentsVoice.dateRecorded} ✓`
+                            : "Your Input Requested"}
+                        </span>
+                      )}
+                    </div>
+
+                    <form
+                      onSubmit={(e) => handleGuardianSubmitTwoYearVoice(e, gc)}
+                      className="space-y-3"
                     >
-                      Update Collection PIN
-                    </button>
-                  </form>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-semibold text-stone-700 text-[11px]">
+                          Related Areas:
+                        </span>
+                        {PRIME_DEVELOPMENTAL_AREAS.map((area) => {
+                          const active = guardianTwoYearAreas.includes(area);
+                          return (
+                            <button
+                              key={area}
+                              type="button"
+                              onClick={() =>
+                                setGuardianTwoYearAreas((prev) =>
+                                  active
+                                    ? prev.filter((a) => a !== area)
+                                    : [...prev, area]
+                                )
+                              }
+                              className={`rounded-lg px-2 py-1 text-[11px] font-semibold ${
+                                active
+                                  ? "bg-emerald-800 text-white"
+                                  : "bg-stone-100 text-stone-700"
+                              }`}
+                            >
+                              {area}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                        {PARENTS_VOICE_PROMPTS.map((prompt) => (
+                          <div key={prompt.key} className="space-y-1">
+                            <label className="block font-semibold text-stone-700 text-[11px]">
+                              {prompt.label}
+                            </label>
+                            <input
+                              type="text"
+                              value={guardianTwoYearAnswers[prompt.key] || ""}
+                              onChange={(e) =>
+                                setGuardianTwoYearAnswers((prev) => ({
+                                  ...prev,
+                                  [prompt.key]: e.target.value,
+                                }))
+                              }
+                              placeholder={prompt.placeholder}
+                              className="w-full rounded-xl border border-stone-300 px-3 py-1.5"
+                            />
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="flex justify-end">
+                        <button
+                          type="submit"
+                          className="rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-semibold px-4 py-2"
+                        >
+                          Submit Two-Year Check Parents&apos; Voice ✓
+                        </button>
+                      </div>
+                    </form>
+                  </div>
                 </div>
-              ))}
-            </div>
+              );
+            })}
           </div>
         )}
 
-        {/* TAB 4C: BANK STAFF COVER MARKETPLACE */}
+        {/* TAB 4C: BANK STAFF COVER */}
         {activeTab === "bank_cover" && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <form
@@ -4759,343 +6927,327 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB 5: DSL SAFEGUARDING VAULT, SCR (SEPT 2026) & AI DPIA */}
+        {/* TAB 5: DSL VAULT, SCR & AUDIT TRAIL */}
         {activeTab === "safeguarding" && (
-          <div className="space-y-6">
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              <div className="rounded-2xl border border-stone-200/80 bg-white p-5 shadow-xs space-y-4">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-sm font-bold text-stone-900 flex items-center gap-1.5">
-                    <Icon name="lock" className="h-4 w-4 text-rose-700" />
-                    DSL Vault
-                  </h2>
-                </div>
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div className="rounded-2xl border border-stone-200/80 bg-white p-5 shadow-xs space-y-4">
+              <h2 className="text-sm font-bold text-stone-900 flex items-center gap-1.5">
+                <Icon name="lock" className="h-4 w-4 text-rose-700" />
+                DSL Vault
+              </h2>
 
-                {!canAccessSafeguardingVault ? (
-                  <p className="rounded-xl bg-stone-100 p-3 text-xs text-stone-700">
-                    Restricted to DSL &amp; Site Owner accounts.
-                  </p>
-                ) : (
-                  <>
-                    <form
-                      onSubmit={handleSaveSafeguardingRecord}
-                      className="space-y-2.5 text-xs"
+              {!canAccessSafeguardingVault ? (
+                <p className="rounded-xl bg-stone-100 p-3 text-xs text-stone-700">
+                  Restricted to DSL &amp; Site Owner accounts.
+                </p>
+              ) : (
+                <>
+                  <form
+                    onSubmit={handleSaveSafeguardingRecord}
+                    className="space-y-2.5 text-xs"
+                  >
+                    <select
+                      value={sgRecordCategory}
+                      onChange={(e) => setSgRecordCategory(e.target.value)}
+                      className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2"
                     >
-                      <select
-                        value={sgRecordCategory}
-                        onChange={(e) => setSgRecordCategory(e.target.value)}
-                        className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2"
-                      >
-                        <option value="child_welfare">
-                          Child Welfare / Concern
-                        </option>
-                        <option value="staff_allegation_2026">
-                          Staff / Volunteer Allegation of Harm
-                        </option>
-                      </select>
+                      <option value="child_welfare">
+                        Child Welfare / Concern
+                      </option>
+                      <option value="staff_allegation_2026">
+                        Staff / Volunteer Allegation of Harm
+                      </option>
+                    </select>
 
-                      <input
-                        type="text"
-                        required
-                        value={sgInitials}
-                        onChange={(e) => setSgInitials(e.target.value)}
-                        placeholder={
-                          sgRecordCategory === "staff_allegation_2026"
-                            ? "Child initials affected"
-                            : "Child initials"
-                        }
-                        className="w-full rounded-xl border border-stone-300 px-3 py-2"
-                      />
+                    <input
+                      type="text"
+                      required
+                      value={sgInitials}
+                      onChange={(e) => setSgInitials(e.target.value)}
+                      placeholder="Child initials"
+                      className="w-full rounded-xl border border-stone-300 px-3 py-2"
+                    />
 
-                      {sgRecordCategory === "staff_allegation_2026" ? (
-                        <>
-                          <input
-                            type="text"
-                            required
-                            value={sgAllegationSubject}
-                            onChange={(e) =>
-                              setSgAllegationSubject(e.target.value)
-                            }
-                            placeholder="Person subject of allegation"
-                            className="w-full rounded-xl border border-rose-300 bg-rose-50/40 px-3 py-2"
-                          />
-                          <div>
-                            <label className="block text-[10px] font-semibold text-rose-900 mb-0.5">
-                              Date Ofsted &amp; LADO Notified
-                            </label>
-                            <input
-                              type="date"
-                              value={sgOfstedNotifiedDate}
-                              onChange={(e) =>
-                                setSgOfstedNotifiedDate(e.target.value)
-                              }
-                              className="w-full rounded-xl border border-stone-300 px-3 py-1.5"
-                            />
-                          </div>
-                        </>
-                      ) : (
+                    {sgRecordCategory === "staff_allegation_2026" ? (
+                      <>
                         <input
                           type="text"
-                          value={sgZone}
-                          onChange={(e) => setSgZone(e.target.value)}
-                          placeholder="Injury / body location"
-                          className="w-full rounded-xl border border-stone-300 px-3 py-2"
+                          required
+                          value={sgAllegationSubject}
+                          onChange={(e) =>
+                            setSgAllegationSubject(e.target.value)
+                          }
+                          placeholder="Person subject of allegation"
+                          className="w-full rounded-xl border border-rose-300 bg-rose-50/40 px-3 py-2"
                         />
-                      )}
-
-                      <textarea
-                        rows={3}
-                        required
-                        value={sgNote}
-                        onChange={(e) => setSgNote(e.target.value)}
-                        placeholder="Factual chronology & DSL actions..."
+                        <input
+                          type="date"
+                          value={sgOfstedNotifiedDate}
+                          onChange={(e) =>
+                            setSgOfstedNotifiedDate(e.target.value)
+                          }
+                          className="w-full rounded-xl border border-stone-300 px-3 py-1.5"
+                        />
+                      </>
+                    ) : (
+                      <input
+                        type="text"
+                        value={sgZone}
+                        onChange={(e) => setSgZone(e.target.value)}
+                        placeholder="Injury / body location"
                         className="w-full rounded-xl border border-stone-300 px-3 py-2"
                       />
-                      <button
-                        type="submit"
-                        className="w-full rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-semibold py-2"
-                      >
-                        Save Restricted DSL Record ✓
-                      </button>
-                    </form>
+                    )}
 
-                    <div className="space-y-2 pt-1 max-h-64 overflow-y-auto">
-                      {safeguardingRecords.map((sr) => (
-                        <div
-                          key={sr.id}
-                          className="rounded-xl border border-rose-200 bg-rose-50/60 p-3 text-xs space-y-1"
-                        >
-                          <p className="font-bold text-rose-950">
-                            {sr.category === "staff_allegation_2026"
-                              ? `Allegation of Harm (2026): ${sr.allegationSubject}`
-                              : `Child Welfare: ${sr.initials}`}
-                          </p>
-                          <p className="text-stone-800">{sr.note}</p>
-                          {sr.ofstedNotifiedDate && (
-                            <p className="text-[11px] font-semibold text-emerald-900">
-                              Ofsted/LADO Notified: {sr.ofstedNotifiedDate} ✓
-                            </p>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  </>
-                )}
-              </div>
-
-              <div className="rounded-2xl border border-stone-200/80 bg-white p-5 shadow-xs space-y-4">
-                <div>
-                  <h2 className="text-sm font-bold text-stone-900 flex items-center gap-2">
-                    <Icon name="shield" className="h-4 w-4 text-emerald-700" />
-                    Single Central Record (SCR)
-                  </h2>
-                </div>
-
-                {canAccessSafeguardingVault && (
-                  <form onSubmit={handleAddScrEntry} className="space-y-2 text-xs">
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <input
-                        type="text"
-                        required
-                        value={newScrStaffName}
-                        onChange={(e) => setNewScrStaffName(e.target.value)}
-                        placeholder="Full Name"
-                        className="rounded-xl border border-stone-300 px-2.5 py-1.5"
-                      />
-                      <select
-                        value={newScrPersonType}
-                        onChange={(e) => setNewScrPersonType(e.target.value)}
-                        className="rounded-xl border border-stone-300 bg-white px-2.5 py-1.5"
-                      >
-                        <option value="Paid Staff">Paid Staff</option>
-                        <option value="Volunteer (2026 DBS)">
-                          Volunteer (Sept 2026 DBS)
-                        </option>
-                        <option value="Bank / Agency">Bank / Agency</option>
-                      </select>
-                    </div>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <input
-                        type="text"
-                        required
-                        value={newScrRole}
-                        onChange={(e) => setNewScrRole(e.target.value)}
-                        placeholder="Role Title"
-                        className="rounded-xl border border-stone-300 px-2.5 py-1.5"
-                      />
-                      <select
-                        value={newScrQualification}
-                        onChange={(e) => setNewScrQualification(e.target.value)}
-                        className="rounded-xl border border-stone-300 bg-white px-2.5 py-1.5"
-                      >
-                        {QUALIFICATION_LEVELS.map((q) => (
-                          <option key={q} value={q}>
-                            {q}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <input
-                        type="text"
-                        required
-                        value={newScrVettingRef}
-                        onChange={(e) => setNewScrVettingRef(e.target.value)}
-                        placeholder="Enhanced DBS Ref"
-                        className="rounded-xl border border-stone-300 px-2.5 py-1.5"
-                      />
-                      <input
-                        type="date"
-                        value={newScrDbsDate}
-                        onChange={(e) => setNewScrDbsDate(e.target.value)}
-                        className="rounded-xl border border-stone-300 px-2.5 py-1.5"
-                      />
-                    </div>
-                    <div className="flex flex-wrap gap-3 text-[11px]">
-                      <label className="flex items-center gap-1">
-                        <input
-                          type="checkbox"
-                          checked={newScrRefsChecked}
-                          onChange={(e) =>
-                            setNewScrRefsChecked(e.target.checked)
-                          }
-                        />
-                        2 References
-                      </label>
-                      <label className="flex items-center gap-1">
-                        <input
-                          type="checkbox"
-                          checked={newScrBarredListChecked}
-                          onChange={(e) =>
-                            setNewScrBarredListChecked(e.target.checked)
-                          }
-                        />
-                        Barred List
-                      </label>
-                      <label className="flex items-center gap-1">
-                        <input
-                          type="checkbox"
-                          checked={newScrRtwChecked}
-                          onChange={(e) => setNewScrRtwChecked(e.target.checked)}
-                        />
-                        ID &amp; RTW
-                      </label>
-                    </div>
+                    <textarea
+                      rows={3}
+                      required
+                      value={sgNote}
+                      onChange={(e) => setSgNote(e.target.value)}
+                      placeholder="Factual chronology & DSL actions..."
+                      className="w-full rounded-xl border border-stone-300 px-3 py-2"
+                    />
                     <button
                       type="submit"
-                      className="w-full rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold py-2"
+                      className="w-full rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-semibold py-2"
                     >
-                      Add Vetted Person to SCR ✓
+                      Save Restricted DSL Record ✓
                     </button>
                   </form>
-                )}
 
-                <div className="space-y-2.5 pt-2 max-h-[320px] overflow-y-auto">
-                  {scrEntries.map((s) => {
-                    const pfaStatus = evaluateExpiryTrafficLight(s.pfaExpiry);
-                    const sgStatus = evaluateExpiryTrafficLight(s.sgExpiry);
-                    const assignedRoom = rooms.find((r) =>
-                      (onShiftStaffByRoom[r.id] || []).some(
-                        (st) => st.id === s.id
-                      )
-                    );
-                    const badgeClass = (st) =>
-                      st.status === "expired"
-                        ? "bg-rose-100 text-rose-900 border border-rose-300 font-bold"
-                        : st.status === "warning"
-                        ? "bg-amber-100 text-amber-950 border border-amber-300 font-bold"
-                        : "bg-emerald-50 text-emerald-800 border border-emerald-200";
-                    return (
+                  <div className="space-y-2 pt-1 max-h-64 overflow-y-auto">
+                    {safeguardingRecords.map((sr) => (
                       <div
-                        key={s.id}
-                        className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs space-y-1.5"
+                        key={sr.id}
+                        className="rounded-xl border border-rose-200 bg-rose-50/60 p-3 text-xs space-y-1"
                       >
-                        <div className="flex justify-between font-bold text-stone-900">
-                          <button
-                            type="button"
-                            onClick={() => setProfileStaffId(s.id)}
-                            className="text-left hover:text-emerald-800 underline decoration-stone-300"
-                            title="Open Staff Profile"
-                          >
-                            {s.staffName}{" "}
-                            <span className="font-normal text-stone-500">
-                              ({s.personType})
-                            </span>
-                          </button>
-                          <span
-                            className={
-                              s.clearedToStart
-                                ? "text-emerald-700"
-                                : "text-rose-700"
-                            }
-                          >
-                            {s.clearedToStart
-                              ? "Cleared to Start ✓"
-                              : "Checks Pending"}
-                          </span>
-                        </div>
-                        <p className="text-stone-700 font-medium">
-                          {s.staffRole} ·{" "}
-                          <span className="text-indigo-900">
-                            {s.qualificationLevel}
-                          </span>
-                          {assignedRoom && (
-                            <span className="ml-1.5 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-900">
-                              On Shift: {assignedRoom.name.split(" (")[0]}
-                            </span>
-                          )}
+                        <p className="font-bold text-rose-950">
+                          {sr.category === "staff_allegation_2026"
+                            ? `Allegation of Harm: ${sr.allegationSubject}`
+                            : `Child Welfare: ${sr.initials}`}
                         </p>
-                        <p className="text-stone-600">
-                          Enhanced DBS: <strong>{s.vettingRef}</strong> (Issued:{" "}
-                          {s.dbsIssueDate})
-                        </p>
-                        <div className="flex flex-wrap gap-1.5 pt-0.5 text-[10px]">
-                          <span
-                            className={`rounded-md px-2 py-0.5 ${badgeClass(
-                              pfaStatus
-                            )}`}
-                          >
-                            PFA: {pfaStatus.label}
-                          </span>
-                          <span
-                            className={`rounded-md px-2 py-0.5 ${badgeClass(
-                              sgStatus
-                            )}`}
-                          >
-                            SG: {sgStatus.label}
-                          </span>
-                        </div>
+                        <p className="text-stone-800">{sr.note}</p>
+                        {sr.ofstedNotifiedDate && (
+                          <p className="text-[11px] font-semibold text-emerald-900">
+                            Ofsted/LADO Notified: {sr.ofstedNotifiedDate} ✓
+                          </p>
+                        )}
                       </div>
-                    );
-                  })}
-                </div>
-              </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
 
-              <div className="rounded-2xl border border-stone-200/80 bg-white p-5 shadow-xs space-y-4">
-                <h2 className="text-sm font-bold text-stone-900 flex items-center gap-1.5">
-                  <Icon name="file" className="h-4 w-4 text-stone-700" />
-                  Audit Trail
-                </h2>
+            <div className="rounded-2xl border border-stone-200/80 bg-white p-5 shadow-xs space-y-4">
+              <h2 className="text-sm font-bold text-stone-900 flex items-center gap-2">
+                <Icon name="shield" className="h-4 w-4 text-emerald-700" />
+                Single Central Record (SCR)
+              </h2>
 
-                <div className="space-y-2 max-h-[380px] overflow-y-auto">
-                  {auditLogs.map((al) => (
+              {canAccessSafeguardingVault && (
+                <form onSubmit={handleAddScrEntry} className="space-y-2 text-xs">
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <input
+                      type="text"
+                      required
+                      value={newScrStaffName}
+                      onChange={(e) => setNewScrStaffName(e.target.value)}
+                      placeholder="Full Name"
+                      className="rounded-xl border border-stone-300 px-2.5 py-1.5"
+                    />
+                    <select
+                      value={newScrPersonType}
+                      onChange={(e) => setNewScrPersonType(e.target.value)}
+                      className="rounded-xl border border-stone-300 bg-white px-2.5 py-1.5"
+                    >
+                      <option value="Paid Staff">Paid Staff</option>
+                      <option value="Volunteer (2026 DBS)">
+                        Volunteer (Sept 2026 DBS)
+                      </option>
+                      <option value="Bank / Agency">Bank / Agency</option>
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <input
+                      type="text"
+                      required
+                      value={newScrRole}
+                      onChange={(e) => setNewScrRole(e.target.value)}
+                      placeholder="Role Title"
+                      className="rounded-xl border border-stone-300 px-2.5 py-1.5"
+                    />
+                    <select
+                      value={newScrQualification}
+                      onChange={(e) => setNewScrQualification(e.target.value)}
+                      className="rounded-xl border border-stone-300 bg-white px-2.5 py-1.5"
+                    >
+                      {QUALIFICATION_LEVELS.map((q) => (
+                        <option key={q} value={q}>
+                          {q}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <input
+                      type="text"
+                      required
+                      value={newScrVettingRef}
+                      onChange={(e) => setNewScrVettingRef(e.target.value)}
+                      placeholder="Enhanced DBS Ref"
+                      className="rounded-xl border border-stone-300 px-2.5 py-1.5"
+                    />
+                    <input
+                      type="date"
+                      value={newScrDbsDate}
+                      onChange={(e) => setNewScrDbsDate(e.target.value)}
+                      className="rounded-xl border border-stone-300 px-2.5 py-1.5"
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-3 text-[11px]">
+                    <label className="flex items-center gap-1">
+                      <input
+                        type="checkbox"
+                        checked={newScrRefsChecked}
+                        onChange={(e) =>
+                          setNewScrRefsChecked(e.target.checked)
+                        }
+                      />
+                      2 References
+                    </label>
+                    <label className="flex items-center gap-1">
+                      <input
+                        type="checkbox"
+                        checked={newScrBarredListChecked}
+                        onChange={(e) =>
+                          setNewScrBarredListChecked(e.target.checked)
+                        }
+                      />
+                      Barred List
+                    </label>
+                    <label className="flex items-center gap-1">
+                      <input
+                        type="checkbox"
+                        checked={newScrRtwChecked}
+                        onChange={(e) => setNewScrRtwChecked(e.target.checked)}
+                      />
+                      ID &amp; RTW
+                    </label>
+                  </div>
+                  <button
+                    type="submit"
+                    className="w-full rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold py-2"
+                  >
+                    Add Vetted Person to SCR ✓
+                  </button>
+                </form>
+              )}
+
+              <div className="space-y-2.5 pt-2 max-h-[320px] overflow-y-auto">
+                {scrEntries.map((s) => {
+                  const pfaStatus = evaluateExpiryTrafficLight(s.pfaExpiry);
+                  const sgStatus = evaluateExpiryTrafficLight(s.sgExpiry);
+                  const assignedRoom = rooms.find((r) =>
+                    (onShiftStaffByRoom[r.id] || []).some(
+                      (st) => st.id === s.id
+                    )
+                  );
+                  const badgeClass = (st) =>
+                    st.status === "expired"
+                      ? "bg-rose-100 text-rose-900 border border-rose-300 font-bold"
+                      : st.status === "warning"
+                      ? "bg-amber-100 text-amber-950 border border-amber-300 font-bold"
+                      : "bg-emerald-50 text-emerald-800 border border-emerald-200";
+                  return (
                     <div
-                      key={al.id}
-                      className="rounded-xl border border-stone-200 bg-stone-50 p-2.5 text-xs space-y-0.5"
+                      key={s.id}
+                      className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs space-y-1.5"
                     >
                       <div className="flex justify-between font-bold text-stone-900">
-                        <span>{al.category}</span>
-                        <span className="font-mono text-[10px] text-stone-500">
-                          #{al.hash}
+                        <button
+                          type="button"
+                          onClick={() => setProfileStaffId(s.id)}
+                          className="text-left hover:text-emerald-800 underline decoration-stone-300"
+                        >
+                          {s.staffName}{" "}
+                          <span className="font-normal text-stone-500">
+                            ({s.personType})
+                          </span>
+                        </button>
+                        <span
+                          className={
+                            s.clearedToStart
+                              ? "text-emerald-700"
+                              : "text-rose-700"
+                          }
+                        >
+                          {s.clearedToStart
+                            ? "Cleared to Start ✓"
+                            : "Checks Pending"}
                         </span>
                       </div>
-                      <p className="text-stone-800">{al.action}</p>
-                      <p className="text-[10px] text-stone-500">
-                        {al.timestamp} · {al.legalBasis}
+                      <p className="text-stone-700 font-medium">
+                        {s.staffRole} ·{" "}
+                        <span className="text-indigo-900">
+                          {s.qualificationLevel}
+                        </span>
+                        {assignedRoom && (
+                          <span className="ml-1.5 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-900">
+                            On Shift: {assignedRoom.name.split(" (")[0]}
+                          </span>
+                        )}
                       </p>
+                      <p className="text-stone-600">
+                        Enhanced DBS: <strong>{s.vettingRef}</strong> (Issued:{" "}
+                        {s.dbsIssueDate})
+                      </p>
+                      <div className="flex flex-wrap gap-1.5 pt-0.5 text-[10px]">
+                        <span
+                          className={`rounded-md px-2 py-0.5 ${badgeClass(
+                            pfaStatus
+                          )}`}
+                        >
+                          PFA: {pfaStatus.label}
+                        </span>
+                        <span
+                          className={`rounded-md px-2 py-0.5 ${badgeClass(
+                            sgStatus
+                          )}`}
+                        >
+                          SG: {sgStatus.label}
+                        </span>
+                      </div>
                     </div>
-                  ))}
-                </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-stone-200/80 bg-white p-5 shadow-xs space-y-4">
+              <h2 className="text-sm font-bold text-stone-900 flex items-center gap-1.5">
+                <Icon name="file" className="h-4 w-4 text-stone-700" />
+                Audit Trail
+              </h2>
+
+              <div className="space-y-2 max-h-[380px] overflow-y-auto">
+                {auditLogs.map((al) => (
+                  <div
+                    key={al.id}
+                    className="rounded-xl border border-stone-200 bg-stone-50 p-2.5 text-xs space-y-0.5"
+                  >
+                    <div className="flex justify-between font-bold text-stone-900">
+                      <span>{al.category}</span>
+                      <span className="font-mono text-[10px] text-stone-500">
+                        #{al.hash}
+                      </span>
+                    </div>
+                    <p className="text-stone-800">{al.action}</p>
+                    <p className="text-[10px] text-stone-500">
+                      {al.timestamp} · {al.legalBasis}
+                    </p>
+                  </div>
+                ))}
               </div>
             </div>
           </div>
