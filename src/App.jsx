@@ -1,8 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 
 // ============================================================================
-// AP Care — Stage 4 Complete ("Needs Attention Now", Sept 2026 Safer Sleep,
-// Scheduled Medicine Alerts & Live Ratios)
+// AP Care — Stage 5 Complete (Floor Dashboard, Safer Sleep & Fire Roll Call)
 // ============================================================================
 
 const LANGUAGES = [
@@ -1000,6 +999,11 @@ export default function App() {
   const [sleepCheckError, setSleepCheckError] = useState("");
   const [isSavingSleepCheck, setIsSavingSleepCheck] = useState(false);
 
+  // Stage 5: Active Fire Roll Call State
+  const [activeRollCall, setActiveRollCall] = useState(null);
+  const [rollCallEntries, setRollCallEntries] = useState([]);
+  const [isSavingRollCall, setIsSavingRollCall] = useState(false);
+
   // ITMP Form State
   const [obsChildId, setObsChildId] = useState(INITIAL_CHILDREN[0].id);
   const [obsArea, setObsArea] = useState(ALL_EYFS_AREAS[0]);
@@ -1109,11 +1113,9 @@ export default function App() {
 
   // Keep selected MAR consent synced with selected child
   useEffect(() => {
-    const valid = medConsents.filter((m) => m.childId === marChildId);
-    if (valid.length === 0) {
-      if (marConsentId !== "") setMarConsentId("");
-    } else if (!valid.some((m) => m.id === marConsentId)) {
-      setMarConsentId(valid[0].id);
+    const childConsents = medConsents.filter((m) => m.childId === marChildId);
+    if (!childConsents.some((m) => m.id === marConsentId)) {
+      setMarConsentId(childConsents[0]?.id || "");
     }
   }, [marChildId, medConsents, marConsentId]);
 
@@ -1131,6 +1133,28 @@ export default function App() {
     }, 30000);
     return () => clearInterval(interval);
   }, [accessToken, supabaseCfg.url, currentUser.id, currentUser.email, currentUser.name]);
+
+  // Faster 10s sync while a Fire Roll Call is active so multiple tablets stay aligned
+  useEffect(() => {
+    if (!activeRollCall || !accessToken || !supabaseCfg.url) return undefined;
+    const interval = setInterval(() => {
+      loadTenantFromSupabase(
+        accessToken,
+        currentUser.id,
+        currentUser.email,
+        currentUser.name,
+        true
+      );
+    }, 10000);
+    return () => clearInterval(interval);
+  }, [
+    activeRollCall,
+    accessToken,
+    supabaseCfg.url,
+    currentUser.id,
+    currentUser.email,
+    currentUser.name,
+  ]);
 
   // Warn before accidental refresh when a form has unsaved text
   useEffect(() => {
@@ -1369,6 +1393,7 @@ export default function App() {
         msgRows,
         auditRows,
         scrRows,
+        rollCallRows,
       ] = await Promise.all([
         safeGet("/rest/v1/rooms?select=*&order=created_at.asc"),
         safeGet("/rest/v1/children?select=*&order=created_at.desc"),
@@ -1386,6 +1411,7 @@ export default function App() {
         safeGet("/rest/v1/messages?select=*&order=created_at.desc"),
         safeGet("/rest/v1/audit_logs?select=*&order=created_at.desc&limit=50"),
         safeGet("/rest/v1/scr_entries?select=*&order=created_at.asc"),
+        safeGet("/rest/v1/roll_calls?ended_at=is.null&select=*&order=started_at.desc&limit=1"),
       ]);
 
       if (roomsRows && roomsRows.length > 0) {
@@ -1675,6 +1701,46 @@ export default function App() {
         );
       }
 
+      if (rollCallRows && rollCallRows[0]) {
+        const rc = rollCallRows[0];
+        setActiveRollCall({
+          id: rc.id,
+          startedAt: rc.started_at,
+          isDrill: Boolean(rc.is_drill ?? true),
+        });
+        const entryRows = await safeGet(
+          `/rest/v1/roll_call_entries?roll_call_id=eq.${rc.id}&select=*`
+        );
+        if (entryRows) {
+          setRollCallEntries(
+            entryRows.map((entry) => {
+              const matchedChild =
+                (childrenRows || []).find((c) => c.id === entry.child_id) ||
+                childrenRoster.find((c) => c.id === entry.child_id);
+              const matchedRoomId = matchedChild
+                ? matchedChild.room_id || matchedChild.roomId
+                : null;
+              const matchedRoom =
+                (roomsRows || []).find((r) => String(r.id) === String(matchedRoomId)) ||
+                rooms.find((r) => String(r.id) === String(matchedRoomId));
+              return {
+                childId: entry.child_id,
+                childName: matchedChild
+                  ? `${matchedChild.first_name || matchedChild.firstName || ""} ${
+                      matchedChild.last_name || matchedChild.lastName || ""
+                    }`.trim()
+                  : "Child",
+                roomName: matchedRoom ? matchedRoom.name : "",
+                accountedAt: entry.accounted_at || null,
+              };
+            })
+          );
+        }
+      } else if (rollCallRows && rollCallRows.length === 0) {
+        setActiveRollCall(null);
+        setRollCallEntries([]);
+      }
+
       setDbSyncStatus("live");
       if (!silent) showSuccess("Synced live data from Supabase.");
     } catch (err) {
@@ -1776,6 +1842,8 @@ export default function App() {
     setRevealedInitialPin(null);
     setStaffPickerRoomId(null);
     setSleepCheckModalLogId(null);
+    setActiveRollCall(null);
+    setRollCallEntries([]);
   }
 
   // ============================================================================
@@ -2169,6 +2237,138 @@ export default function App() {
       );
     } finally {
       setIsSavingStaffMove(false);
+    }
+  }
+
+  async function handleStartRollCall() {
+    if (isSavingRollCall) return;
+    setIsSavingRollCall(true);
+    try {
+      const nowIso = new Date().toISOString();
+      const nowTime = formatLondonTime(nowIso);
+      const openToday = childAttendance.filter(
+        (a) => !a.signedOutAt && isTodayInLondon(a.signedInAt)
+      );
+      const snapshotChildren = activeChildrenRoster.filter(
+        (c) =>
+          openToday.some((a) => a.childId === c.id) ||
+          (!accessToken && Boolean(c.checkedIn))
+      );
+
+      const rcRes = await persistSupabaseRecord(
+        "/rest/v1/roll_calls",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            setting_id: activeSetting.id,
+            started_at: nowIso,
+            started_by: accessToken ? currentUser.id : null,
+            is_drill: true,
+          }),
+        },
+        "fire roll call start"
+      );
+      if (accessToken && !rcRes.synced) return;
+
+      const rollCallId =
+        Array.isArray(rcRes.data) && rcRes.data[0]?.id ? rcRes.data[0].id : `rc-${Date.now()}`;
+
+      if (snapshotChildren.length > 0 && accessToken) {
+        const entryPayloads = snapshotChildren.map((c) => ({
+          roll_call_id: rollCallId,
+          child_id: c.id,
+          accounted_at: null,
+        }));
+        const entriesRes = await persistSupabaseRecord(
+          "/rest/v1/roll_call_entries",
+          { method: "POST", body: JSON.stringify(entryPayloads) },
+          "fire roll call entries"
+        );
+        if (!entriesRes.synced) return;
+      }
+
+      setActiveRollCall({ id: rollCallId, startedAt: nowIso, isDrill: true });
+      setRollCallEntries(
+        snapshotChildren.map((c) => {
+          const rm = rooms.find((r) => String(r.id) === String(c.roomId));
+          return {
+            childId: c.id,
+            childName: `${c.firstName} ${c.lastName}`,
+            roomName: rm ? rm.name : "",
+            accountedAt: null,
+          };
+        })
+      );
+      setActiveTab("floor");
+      showSuccess(
+        `Fire roll call started at ${nowTime} with ${snapshotChildren.length} children signed in.`
+      );
+      await appendAudit(
+        "Fire Safety",
+        `Started fire roll call at ${nowTime} (${snapshotChildren.length} children on register)`,
+        "EYFS Emergency Evacuation"
+      );
+    } finally {
+      setIsSavingRollCall(false);
+    }
+  }
+
+  async function handleToggleRollCallChild(childId) {
+    if (!activeRollCall) return;
+    const target = rollCallEntries.find((e) => e.childId === childId);
+    if (!target) return;
+    const nextAccountedAt = target.accountedAt ? null : new Date().toISOString();
+
+    if (accessToken) {
+      const res = await persistSupabaseRecord(
+        `/rest/v1/roll_call_entries?roll_call_id=eq.${activeRollCall.id}&child_id=eq.${childId}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ accounted_at: nextAccountedAt }),
+        },
+        "roll call child status"
+      );
+      if (!res.synced) return;
+    }
+
+    setRollCallEntries((prev) =>
+      prev.map((e) => (e.childId === childId ? { ...e, accountedAt: nextAccountedAt } : e))
+    );
+  }
+
+  async function handleEndRollCall() {
+    if (!activeRollCall || isSavingRollCall) return;
+    setIsSavingRollCall(true);
+    try {
+      const nowIso = new Date().toISOString();
+      const nowTime = formatLondonTime(nowIso);
+      const accountedCount = rollCallEntries.filter((e) => Boolean(e.accountedAt)).length;
+      const totalCount = rollCallEntries.length;
+
+      if (accessToken) {
+        const res = await persistSupabaseRecord(
+          `/rest/v1/roll_calls?id=eq.${activeRollCall.id}`,
+          {
+            method: "PATCH",
+            body: JSON.stringify({ ended_at: nowIso }),
+          },
+          "fire roll call end"
+        );
+        if (!res.synced) return;
+      }
+
+      setActiveRollCall(null);
+      setRollCallEntries([]);
+      showSuccess(
+        `Ended fire roll call at ${nowTime} (${accountedCount} of ${totalCount} children accounted for).`
+      );
+      await appendAudit(
+        "Fire Safety",
+        `Ended fire roll call at ${nowTime} (${accountedCount}/${totalCount} children accounted for)`,
+        "EYFS Emergency Evacuation"
+      );
+    } finally {
+      setIsSavingRollCall(false);
     }
   }
 
@@ -3120,7 +3320,10 @@ export default function App() {
   // ============================================================================
 
   return (
-    <div dir={activeLangMeta.dir} className="min-h-screen bg-[#F5F4F0] text-[#1C1917] font-sans">
+    <div
+      dir={activeLangMeta.dir}
+      className="min-h-screen bg-[#F5F4F0] text-[#1C1917] font-sans overflow-x-hidden"
+    >
       {/* HEADER */}
       <header className="bg-white border-b border-[#E7E5E0] sticky top-0 z-30">
         <div className="max-w-[1360px] mx-auto px-4 sm:px-8 pt-3.5 pb-2 space-y-3">
@@ -3161,10 +3364,15 @@ export default function App() {
               {currentUser.role !== "guardian" && (
                 <button
                   type="button"
-                  onClick={() => showSuccess("Fire roll call panel will activate in Stage 5.")}
-                  className="min-h-[44px] rounded-xl border-2 border-[#B42318] bg-white hover:bg-[#FDECEA] text-[#B42318] px-3.5 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-[#0B5D44]"
+                  disabled={isSavingRollCall}
+                  onClick={() => (activeRollCall ? handleEndRollCall() : handleStartRollCall())}
+                  className={`min-h-[44px] rounded-xl border-2 border-[#B42318] px-3.5 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-[#0B5D44] disabled:opacity-60 ${
+                    activeRollCall
+                      ? "bg-[#B42318] text-white hover:bg-rose-800"
+                      : "bg-white hover:bg-[#FDECEA] text-[#B42318]"
+                  }`}
                 >
-                  Fire roll call
+                  {activeRollCall ? "End roll call" : "Fire roll call"}
                 </button>
               )}
 
@@ -3263,65 +3471,144 @@ export default function App() {
 
       {/* MAIN CONTENT */}
       <main className="max-w-[1360px] mx-auto px-4 sm:px-8 py-6 space-y-6">
-        {/* LIVE STATUS BANNER */}
+        {/* INLINE STATUS BANNER (HONEST 2xx SUCCESS / PERSISTENT ERROR) */}
         {statusBanner && (
           <div
             role={statusTone === "error" ? "alert" : "status"}
             aria-live="polite"
-            className={`rounded-2xl border px-4 py-3 flex items-center justify-between gap-3 text-sm font-medium ${
+            className={`rounded-2xl border px-4 py-3 text-sm font-semibold flex items-center justify-between gap-3 ${
               statusTone === "error"
                 ? "border-rose-300 bg-[#FDECEA] text-[#8F1D14]"
-                : "border-emerald-300 bg-[#E3F1EA] text-[#0B5D44]"
+                : "border-emerald-200 bg-[#E3F1EA] text-[#0B5D44]"
             }`}
           >
             <span>{statusBanner}</span>
             <button
               type="button"
               onClick={() => setStatusBanner("")}
-              className="min-h-[36px] rounded-lg px-3 text-sm font-semibold underline"
+              className="min-h-[36px] rounded-lg px-2.5 text-xs font-bold underline"
             >
               Dismiss
             </button>
           </div>
         )}
 
-        {/* REVEAL INITIAL PIN BANNER */}
+        {/* ONE-TIME INITIAL COLLECTION PIN REVEAL */}
         {revealedInitialPin && (
-          <div className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-sm">
-            <span className="font-semibold text-amber-950">
-              Collection PIN generated for {revealedInitialPin.childName}:{" "}
-              {revealedInitialPin.visible ? (
-                <span className="font-mono text-base tracking-widest bg-white px-2 py-0.5 rounded border border-amber-300">
-                  {revealedInitialPin.pin}
-                </span>
-              ) : (
-                <span className="text-amber-800">•••• (Hidden for privacy)</span>
-              )}
+          <div className="rounded-2xl border border-amber-300 bg-[#FEF0C7] px-4 py-3 text-sm text-[#7A2E0E] flex flex-wrap items-center justify-between gap-3">
+            <span>
+              <strong>{revealedInitialPin.childName}</strong> initial 4-digit Collection PIN:{" "}
+              <span className="font-mono font-bold tracking-widest">
+                {revealedInitialPin.visible ? revealedInitialPin.pin : "••••"}
+              </span>{" "}
+              (shown once — stored hashed on the server).
             </span>
             <div className="flex items-center gap-2">
-              {!revealedInitialPin.visible && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setRevealedInitialPin((prev) => ({ ...prev, visible: true }))
-                  }
-                  className="min-h-[44px] rounded-xl bg-amber-800 text-white px-3.5 text-sm font-semibold"
-                >
-                  Reveal PIN Once
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() =>
+                  setRevealedInitialPin((prev) =>
+                    prev ? { ...prev, visible: !prev.visible } : null
+                  )
+                }
+                className="min-h-[36px] rounded-lg border border-amber-400 bg-white px-3 text-xs font-semibold text-[#7A2E0E]"
+              >
+                {revealedInitialPin.visible ? "Hide PIN" : "Reveal PIN once"}
+              </button>
               <button
                 type="button"
                 onClick={() => setRevealedInitialPin(null)}
-                className="min-h-[44px] rounded-xl border border-amber-300 bg-white px-3.5 text-sm font-semibold text-amber-950"
+                className="min-h-[36px] rounded-lg px-2.5 text-xs font-bold underline"
               >
-                Hide / Done
+                Done
               </button>
             </div>
           </div>
         )}
 
-        {/* TAB 1: FLOOR DASHBOARD (STAGE 4) */}
+        {/* STAGE 5: ACTIVE FIRE ROLL CALL PANEL (ABOVE EVERYTHING) */}
+        {activeRollCall && currentUser.role !== "guardian" && (
+          <section
+            aria-labelledby="fire-roll-call-heading"
+            className="rounded-2xl border-2 border-[#B42318] bg-white p-5 space-y-4 shadow-sm"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E7E5E0] pb-3">
+              <div>
+                <h2 id="fire-roll-call-heading" className="text-lg font-bold text-[#B42318]">
+                  Fire roll call
+                </h2>
+                <p className="text-base font-bold text-[#1C1917] mt-0.5">
+                  {rollCallEntries.filter((e) => Boolean(e.accountedAt)).length} of{" "}
+                  {rollCallEntries.length} children accounted for
+                </p>
+                <p className="text-sm text-[#57534E]">
+                  Started at {formatLondonTime(activeRollCall.startedAt)} · Register snapshot locked
+                  from start of roll call.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isSavingRollCall}
+                onClick={handleEndRollCall}
+                className="min-h-[44px] rounded-xl bg-[#B42318] hover:bg-rose-800 disabled:opacity-60 text-white px-4 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-[#0B5D44]"
+              >
+                End roll call
+              </button>
+            </div>
+
+            {rollCallEntries.length === 0 ? (
+              <p className="text-sm text-[#57534E]">
+                No children were signed in when this roll call started.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {rollCallEntries.map((entry) => {
+                  const isSafe = Boolean(entry.accountedAt);
+                  return (
+                    <button
+                      key={entry.childId}
+                      type="button"
+                      aria-pressed={isSafe}
+                      onClick={() => handleToggleRollCallChild(entry.childId)}
+                      className={`min-h-[56px] rounded-xl border-2 px-4 py-3 text-left flex items-center justify-between gap-3 transition focus:outline-none focus:ring-2 focus:ring-[#0B5D44] ${
+                        isSafe
+                          ? "border-[#0B5D44] bg-[#E3F1EA] text-[#0B5D44]"
+                          : "border-[#D6D3CD] bg-white hover:bg-stone-50 text-[#1C1917]"
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <p className="text-base font-bold truncate">{entry.childName}</p>
+                        {entry.roomName && (
+                          <p className="text-[13px] text-[#57534E] truncate">{entry.roomName}</p>
+                        )}
+                      </div>
+                      <span className="shrink-0 text-sm font-bold">
+                        {isSafe
+                          ? `✓ Safe ${formatLondonTime(entry.accountedAt)}`
+                          : "Tap to mark safe"}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="rounded-xl bg-[#F5F4F0] px-4 py-3 text-sm text-[#1C1917]">
+              <strong>Staff signed in ({openStaffAttToday.length}):</strong>{" "}
+              {openStaffAttToday.length === 0
+                ? "No staff currently signed in."
+                : openStaffAttToday
+                    .map((row) => {
+                      const st = scrEntries.find((s) => s.id === row.staffId);
+                      const rm = rooms.find((r) => String(r.id) === String(row.roomId));
+                      return `${st ? st.name : "Staff"} (${rm ? rm.name : "No room"})`;
+                    })
+                    .join(" · ")}
+            </div>
+          </section>
+        )}
+
+        {/* TAB 1: FLOOR DASHBOARD (STAGE 5) */}
         {activeTab === "floor" && (
           <div className="space-y-6">
             {/* NEEDS ATTENTION NOW */}
