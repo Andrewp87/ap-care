@@ -533,15 +533,17 @@ function normalizeSupabaseUrl(raw) {
 }
 
 function getSupabaseConfig() {
-  // Static Vite 6 property access guarded for non-Vite preview runtimes
+  // Direct static Vite 6 property access (each wrapped in try/catch for non-Vite preview runtimes)
   let viteUrl = "";
   let viteAnonKey = "";
   try {
-    viteUrl = (import.meta.env && import.meta.env.VITE_SUPABASE_URL) || "";
-    viteAnonKey =
-      (import.meta.env && import.meta.env.VITE_SUPABASE_ANON_KEY) || "";
+    viteUrl = import.meta.env.VITE_SUPABASE_URL || "";
   } catch (_err) {
     viteUrl = "";
+  }
+  try {
+    viteAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || "";
+  } catch (_err) {
     viteAnonKey = "";
   }
 
