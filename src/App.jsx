@@ -31,6 +31,28 @@ const TRANSLATIONS = {
     accidents: "Accidents & First Aid",
     logAccident: "Log Accident Record",
     medication: "Medication (Consent-Gated MAR)",
+    apdrCyclesTitle: "Connected Assess → Plan → Do → Review Cycles",
+    apdrCyclesSub: "Everyday ITMP observations feed directly into targets, strategies, and impact reviews.",
+    stageAssess: "1. Assess",
+    stagePlan: "2. Plan (ILP Target)",
+    stageDo: "3. Do (Everyday Support)",
+    stageReview: "4. Review (Impact)",
+    completeReviewBtn: "Complete Review",
+    feedNextCycleBtn: "Feed into Next Cycle →",
+    viewAuditTrail: "View Stage Audit Trail",
+    hideAuditTrail: "Hide Audit Trail",
+    newApdrTitle: "Start New Assess → Plan → Do Cycle",
+    assessPlaceholder: "1. ASSESS — Strengths, interests, observations and emerging needs...",
+    apdrParentPlaceholder: "Parents' Voice informing this assessment...",
+    planPlaceholder: "2. PLAN — Individual outcome / ILP target...",
+    doPlaceholder: "3. DO — Everyday strategies, interactions and resources...",
+    createApdrBtn: "Create Connected APDR Cycle ✓",
+    layer1Title: "Layer 1: Everyday ITMP Evidence",
+    openItmpBtn: "Open Learning & ITMP Workspace →",
+    provisionsTitle: "Costed SEND Provisions",
+    twoYearSectionTitle: "Progress Check at Age Two — Dedicated Parents' Voice & Prime Areas",
+    twoYearSectionSub: "Parents' home knowledge informs the assessment across Communication & Language, Physical Development, and PSED.",
+    saveTwoYearBtn: "Save Two-Year Progress Check ✓",
     homeVoiceTitle: "Everyday Home Voice (All Children)",
     homeVoiceSub: "Share interests, new words, gestures, what works well at home, or anything you've noticed.",
     shareHomeBtn: "Share Everyday Home Update ✓",
@@ -65,6 +87,28 @@ const TRANSLATIONS = {
     accidents: "Wypadki i pierwsza pomoc",
     logAccident: "Zapisz wypadek",
     medication: "Leki (MAR za zgodą)",
+    apdrCyclesTitle: "Połączone cykle Oceń → Zaplanuj → Działaj → Oceń (APDR)",
+    apdrCyclesSub: "Codzienne obserwacje ITMP bezpośrednio wspierają cele, strategie i przeglądy efektów.",
+    stageAssess: "1. Oceń (Assess)",
+    stagePlan: "2. Zaplanuj (Cel ILP)",
+    stageDo: "3. Działaj (Codzienne wsparcie)",
+    stageReview: "4. Przegląd (Efekty)",
+    completeReviewBtn: "Zakończ przegląd",
+    feedNextCycleBtn: "Przenieś do kolejnego cyklu →",
+    viewAuditTrail: "Pokaż historię zmian etapu",
+    hideAuditTrail: "Ukryj historię zmian etapu",
+    newApdrTitle: "Rozpocznij nowy cykl Oceń → Zaplanuj → Działaj",
+    assessPlaceholder: "1. OCEŃ — Mocne strony, zainteresowania, obserwacje i potrzeby...",
+    apdrParentPlaceholder: "Głos rodziców wspierający tę ocenę...",
+    planPlaceholder: "2. ZAPLANUJ — Indywidualny rezultat / cel ILP...",
+    doPlaceholder: "3. DZIAŁAJ — Codzienne strategie, interakcje i pomoce...",
+    createApdrBtn: "Utwórz połączony cykl APDR ✓",
+    layer1Title: "Warstwa 1: Codzienne dowody ITMP",
+    openItmpBtn: "Otwórz obszar Nauka i ITMP →",
+    provisionsTitle: "Kosztorysowane wsparcie SEND",
+    twoYearSectionTitle: "Bilans dwulatka — Głos rodziców i obszary bazowe",
+    twoYearSectionSub: "Wiedza rodziców z domu wspiera ocenę w obszarach komunikacji, rozwoju fizycznego i PSED.",
+    saveTwoYearBtn: "Zapisz bilans dwulatka ✓",
     homeVoiceTitle: "Głos rodziców z domu (wszystkie dzieci)",
     homeVoiceSub: "Podziel się zainteresowaniami, nowymi słowami, gestami lub tym, co dobrze działa w domu.",
     shareHomeBtn: "Wyślij aktualizację z domu ✓",
@@ -99,6 +143,28 @@ const TRANSLATIONS = {
     accidents: "حادثات اور ابتدائی طبی امداد",
     logAccident: "حادثہ ریکارڈ کریں",
     medication: "ادویات (اجازت کے ساتھ MAR)",
+    apdrCyclesTitle: "منسلک جائزہ → منصوبہ → عمل → نظرِ ثانی (APDR)",
+    apdrCyclesSub: "روزمرہ ITMP مشاہدات براہِ راست اہداف، حکمتِ عملی اور نتائج سے جڑتے ہیں۔",
+    stageAssess: "1. جائزہ (Assess)",
+    stagePlan: "2. منصوبہ (ILP ہدف)",
+    stageDo: "3. عمل (روزمرہ مدد)",
+    stageReview: "4. نظرِ ثانی (اثر)",
+    completeReviewBtn: "نظرِ ثانی مکمل کریں",
+    feedNextCycleBtn: "اگلے مرحلے میں منتقل کریں →",
+    viewAuditTrail: "مرحلے کی تاریخ دیکھیں",
+    hideAuditTrail: "مرحلے کی تاریخ چھپائیں",
+    newApdrTitle: "نیا جائزہ → منصوبہ → عمل مرحلہ شروع کریں",
+    assessPlaceholder: "1. جائزہ — صلاحیتیں، دلچسپیاں، مشاہدات اور ابھرتی ضروریات...",
+    apdrParentPlaceholder: "اس جائزے میں مدد دینے والی والدین کی رائے...",
+    planPlaceholder: "2. منصوبہ — انفرادی نتیجہ / ILP ہدف...",
+    doPlaceholder: "3. عمل — روزمرہ حکمتِ عملی، بات چیت اور وسائل...",
+    createApdrBtn: "منسلک APDR مرحلہ بنائیں ✓",
+    layer1Title: "پہلی پرت: روزمرہ ITMP شواہد",
+    openItmpBtn: "سیکھنا اور ITMP صفحہ کھولیں →",
+    provisionsTitle: "SEND معاون سہولیات",
+    twoYearSectionTitle: "دو سالہ جائزہ — والدین کی رائے اور بنیادی شعبے",
+    twoYearSectionSub: "گھر سے والدین کی معلومات بچے کے دو سالہ جائزے میں مدد دیتی ہیں۔",
+    saveTwoYearBtn: "دو سالہ جائزہ محفوظ کریں ✓",
     homeVoiceTitle: "گھر سے والدین کی رائے (تمام بچے)",
     homeVoiceSub: "بچے کی دلچسپیاں، نئے الفاظ، اشارے یا گھر میں مفید طریقے شیئر کریں۔",
     shareHomeBtn: "گھر کی اپڈیٹ شیئر کریں ✓",
@@ -133,6 +199,28 @@ const TRANSLATIONS = {
     accidents: "Damweiniau a Chymorth Cyntaf",
     logAccident: "Cofnodi Damwain",
     medication: "Meddyginiaeth (MAR gyda Chaniatâd)",
+    apdrCyclesTitle: "Cylchoedd Asesu → Cynllunio → Gweithredu → Adolygu Cysylltiedig",
+    apdrCyclesSub: "Mae arsylwadau ITMP dyddiol yn bwydo'n uniongyrchol i dargedau, strategaethau ac adolygiadau.",
+    stageAssess: "1. Asesu",
+    stagePlan: "2. Cynllunio (Targed ILP)",
+    stageDo: "3. Gweithredu (Cymorth Dyddiol)",
+    stageReview: "4. Adolygu (Effaith)",
+    completeReviewBtn: "Cwblhau Adolygiad",
+    feedNextCycleBtn: "Bwydo i'r Cylch Nesaf →",
+    viewAuditTrail: "Gweld Hanes y Cam",
+    hideAuditTrail: "Cuddio Hanes y Cam",
+    newApdrTitle: "Dechrau Cylch Asesu → Cynllunio → Gweithredu Newydd",
+    assessPlaceholder: "1. ASESU — Cryfderau, diddordebau, arsylwadau ac anghenion...",
+    apdrParentPlaceholder: "Llais rhieni yn llywio'r asesiad hwn...",
+    planPlaceholder: "2. CYNLLUNIO — Canlyniad unigol / targed ILP...",
+    doPlaceholder: "3. GWEITHREDU — Strategaethau dyddiol, rhyngweithio ac adnoddau...",
+    createApdrBtn: "Creu Cylch APDR Cysylltiedig ✓",
+    layer1Title: "Haen 1: Tystiolaeth ITMP Dyddiol",
+    openItmpBtn: "Agor Gweithle Dysgu ac ITMP →",
+    provisionsTitle: "Darpariaeth ADYaCh wedi'i Chostio",
+    twoYearSectionTitle: "Gwiriad Dwy Flwydd — Llais Rhieni a Meysydd Craidd",
+    twoYearSectionSub: "Mae gwybodaeth rhieni gartref yn llywio'r asesiad ar draws Cyfathrebu, Datblygiad Corfforol a PSED.",
+    saveTwoYearBtn: "Cadw Gwiriad Cynnydd Dwy Flwydd ✓",
     homeVoiceTitle: "Llais Cartref Dyddiol (Pob Plentyn)",
     homeVoiceSub: "Rhannwch ddiddordebau, geiriau newydd, ystumiau, neu beth sy'n gweithio'n dda gartref.",
     shareHomeBtn: "Rhannu Diweddariad Cartref ✓",
@@ -167,6 +255,28 @@ const TRANSLATIONS = {
     accidents: "Accidente și prim ajutor",
     logAccident: "Înregistrează accident",
     medication: "Medicație (MAR cu acord)",
+    apdrCyclesTitle: "Cicluri conectate Evaluează → Planifică → Aplică → Revizuiește",
+    apdrCyclesSub: "Observațiile zilnice ITMP hrănesc direct obiectivele, strategiile și revizuirile.",
+    stageAssess: "1. Evaluează",
+    stagePlan: "2. Planifică (Obiectiv ILP)",
+    stageDo: "3. Aplică (Sprijin zilnic)",
+    stageReview: "4. Revizuiește (Impact)",
+    completeReviewBtn: "Finalizează revizuirea",
+    feedNextCycleBtn: "Transferă în ciclul următor →",
+    viewAuditTrail: "Vezi istoricul etapei",
+    hideAuditTrail: "Ascunde istoricul etapei",
+    newApdrTitle: "Începe un nou ciclu Evaluează → Planifică → Aplică",
+    assessPlaceholder: "1. EVALUEAZĂ — Puncte forte, interese, observații și nevoi...",
+    apdrParentPlaceholder: "Vocea părinților care informează această evaluare...",
+    planPlaceholder: "2. PLANIFICĂ — Rezultat individual / obiectiv ILP...",
+    doPlaceholder: "3. APLICĂ — Strategii zilnice, interacțiuni și resurse...",
+    createApdrBtn: "Creează ciclu APDR conectat ✓",
+    layer1Title: "Nivelul 1: Dovezi zilnice ITMP",
+    openItmpBtn: "Deschide Învățare și ITMP →",
+    provisionsTitle: "Resurse SEND costificate",
+    twoYearSectionTitle: "Evaluarea la 2 ani — Vocea părinților și domenii de bază",
+    twoYearSectionSub: "Informațiile de acasă contribuie la evaluarea de Comunicare, Dezvoltare fizică și PSED.",
+    saveTwoYearBtn: "Salvează evaluarea la 2 ani ✓",
     homeVoiceTitle: "Vocea părinților de acasă (toți copiii)",
     homeVoiceSub: "Împărtășește interese, cuvinte noi, gesturi sau strategii care funcționează acasă.",
     shareHomeBtn: "Trimite actualizare de acasă ✓",
@@ -201,6 +311,28 @@ const TRANSLATIONS = {
     accidents: "Accidentes y primeros auxilios",
     logAccident: "Registrar accidente",
     medication: "Medicación (MAR con consentimiento)",
+    apdrCyclesTitle: "Ciclos conectados Evaluar → Planificar → Hacer → Revisar",
+    apdrCyclesSub: "Las observaciones diarias ITMP alimentan directamente objetivos, estrategias y revisiones.",
+    stageAssess: "1. Evaluar",
+    stagePlan: "2. Planificar (Objetivo ILP)",
+    stageDo: "3. Hacer (Apoyo diario)",
+    stageReview: "4. Revisar (Impacto)",
+    completeReviewBtn: "Completar revisión",
+    feedNextCycleBtn: "Pasar al siguiente ciclo →",
+    viewAuditTrail: "Ver historial de etapa",
+    hideAuditTrail: "Ocultar historial de etapa",
+    newApdrTitle: "Iniciar nuevo ciclo Evaluar → Planificar → Hacer",
+    assessPlaceholder: "1. EVALUAR — Fortalezas, intereses, observaciones y necesidades...",
+    apdrParentPlaceholder: "Voz de los padres que informa esta evaluación...",
+    planPlaceholder: "2. PLANIFICAR — Resultado individual / objetivo ILP...",
+    doPlaceholder: "3. HACER — Estrategias diarias, interacciones y recursos...",
+    createApdrBtn: "Crear ciclo APDR conectado ✓",
+    layer1Title: "Capa 1: Evidencia diaria ITMP",
+    openItmpBtn: "Abrir Aprendizaje e ITMP →",
+    provisionsTitle: "Apoyos SEND presupuestados",
+    twoYearSectionTitle: "Revisión de los 2 años — Voz de los padres y áreas clave",
+    twoYearSectionSub: "Lo que ocurre en casa informa la evaluación en Comunicación, Desarrollo físico y PSED.",
+    saveTwoYearBtn: "Guardar revisión de los 2 años ✓",
     homeVoiceTitle: "Voz diaria desde casa (todos los niños)",
     homeVoiceSub: "Comparte intereses, nuevas palabras, gestos o lo que funciona bien en casa.",
     shareHomeBtn: "Compartir actualización ✓",
@@ -1162,72 +1294,55 @@ export default function App() {
 
       if (results.ilps) {
         setIlpPlans(
-          results.ilps.map((p) => ({
-            id: p.id,
-            childId: p.child_id,
-            cycleNumber: Number(p.cycle_number) || 1,
-            previousCycleId: p.previous_cycle_id || null,
-            areaOfNeed: p.area_of_need || "Communication & Language",
-            apdrStage: p.apdr_stage || "Assess",
-            reviewDate: p.review_date || "",
-            assess: p.assess || {},
-            plan: p.plan || {},
-            doStage: p.do_stage || {},
-            review: p.review || {},
-            history: Array.isArray(p.history) ? p.history : [],
-          }))
-        );
-      }
-
-      if (results.twoYear) {
-        setTwoYearChecks(
-          results.twoYear.map((t) => ({
-            id: t.id,
-            childId: t.child_id,
-            completedDate: t.completed_date || String(t.created_at || "").slice(0, 10),
-            practitioner: t.practitioner || "Staff",
-            parentsVoice: t.parents_voice || { contributed: false, answers: {}, followUps: [] },
-            primeAreas: t.prime_areas || { communication: "", physical: "", psed: "" },
-            areasLessThanExpected: t.areas_less_than_expected || "",
-            delayConcerns: t.delay_concerns || "",
-            plannedStrategies: t.planned_strategies || "",
-            healthVisitorDate: t.health_visitor_date || "",
-            linkedApdrId: t.linked_apdr_id || null,
-            history: Array.isArray(t.history) ? t.history : [],
-          }))
-        );
-      }
-
-      if (results.sleep) {
-        const formatTimeField = (val) => {
-          if (!val) return "";
-          const str = String(val);
-          if (/^\d{2}:\d{2}/.test(str)) return str.slice(0, 5);
-          if (str.includes("T")) return str.slice(11, 16);
-          return str.slice(0, 5);
-        };
-        setSleepLogs(
-          results.sleep.map((s) => {
-            const started =
-              formatTimeField(s.started_at || s.start_time || s.sleep_start || s.checked_at || s.created_at) ||
-              "—";
-            const lastCheck =
-              formatTimeField(s.last_check_at || s.checked_at || s.check_time || s.started_at || s.created_at) ||
-              started;
-            const ended = formatTimeField(s.ended_at || s.end_time || s.wake_time || s.sleep_end) || null;
+          results.ilps.map((p) => {
+            const assessObj =
+              p.assess && typeof p.assess === "object"
+                ? p.assess
+                : {
+                    summary: p.assess_summary || p.strengths || "",
+                    parentVoice: p.parent_voice || "",
+                    date: p.assess_date || "",
+                    practitioner: p.assess_practitioner || p.practitioner || "",
+                  };
+            const planObj =
+              p.plan && typeof p.plan === "object"
+                ? p.plan
+                : {
+                    targets: p.targets || p.plan_targets || p.outcome || "",
+                    date: p.plan_date || "",
+                    practitioner: p.plan_practitioner || p.practitioner || "",
+                  };
+            const doObj =
+              p.do_stage && typeof p.do_stage === "object"
+                ? p.do_stage
+                : {
+                    actions: p.actions || p.do_actions || p.strategies || "",
+                    date: p.do_date || "",
+                    practitioner: p.do_practitioner || p.practitioner || "",
+                  };
+            const reviewObj =
+              p.review && typeof p.review === "object"
+                ? p.review
+                : {
+                    impact: p.review_impact || p.impact || "",
+                    parentFeedback: p.review_parent_feedback || "",
+                    nextDecision: p.review_next_decision || "",
+                    date: p.review_date_completed || "",
+                    practitioner: p.review_practitioner || "",
+                  };
             return {
-              id: s.id,
-              childId: s.child_id,
-              childNameFallback: s.child_name || null,
-              startedAt: started,
-              lastCheckAt: lastCheck,
-              endedAt: ended,
-              adultInRoomVerified: Boolean(
-                s.adult_in_room_verified ?? s.adult_present ?? true
-              ),
-              breathingNormal: Boolean(s.breathing_normal ?? true),
-              position: s.position || s.sleep_position || "On back (Clear cot)",
-              staffName: s.staff_name || s.checked_by || "Staff",
+              id: p.id,
+              childId: p.child_id,
+              cycleNumber: Number(p.cycle_number) || 1,
+              previousCycleId: p.previous_cycle_id || null,
+              areaOfNeed: p.area_of_need || p.area || "Communication & Language",
+              apdrStage: p.apdr_stage || "Assess",
+              reviewDate: p.review_date || "",
+              assess: assessObj,
+              plan: planObj,
+              doStage: doObj,
+              review: reviewObj,
+              history: Array.isArray(p.history) ? p.history : [],
             };
           })
         );
@@ -4068,10 +4183,10 @@ export default function App() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h2 className="text-sm font-bold text-stone-900">
-                        Connected Assess → Plan → Do → Review Cycles ({ilpPlans.length})
+                        {t("apdrCyclesTitle")} ({ilpPlans.length})
                       </h2>
                       <p className="text-[11px] text-stone-500">
-                        Everyday ITMP observations feed directly into targets, strategies, and impact reviews.
+                        {t("apdrCyclesSub")}
                       </p>
                     </div>
                   </div>
@@ -4119,115 +4234,58 @@ export default function App() {
 
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-[11px]">
                             <div className="rounded-xl bg-white border border-stone-200 p-2.5 space-y-1">
-                              <p className="font-bold text-stone-900">1. Assess</p>
-                              <p className="text-stone-700">{plan.assess?.summary}</p>
+                              <p className="font-bold text-stone-900">{t("stageAssess")}</p>
+                              <p className="text-stone-700">{plan.assess?.summary || "—"}</p>
                               {plan.assess?.parentVoice && (
                                 <p className="text-emerald-900 bg-emerald-50/70 rounded p-1.5">
                                   <strong>Parents&apos; Voice:</strong> {plan.assess.parentVoice}
                                 </p>
                               )}
-                              <p className="text-[10px] text-stone-400">
-                                {plan.assess?.date} · {plan.assess?.practitioner}
-                              </p>
+                              {(plan.assess?.date || plan.assess?.practitioner) && (
+                                <p className="text-[10px] text-stone-400">
+                                  {plan.assess?.date} {plan.assess?.practitioner ? `· ${plan.assess.practitioner}` : ""}
+                                </p>
+                              )}
                             </div>
 
                             <div className="rounded-xl bg-white border border-stone-200 p-2.5 space-y-1">
-                              <p className="font-bold text-stone-900">2. Plan (ILP Target)</p>
-                              <p className="text-stone-700">{plan.plan?.targets}</p>
-                              <p className="text-[10px] text-stone-400">
-                                {plan.plan?.date} · {plan.plan?.practitioner}
-                              </p>
+                              <p className="font-bold text-stone-900">{t("stagePlan")}</p>
+                              <p className="text-stone-700">{plan.plan?.targets || "—"}</p>
+                              {(plan.plan?.date || plan.plan?.practitioner) && (
+                                <p className="text-[10px] text-stone-400">
+                                  {plan.plan?.date} {plan.plan?.practitioner ? `· ${plan.plan.practitioner}` : ""}
+                                </p>
+                              )}
                             </div>
 
                             <div className="rounded-xl bg-white border border-stone-200 p-2.5 space-y-1">
-                              <p className="font-bold text-stone-900">3. Do (Everyday Support)</p>
-                              <p className="text-stone-700">{plan.doStage?.actions}</p>
-                              <p className="text-[10px] text-stone-400">
-                                {plan.doStage?.date} · {plan.doStage?.practitioner}
-                              </p>
+                              <p className="font-bold text-stone-900">{t("stageDo")}</p>
+                              <p className="text-stone-700">{plan.doStage?.actions || "—"}</p>
+                              {(plan.doStage?.date || plan.doStage?.practitioner) && (
+                                <p className="text-[10px] text-stone-400">
+                                  {plan.doStage?.date} {plan.doStage?.practitioner ? `· ${plan.doStage.practitioner}` : ""}
+                                </p>
+                              )}
                             </div>
 
                             <div className="rounded-xl bg-white border border-stone-200 p-2.5 space-y-1">
-                              <p className="font-bold text-stone-900">4. Review (Impact)</p>
+                              <p className="font-bold text-stone-900">{t("stageReview")}</p>
                               <p className="text-stone-700">
-                                {plan.review?.impact || `Scheduled for ${plan.reviewDate}`}
+                                {plan.review?.impact || (plan.reviewDate ? `Scheduled for ${plan.reviewDate}` : "—")}
                               </p>
                               {plan.review?.parentFeedback && (
                                 <p className="text-emerald-900 bg-emerald-50/70 rounded p-1.5">
                                   <strong>Parent Feedback:</strong> {plan.review.parentFeedback}
                                 </p>
                               )}
-                              <p className="text-[10px] text-stone-400">
-                                {plan.review?.date || `Due ${plan.reviewDate}`}{" "}
-                                {plan.review?.practitioner ? `· ${plan.review.practitioner}` : ""}
-                              </p>
+                              {(plan.review?.date || plan.reviewDate) && (
+                                <p className="text-[10px] text-stone-400">
+                                  {plan.review?.date || `Due ${plan.reviewDate}`}{" "}
+                                  {plan.review?.practitioner ? `· ${plan.review.practitioner}` : ""}
+                                </p>
+                              )}
                             </div>
                           </div>
-
-                          {linkedItmp.length > 0 && (
-                            <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-2.5 space-y-1 text-[11px]">
-                              <p className="font-bold text-emerald-950">
-                                Linked Everyday ITMP Evidence ({linkedItmp.length}) — Strategies in Play &amp; Impact:
-                              </p>
-                              {linkedItmp.slice(0, 3).map((lo) => (
-                                <p key={lo.id} className="text-stone-700">
-                                  <strong>{lo.createdAt}:</strong>{" "}
-                                  {lo.respond ? `${lo.respond} → ` : ""}
-                                  <span className="text-emerald-900 font-medium">
-                                    {lo.reflect || lo.whatChildCanDo}
-                                  </span>
-                                </p>
-                              ))}
-                            </div>
-                          )}
-
-                          {reviewingPlanId === plan.id && (
-                            <form
-                              onSubmit={(e) => handleCompleteApdrReview(e, plan)}
-                              className="rounded-xl border border-emerald-300 bg-white p-3 space-y-2"
-                            >
-                              <p className="font-bold text-emerald-950">
-                                Complete Review for Cycle #{plan.cycleNumber}
-                              </p>
-                              <textarea
-                                rows={2}
-                                required
-                                value={reviewImpact}
-                                onChange={(e) => setReviewImpact(e.target.value)}
-                                placeholder="What difference has the support made? (Impact & progress)"
-                                className="w-full rounded-lg border border-stone-300 px-2.5 py-1.5"
-                              />
-                              <input
-                                value={reviewParentFeedback}
-                                onChange={(e) => setReviewParentFeedback(e.target.value)}
-                                placeholder="Parents' feedback on progress at home"
-                                className="w-full rounded-lg border border-stone-300 px-2.5 py-1.5"
-                              />
-                              <input
-                                required
-                                value={reviewNextDecision}
-                                onChange={(e) => setReviewNextDecision(e.target.value)}
-                                placeholder="Agreed next decision (continue, adapt, or next target)"
-                                className="w-full rounded-lg border border-stone-300 px-2.5 py-1.5"
-                              />
-                              <div className="flex gap-2">
-                                <button
-                                  type="submit"
-                                  className="rounded-lg bg-emerald-800 text-white px-3 py-1.5 font-semibold"
-                                >
-                                  Save Review ✓
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setReviewingPlanId(null)}
-                                  className="rounded-lg border border-stone-300 px-3 py-1.5 font-semibold text-stone-600"
-                                >
-                                  Cancel
-                                </button>
-                              </div>
-                            </form>
-                          )}
-
                           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                             <button
                               type="button"
@@ -4239,8 +4297,8 @@ export default function App() {
                               className="text-[11px] font-semibold text-stone-600 hover:text-stone-900 underline"
                             >
                               {expandedAuditPlanId === plan.id
-                                ? "Hide Audit Trail"
-                                : `View Stage Audit Trail (${plan.history?.length || 0})`}
+                                ? `${t("hideAuditTrail")} (${plan.history?.length || 0})`
+                                : `${t("viewAuditTrail")} (${plan.history?.length || 0})`}
                             </button>
 
                             <div className="flex gap-2">
@@ -4250,7 +4308,7 @@ export default function App() {
                                   onClick={() => setReviewingPlanId(plan.id)}
                                   className="rounded-lg bg-emerald-800 hover:bg-emerald-900 text-white px-3 py-1 text-[11px] font-semibold"
                                 >
-                                  Complete Review
+                                  {t("completeReviewBtn")}
                                 </button>
                               ) : (
                                 <button
@@ -4258,21 +4316,11 @@ export default function App() {
                                   onClick={() => handleFeedReviewIntoNextCycle(plan)}
                                   className="rounded-lg bg-stone-900 hover:bg-stone-800 text-white px-3 py-1 text-[11px] font-semibold"
                                 >
-                                  Feed into Next Cycle →
+                                  {t("feedNextCycleBtn")}
                                 </button>
                               )}
                             </div>
                           </div>
-
-                          {expandedAuditPlanId === plan.id && (
-                            <div className="rounded-xl bg-white border border-stone-200 p-2.5 space-y-1 text-[11px]">
-                              {(plan.history || []).map((h, i) => (
-                                <p key={i} className="text-stone-600">
-                                  <strong>{h.date}</strong> · {h.stage} ({h.by}): {h.note}
-                                </p>
-                              ))}
-                            </div>
-                          )}
                         </div>
                       );
                     })}
@@ -4284,7 +4332,7 @@ export default function App() {
                   className="rounded-2xl border border-stone-200/80 bg-white p-5 shadow-xs space-y-3 text-xs"
                 >
                   <h3 className="text-sm font-bold text-stone-900">
-                    Start New Assess → Plan → Do Cycle
+                    {t("newApdrTitle")}
                   </h3>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <select
@@ -4321,13 +4369,13 @@ export default function App() {
                     required
                     value={ilpAssessSummary}
                     onChange={(e) => setIlpAssessSummary(e.target.value)}
-                    placeholder="1. ASSESS — Strengths, interests, observations and emerging needs..."
+                    placeholder={t("assessPlaceholder")}
                     className="w-full rounded-xl border border-stone-300 px-3 py-2"
                   />
                   <input
                     value={ilpParentVoice}
                     onChange={(e) => setIlpParentVoice(e.target.value)}
-                    placeholder="Parents' Voice informing this assessment..."
+                    placeholder={t("apdrParentPlaceholder")}
                     className="w-full rounded-xl border border-stone-300 px-3 py-2"
                   />
                   <textarea
@@ -4335,21 +4383,21 @@ export default function App() {
                     required
                     value={ilpTargets}
                     onChange={(e) => setIlpTargets(e.target.value)}
-                    placeholder="2. PLAN — Individual outcome / ILP target..."
+                    placeholder={t("planPlaceholder")}
                     className="w-full rounded-xl border border-stone-300 px-3 py-2"
                   />
                   <textarea
                     rows={2}
                     value={ilpDoActions}
                     onChange={(e) => setIlpDoActions(e.target.value)}
-                    placeholder="3. DO — Everyday strategies, interactions and resources..."
+                    placeholder={t("doPlaceholder")}
                     className="w-full rounded-xl border border-stone-300 px-3 py-2"
                   />
                   <button
                     type="submit"
                     className="w-full rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-semibold py-2"
                   >
-                    Create Connected APDR Cycle ✓
+                    {t("createApdrBtn")}
                   </button>
                 </form>
               </div>
@@ -4358,7 +4406,7 @@ export default function App() {
                 <div className="rounded-2xl border border-stone-200/80 bg-white p-5 shadow-xs space-y-3 text-xs">
                   <div className="flex items-center justify-between gap-2">
                     <h2 className="text-sm font-bold text-stone-900">
-                      Layer 1: Everyday ITMP Evidence
+                      {t("layer1Title")}
                     </h2>
                     <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-bold text-stone-700">
                       {childObservations.length} total
@@ -4402,12 +4450,12 @@ export default function App() {
                     onClick={() => setActiveTab("itmp")}
                     className="w-full rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-semibold py-2"
                   >
-                    Open Learning &amp; ITMP Workspace →
+                    {t("openItmpBtn")}
                   </button>
                 </div>
 
                 <div className="rounded-2xl border border-stone-200/80 bg-white p-5 shadow-xs space-y-3 text-xs">
-                  <h2 className="text-sm font-bold text-stone-900">Costed SEND Provisions</h2>
+                  <h2 className="text-sm font-bold text-stone-900">{t("provisionsTitle")}</h2>
                   {provisions.map((pr) => {
                     const c = childrenRoster.find((ch) => ch.id === pr.childId);
                     return (
@@ -4426,10 +4474,10 @@ export default function App() {
             <div className="rounded-2xl border border-stone-200/80 bg-white p-5 shadow-xs space-y-5 text-xs">
               <div>
                 <h2 className="text-sm font-bold text-stone-900">
-                  Progress Check at Age Two — Dedicated Parents&apos; Voice &amp; Prime Areas
+                  {t("twoYearSectionTitle")}
                 </h2>
                 <p className="text-[11px] text-stone-500">
-                  Parents&apos; home knowledge informs the assessment across Communication &amp; Language, Physical Development, and PSED.
+                  {t("twoYearSectionSub")}
                 </p>
               </div>
 
@@ -4633,7 +4681,7 @@ export default function App() {
                   type="submit"
                   className="rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-semibold px-5 py-2"
                 >
-                  Save Two-Year Progress Check ✓
+                  {t("saveTwoYearBtn")}
                 </button>
               </form>
             </div>
