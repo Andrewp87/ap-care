@@ -1,7 +1,7 @@
-// AP Care — Staging / Production Build v4.9.7 (Universal In-the-Moment Planning, APDR Cycle, Two-Year Check & Parents' Voice)
+// AP Care — Production Build v5.0.0 (Live Supabase DB Hydration, Universal ITMP, APDR Cycle, Two-Year Check & Parents' Voice)
 import React, { useState, useEffect, useMemo } from "react";
 
-const APP_VERSION = "4.9.7-ITMP-UNIVERSAL-LEARNING";
+const APP_VERSION = "5.0.0-LIVE-SUPABASE-DB";
 
 const PRIME_DEVELOPMENTAL_AREAS = [
   "Communication & Language",
@@ -686,17 +686,19 @@ export default function App() {
   );
 
   // Active Setting & Workspace Navigation
-  const [activeSetting] = useState({
+  const [activeSetting, setActiveSetting] = useState({
     id: "setting-demo-1",
     name: "Meadowbrook Early Years",
     urn: "EY284910",
   });
   const [activeTab, setActiveTab] = useState("floor");
   const [statusBanner, setStatusBanner] = useState("");
+  const [isSyncingDb, setIsSyncingDb] = useState(false);
+  const [dbSyncStatus, setDbSyncStatus] = useState("preview");
 
   // Core Domain State
-  const [rooms] = useState(INITIAL_ROOMS);
-  const [scrEntries] = useState(INITIAL_SCR_ENTRIES);
+  const [rooms, setRooms] = useState(INITIAL_ROOMS);
+  const [scrEntries, setScrEntries] = useState(INITIAL_SCR_ENTRIES);
   const [childrenRoster, setChildrenRoster] = useState(INITIAL_CHILDREN);
   const [childObservations, setChildObservations] = useState(INITIAL_DEMO_OBSERVATIONS);
   const [ilpPlans, setIlpPlans] = useState(INITIAL_DEMO_APDR_PLANS);
@@ -705,31 +707,15 @@ export default function App() {
   const [accidentReports, setAccidentReports] = useState(INITIAL_ACCIDENTS);
   const [medConsents, setMedConsents] = useState(INITIAL_MED_CONSENTS);
   const [marLogs, setMarLogs] = useState(INITIAL_MAR_LOGS);
-  const [provisions] = useState(INITIAL_PROVISIONS);
+  const [provisions, setProvisions] = useState(INITIAL_PROVISIONS);
   const [invoices, setInvoices] = useState(INITIAL_INVOICES);
   const [messages, setMessages] = useState(INITIAL_MESSAGES);
   const [safeguardingRecords, setSafeguardingRecords] = useState(INITIAL_SAFEGUARDING);
   const [auditLogs, setAuditLogs] = useState(INITIAL_AUDIT_LOGS);
 
-  // Modals & Inspection State
-  const [profileChildId, setProfileChildId] = useState(null);
-  const [expandedProfilePlanId, setExpandedProfilePlanId] = useState(null);
-  const [editingChildId, setEditingChildId] = useState(null);
-  const [editChildForm, setEditChildForm] = useState({
-    allergies: "",
-    guardianName: "",
-    guardianPhone: "",
-    emergencyContact: "",
-  });
-  const [profileStaffId, setProfileStaffId] = useState(null);
-  const [reportTwoYearId, setReportTwoYearId] = useState(null);
-
-  // Floor & Register Forms
+  // Floor & Enrolment Form State
   const [showAddChild, setShowAddChild] = useState(false);
   const [isSavingChild, setIsSavingChild] = useState(false);
-  const [revealedInitialPin, setRevealedInitialPin] = useState(null);
-  const [pinSignOutChildId, setPinSignOutChildId] = useState(null);
-  const [pinSignOutInput, setPinSignOutInput] = useState("");
   const [newChild, setNewChild] = useState({
     firstName: "",
     lastName: "",
@@ -739,34 +725,35 @@ export default function App() {
     guardianName: "",
     guardianPhone: "",
   });
+  const [revealedInitialPin, setRevealedInitialPin] = useState(null);
+  const [pinSignOutChildId, setPinSignOutChildId] = useState(null);
+  const [pinSignOutInput, setPinSignOutInput] = useState("");
 
-  // Layer 1: Universal ITMP Form
+  // Layer 1: Universal ITMP Form & Filter State
   const [obsChildId, setObsChildId] = useState("c-1");
   const [obsArea, setObsArea] = useState("Communication & Language");
   const [obsNotice, setObsNotice] = useState("");
   const [obsRecognise, setObsRecognise] = useState("");
   const [obsRespond, setObsRespond] = useState("");
   const [obsReflect, setObsReflect] = useState("");
+  const [obsParentVoiceCategory, setObsParentVoiceCategory] = useState(PARENT_VOICE_CATEGORIES[0]);
+  const [obsParentVoice, setObsParentVoice] = useState("");
+  const [obsLinkedIlpId, setObsLinkedIlpId] = useState("");
   const [obsFlagForDiscussion, setObsFlagForDiscussion] = useState(false);
   const [obsBarrierNote, setObsBarrierNote] = useState("");
-  const [obsLinkedIlpId, setObsLinkedIlpId] = useState("");
-  const [obsParentVoice, setObsParentVoice] = useState("");
-  const [obsParentVoiceCategory, setObsParentVoiceCategory] = useState(
-    PARENT_VOICE_CATEGORIES[0]
-  );
   const [itmpFilterChildId, setItmpFilterChildId] = useState("all");
   const [itmpOnlyFlagged, setItmpOnlyFlagged] = useState(false);
 
-  // Layer 2: Connected APDR Form & Review
+  // Layer 2: APDR Cycle Form & Review State
   const [ilpChildId, setIlpChildId] = useState("c-1");
   const [ilpAreaOfNeed, setIlpAreaOfNeed] = useState("Communication & Language");
+  const [ilpReviewDate, setIlpReviewDate] = useState("2027-01-30");
   const [ilpFromCycleId, setIlpFromCycleId] = useState(null);
   const [ilpLinkedObsId, setIlpLinkedObsId] = useState("");
   const [ilpAssessSummary, setIlpAssessSummary] = useState("");
   const [ilpParentVoice, setIlpParentVoice] = useState("");
   const [ilpTargets, setIlpTargets] = useState("");
   const [ilpDoActions, setIlpDoActions] = useState("");
-  const [ilpReviewDate, setIlpReviewDate] = useState("2027-01-25");
   const [reviewingPlanId, setReviewingPlanId] = useState(null);
   const [reviewImpact, setReviewImpact] = useState("");
   const [reviewParentFeedback, setReviewParentFeedback] = useState("");
@@ -774,12 +761,12 @@ export default function App() {
   const [reviewLinkedObsId, setReviewLinkedObsId] = useState("");
   const [expandedAuditPlanId, setExpandedAuditPlanId] = useState(null);
 
-  // Two-Year Progress Check & Parents' Voice Form
+  // Layer 3: Two-Year Progress Check Form State
   const [tycChildId, setTycChildId] = useState("c-3");
-  const [tycParentContributed, setTycParentContributed] = useState(true);
   const [tycParentName, setTycParentName] = useState("");
   const [tycRecordingMethod] = useState("In-person key person chat");
-  const [tycLinkedAreas] = useState(["Communication & Language"]);
+  const [tycParentContributed, setTycParentContributed] = useState(true);
+  const [tycLinkedAreas] = useState(PRIME_DEVELOPMENTAL_AREAS);
   const [tycInfluence, setTycInfluence] = useState("");
   const [tycParentAnswers, setTycParentAnswers] = useState({
     enjoysAtHome: "",
@@ -796,48 +783,42 @@ export default function App() {
   const [tycLessThanExpected, setTycLessThanExpected] = useState("");
   const [tycDelayConcerns, setTycDelayConcerns] = useState("");
   const [tycStrategies, setTycStrategies] = useState("");
-  const [tycHvDate, setTycHvDate] = useState("2027-02-10");
+  const [tycHvDate, setTycHvDate] = useState("2027-02-01");
 
-  // Sleep, Accident & MAR Forms
+  // Sleep, Accident & MAR Form State
   const [sleepChildId, setSleepChildId] = useState("c-2");
   const [sleepAdultInRoom, setSleepAdultInRoom] = useState(true);
-  const [accChildId, setAccChildId] = useState("c-1");
-  const [accLocation, setAccLocation] = useState("Willow Room");
+  const [accChildId, setAccChildId] = useState("c-3");
+  const [accLocation, setAccLocation] = useState("Outdoor Garden");
   const [accDesc, setAccDesc] = useState("");
   const [accFirstAid, setAccFirstAid] = useState("");
   const [accSeriousOfsted, setAccSeriousOfsted] = useState(false);
-
-  const [consentChildId, setConsentChildId] = useState("c-1");
+  const [consentChildId, setConsentChildId] = useState("c-3");
   const [consentMedName, setConsentMedName] = useState("");
   const [consentDose, setConsentDose] = useState("");
   const [consentReason, setConsentReason] = useState("");
   const [consentParentSig, setConsentParentSig] = useState("");
   const [marChildId, setMarChildId] = useState("c-3");
   const [marConsentId, setMarConsentId] = useState("mc-1");
-  const [marDoseGiven, setMarDoseGiven] = useState("5ml");
+  const [marDoseGiven, setMarDoseGiven] = useState("");
   const [marWitness, setMarWitness] = useState("");
   const [isSavingMarDose, setIsSavingMarDose] = useState(false);
 
-  // Families, Billing & DSL Forms
+  // Families, Billing & DSL Form State
   const [msgChildId, setMsgChildId] = useState("c-1");
   const [msgText, setMsgText] = useState("");
   const [invChildId, setInvChildId] = useState("c-1");
-  const [invPrivateHours, setInvPrivateHours] = useState(12);
-  const [invMeals] = useState(25);
-  const [sgChildId, setSgChildId] = useState("c-1");
-  const [sgCategory, setSgCategory] = useState("Welfare Observation");
+  const [invPrivateHours, setInvPrivateHours] = useState(8);
+  const [invMeals] = useState(24);
+  const [sgChildId, setSgChildId] = useState("c-3");
+  const [sgCategory, setSgCategory] = useState("Welfare / Attendance Follow-up");
   const [sgSummary, setSgSummary] = useState("");
   const [sgAction, setSgAction] = useState("");
 
-  // Parent Portal Forms
+  // Parent Portal Form State
   const [portalChildId, setPortalChildId] = useState("c-1");
-  const [guardianPinInput, setGuardianPinInput] = useState("");
-  const [guardianHomeVoiceCategory, setGuardianHomeVoiceCategory] = useState(
-    PARENT_VOICE_CATEGORIES[0]
-  );
-  const [guardianHomeVoiceArea, setGuardianHomeVoiceArea] = useState(
-    "Communication & Language"
-  );
+  const [guardianHomeVoiceCategory, setGuardianHomeVoiceCategory] = useState(PARENT_VOICE_CATEGORIES[0]);
+  const [guardianHomeVoiceArea, setGuardianHomeVoiceArea] = useState("Communication & Language");
   const [guardianHomeVoiceText, setGuardianHomeVoiceText] = useState("");
   const [guardianApdrPlanId, setGuardianApdrPlanId] = useState("");
   const [guardianApdrVoiceText, setGuardianApdrVoiceText] = useState("");
@@ -849,6 +830,20 @@ export default function App() {
     newSkills: "",
     concerns: "",
     supportWanted: "",
+  });
+  const [guardianPinInput, setGuardianPinInput] = useState("");
+
+  // Modals State
+  const [profileChildId, setProfileChildId] = useState(null);
+  const [profileStaffId, setProfileStaffId] = useState(null);
+  const [reportTwoYearId, setReportTwoYearId] = useState(null);
+  const [expandedProfilePlanId, setExpandedProfilePlanId] = useState(null);
+  const [editingChildId, setEditingChildId] = useState(null);
+  const [editChildForm, setEditChildForm] = useState({
+    allergies: "",
+    guardianName: "",
+    guardianPhone: "",
+    emergencyContact: "",
   });
 
   useEffect(() => {
@@ -863,13 +858,14 @@ export default function App() {
     };
   }, []);
 
-  async function supabaseFetch(path, options = {}) {
-    if (!supabaseCfg.url || !supabaseCfg.anonKey || !accessToken) return null;
+  async function supabaseFetch(path, options = {}, tokenOverride = null) {
+    const token = tokenOverride || accessToken;
+    if (!supabaseCfg.url || !supabaseCfg.anonKey || !token) return null;
     const res = await fetch(`${supabaseCfg.url}${path}`, {
       ...options,
       headers: {
         apikey: supabaseCfg.anonKey,
-        Authorization: `Bearer ${accessToken}`,
+        Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
         Prefer: "return=representation",
         ...(options.headers || {}),
@@ -892,14 +888,387 @@ export default function App() {
 
   async function persistSupabaseRecord(path, options, label) {
     if (!supabaseCfg.url || !supabaseCfg.anonKey || !accessToken) {
-      return { synced: false };
+      return { synced: false, data: null };
     }
     try {
-      await supabaseFetch(path, options);
-      return { synced: true };
+      const data = await supabaseFetch(path, options);
+      return { synced: true, data };
     } catch (_err) {
       setStatusBanner(`Saved ${label} locally (Supabase sync pending).`);
-      return { synced: false };
+      return { synced: false, data: null };
+    }
+  }
+
+  function formatRoleLabel(role) {
+    if (role === "site_owner") return "Site Owner & DSL";
+    if (role === "setting_manager_dsl") return "Manager & DSL";
+    if (role === "guardian") return "Parent / Carer";
+    return "Early Years Practitioner";
+  }
+
+  async function loadTenantFromSupabase(token, userId, fallbackEmail, fallbackName) {
+    if (!supabaseCfg.url || !supabaseCfg.anonKey || !token) return;
+    setIsSyncingDb(true);
+    try {
+      let profile = null;
+      try {
+        const profRows = await supabaseFetch(
+          `/rest/v1/profiles?id=eq.${userId}&select=*`,
+          { method: "GET" },
+          token
+        );
+        profile = Array.isArray(profRows) ? profRows[0] || null : null;
+      } catch (_err) {
+        profile = null;
+      }
+
+      const resolvedRole = profile?.role || "setting_manager_dsl";
+      const resolvedSettingId = profile?.setting_id || activeSetting.id;
+
+      setCurrentUser({
+        id: userId || "live-user",
+        name: profile?.full_name || fallbackName || fallbackEmail || "Staff Member",
+        email: fallbackEmail || "",
+        role: resolvedRole,
+        roleLabel: formatRoleLabel(resolvedRole),
+      });
+
+      if (resolvedRole === "guardian") {
+        setActiveTab("portal");
+      }
+
+      if (profile?.setting_id) {
+        try {
+          const settingRows = await supabaseFetch(
+            `/rest/v1/settings?id=eq.${profile.setting_id}&select=*`,
+            { method: "GET" },
+            token
+          );
+          if (Array.isArray(settingRows) && settingRows[0]) {
+            setActiveSetting({
+              id: settingRows[0].id,
+              name: settingRows[0].name || "AP Care Setting",
+              urn: settingRows[0].urn || "",
+            });
+          }
+        } catch (_err) {
+          // Keep default setting label if settings table has no row
+        }
+      }
+
+      const canViewDsl =
+        resolvedRole === "setting_manager_dsl" || resolvedRole === "site_owner";
+
+      const endpoints = [
+        { key: "rooms", path: `/rest/v1/rooms?setting_id=eq.${resolvedSettingId}&order=created_at.asc` },
+        { key: "children", path: `/rest/v1/children?setting_id=eq.${resolvedSettingId}&order=created_at.desc` },
+        { key: "observations", path: `/rest/v1/child_observations?setting_id=eq.${resolvedSettingId}&order=created_at.desc` },
+        { key: "ilps", path: `/rest/v1/ilp_plans?setting_id=eq.${resolvedSettingId}&order=created_at.desc` },
+        { key: "twoYear", path: `/rest/v1/two_year_checks?setting_id=eq.${resolvedSettingId}&order=created_at.desc` },
+        { key: "sleep", path: `/rest/v1/sleep_logs?setting_id=eq.${resolvedSettingId}&order=created_at.desc` },
+        { key: "accidents", path: `/rest/v1/accident_reports?setting_id=eq.${resolvedSettingId}&order=created_at.desc` },
+        { key: "consents", path: `/rest/v1/medication_consents?setting_id=eq.${resolvedSettingId}&order=created_at.desc` },
+        { key: "mar", path: `/rest/v1/medication_logs?setting_id=eq.${resolvedSettingId}&order=created_at.desc` },
+        { key: "provisions", path: `/rest/v1/provision_records?setting_id=eq.${resolvedSettingId}&order=created_at.desc` },
+        { key: "invoices", path: `/rest/v1/invoices?setting_id=eq.${resolvedSettingId}&order=created_at.desc` },
+        { key: "messages", path: `/rest/v1/messages?setting_id=eq.${resolvedSettingId}&order=created_at.desc` },
+        { key: "audits", path: `/rest/v1/audit_logs?setting_id=eq.${resolvedSettingId}&order=created_at.desc&limit=100` },
+      ];
+
+      if (canViewDsl) {
+        endpoints.push(
+          { key: "scr", path: `/rest/v1/scr_entries?setting_id=eq.${resolvedSettingId}&order=created_at.asc` },
+          { key: "safeguarding", path: `/rest/v1/safeguarding_records?setting_id=eq.${resolvedSettingId}&order=created_at.desc` }
+        );
+      } else {
+        setSafeguardingRecords([]);
+        setScrEntries([]);
+      }
+
+      const settled = await Promise.allSettled(
+        endpoints.map((ep) => supabaseFetch(ep.path, { method: "GET" }, token))
+      );
+
+      const results = {};
+      endpoints.forEach((ep, idx) => {
+        if (settled[idx].status === "fulfilled" && Array.isArray(settled[idx].value)) {
+          results[ep.key] = settled[idx].value;
+        }
+      });
+
+      if (results.rooms && results.rooms.length > 0) {
+        setRooms(
+          results.rooms.map((r) => ({
+            id: r.id,
+            name: r.name,
+            ageBand: r.age_band || "age_2",
+            ratio: Number(r.ratio) || 5,
+            childCount: 0,
+            staffCount: 1,
+          }))
+        );
+      }
+
+      if (results.children && results.children.length > 0) {
+        const mappedChildren = results.children.map((c) => ({
+          id: c.id,
+          firstName: c.first_name || "",
+          lastName: c.last_name || "",
+          dob: c.dob || "2024-01-01",
+          roomId: c.room_id || (results.rooms?.[0]?.id || "room-toddlers"),
+          checkedIn: Boolean(c.checked_in),
+          checkedInAt: c.checked_in_at || null,
+          allergies: c.allergies || "None recorded",
+          fundingCode: c.funding_code || "Pending",
+          eypp: Boolean(c.eypp),
+          daf: Boolean(c.daf),
+          expectedDays: Array.isArray(c.expected_days) ? c.expected_days : ["Mon", "Tue", "Wed"],
+          guardianName: c.guardian_name || "Parent / Carer",
+          guardianPhone: c.guardian_phone || "Not recorded",
+          emergencyContact: c.emergency_contact || "To be confirmed",
+          collectionPin: c.collection_pin || "0000",
+          archived: Boolean(c.archived),
+        }));
+        setChildrenRoster(mappedChildren);
+        const firstId = mappedChildren[0]?.id;
+        if (firstId) {
+          setObsChildId(firstId);
+          setIlpChildId(firstId);
+          setTycChildId(firstId);
+          setSleepChildId(firstId);
+          setAccChildId(firstId);
+          setConsentChildId(firstId);
+          setMarChildId(firstId);
+          setMsgChildId(firstId);
+          setInvChildId(firstId);
+          setSgChildId(firstId);
+          setPortalChildId(firstId);
+        }
+      }
+
+      if (results.observations) {
+        setChildObservations(
+          results.observations.map((o) => ({
+            id: o.id,
+            childId: o.child_id,
+            frameworkUsed: o.framework_used || "EYFS 2026 — In-the-Moment Planning",
+            developmentalArea: o.developmental_area || "Communication & Language",
+            sendArea: o.send_area || null,
+            notice: o.notice || o.what_child_can_do || "",
+            recognise: o.recognise || o.developmental_area || "",
+            respond: o.respond || "",
+            reflect: o.reflect || o.next_steps || "",
+            whatChildCanDo: o.what_child_can_do || o.notice || "",
+            findingDifficult: o.finding_difficult || o.barrier_note || "",
+            nextSteps: o.next_steps || o.reflect || "",
+            parentCarerContribution: o.parent_carer_contribution || "",
+            parentVoiceCategory: o.parent_voice_category || null,
+            flagForDiscussion: Boolean(o.flag_for_discussion),
+            barrierNote: o.barrier_note || "",
+            linkedIlpId: o.linked_ilp_id || null,
+            practitioner: o.practitioner || "Staff",
+            createdAt: String(o.created_at || "").slice(0, 10),
+          }))
+        );
+      }
+
+      if (results.ilps) {
+        setIlpPlans(
+          results.ilps.map((p) => ({
+            id: p.id,
+            childId: p.child_id,
+            cycleNumber: Number(p.cycle_number) || 1,
+            previousCycleId: p.previous_cycle_id || null,
+            areaOfNeed: p.area_of_need || "Communication & Language",
+            apdrStage: p.apdr_stage || "Assess",
+            reviewDate: p.review_date || "",
+            assess: p.assess || {},
+            plan: p.plan || {},
+            doStage: p.do_stage || {},
+            review: p.review || {},
+            history: Array.isArray(p.history) ? p.history : [],
+          }))
+        );
+      }
+
+      if (results.twoYear) {
+        setTwoYearChecks(
+          results.twoYear.map((t) => ({
+            id: t.id,
+            childId: t.child_id,
+            completedDate: t.completed_date || String(t.created_at || "").slice(0, 10),
+            practitioner: t.practitioner || "Staff",
+            parentsVoice: t.parents_voice || { contributed: false, answers: {}, followUps: [] },
+            primeAreas: t.prime_areas || { communication: "", physical: "", psed: "" },
+            areasLessThanExpected: t.areas_less_than_expected || "",
+            delayConcerns: t.delay_concerns || "",
+            plannedStrategies: t.planned_strategies || "",
+            healthVisitorDate: t.health_visitor_date || "",
+            linkedApdrId: t.linked_apdr_id || null,
+            history: Array.isArray(t.history) ? t.history : [],
+          }))
+        );
+      }
+
+      if (results.sleep) {
+        setSleepLogs(
+          results.sleep.map((s) => ({
+            id: s.id,
+            childId: s.child_id,
+            startedAt: s.started_at,
+            lastCheckAt: s.last_check_at,
+            endedAt: s.ended_at || null,
+            adultInRoomVerified: Boolean(s.adult_in_room_verified),
+            breathingNormal: Boolean(s.breathing_normal),
+            position: s.position || "On back (Clear cot)",
+            staffName: s.staff_name || "Staff",
+          }))
+        );
+      }
+
+      if (results.accidents) {
+        setAccidentReports(
+          results.accidents.map((a) => ({
+            id: a.id,
+            childId: a.child_id,
+            date: a.date,
+            time: a.time,
+            location: a.location || "Nursery",
+            description: a.description,
+            firstAid: a.first_aid,
+            parentInformed: Boolean(a.parent_informed),
+            seriousOfsted: Boolean(a.serious_ofsted),
+            ofstedDeadline: a.ofsted_deadline || null,
+            staffName: a.staff_name || "Staff",
+          }))
+        );
+      }
+
+      if (results.consents) {
+        setMedConsents(
+          results.consents.map((m) => ({
+            id: m.id,
+            childId: m.child_id,
+            medicineName: m.medicine_name,
+            authorisedDose: m.authorised_dose,
+            reason: m.reason || "",
+            startDate: m.start_date || "",
+            endDate: m.end_date || "",
+            signedByParent: m.signed_by_parent,
+            recordedAt: m.recorded_at || "",
+          }))
+        );
+      }
+
+      if (results.mar) {
+        setMarLogs(
+          results.mar.map((m) => ({
+            id: m.id,
+            childId: m.child_id,
+            consentId: m.consent_id || "",
+            medicineName: m.medicine_name || m.medication_name || "Medicine",
+            doseGiven: m.dose_given || m.dosage || "",
+            timeGiven: m.time_given || "",
+            administeredBy: m.administered_by || "Staff",
+            witnessedBy: m.witnessed_by || "Sole practitioner",
+            parentInformedAt: m.parent_informed_at || null,
+          }))
+        );
+      }
+
+      if (results.provisions) {
+        setProvisions(
+          results.provisions.map((pr) => ({
+            id: pr.id,
+            childId: pr.child_id,
+            intervention: pr.intervention,
+            frequency: pr.frequency || "",
+            fundingSource: pr.funding_source || "EYPP",
+            weeklyCost: Number(pr.weekly_cost) || 0,
+          }))
+        );
+      }
+
+      if (results.invoices) {
+        setInvoices(
+          results.invoices.map((inv) => ({
+            id: inv.id,
+            childId: inv.child_id,
+            period: inv.period,
+            fundedHours: Number(inv.funded_hours) || 0,
+            privateHours: Number(inv.private_hours) || 0,
+            hourlyRate: Number(inv.hourly_rate) || 7.5,
+            mealsAndConsumables: Number(inv.meals_and_consumables) || 0,
+            tfcCredit: Number(inv.tfc_credit) || 0,
+            status: inv.status || "Issued",
+          }))
+        );
+      }
+
+      if (results.messages) {
+        setMessages(
+          results.messages.map((m) => ({
+            id: m.id,
+            childId: m.child_id,
+            sender: m.sender,
+            text: m.text,
+            timestamp: m.timestamp || String(m.created_at || "").slice(11, 16),
+          }))
+        );
+      }
+
+      if (results.scr && results.scr.length > 0) {
+        setScrEntries(
+          results.scr.map((st) => ({
+            id: st.id,
+            name: st.name,
+            role: st.role,
+            roomId: st.room_id,
+            qualification: st.qualification || "",
+            dbsRef: st.dbs_ref || "",
+            dbsCleared: Boolean(st.dbs_cleared),
+            pfaExpiry: st.pfa_expiry || "",
+            sgExpiry: st.sg_expiry || "",
+            status: st.status || "Cleared",
+          }))
+        );
+      }
+
+      if (results.safeguarding) {
+        setSafeguardingRecords(
+          results.safeguarding.map((sg) => ({
+            id: sg.id,
+            childId: sg.child_id,
+            date: sg.date,
+            category: sg.category,
+            summary: sg.summary,
+            actionTaken: sg.action_taken || "",
+            dslName: sg.dsl_name || "DSL",
+            status: sg.status || "Open",
+          }))
+        );
+      }
+
+      if (results.audits) {
+        setAuditLogs(
+          results.audits.map((a) => ({
+            id: a.id,
+            timestamp: a.timestamp || String(a.created_at || "").slice(0, 16).replace("T", " "),
+            category: a.category,
+            action: a.action,
+            actor: a.actor || "Staff",
+            legalBasis: a.legal_basis || "",
+            hash: a.entry_hash || "live",
+          }))
+        );
+      }
+
+      setDbSyncStatus("live");
+    } catch (_err) {
+      setDbSyncStatus("partial");
+      setStatusBanner("Signed in — some Supabase tables are awaiting the v5.0.0 SQL migration.");
+    } finally {
+      setIsSyncingDb(false);
     }
   }
 
@@ -924,6 +1293,7 @@ export default function App() {
           method: "POST",
           body: JSON.stringify({
             setting_id: activeSetting.id,
+            timestamp: nowStr,
             category,
             action,
             actor,
@@ -982,6 +1352,12 @@ export default function App() {
         roleLabel: "Manager & DSL",
       });
       setLoginPassword("");
+      await loadTenantFromSupabase(
+        data.access_token,
+        data.user?.id,
+        data.user?.email || loginEmail.trim(),
+        data.user?.user_metadata?.full_name
+      );
     } catch (err) {
       setLoginError(err.message || "Sign-in failed.");
     } finally {
@@ -1091,8 +1467,7 @@ export default function App() {
         collectionPin: pin,
         archived: false,
       };
-      setChildrenRoster((prev) => [childObj, ...prev]);
-      await persistSupabaseRecord(
+      const res = await persistSupabaseRecord(
         "/rest/v1/children",
         {
           method: "POST",
@@ -1102,11 +1477,19 @@ export default function App() {
             last_name: childObj.lastName,
             dob: childObj.dob,
             room_id: childObj.roomId,
+            checked_in: true,
+            checked_in_at: nowTime,
             allergies: childObj.allergies,
+            guardian_name: childObj.guardianName,
+            guardian_phone: childObj.guardianPhone,
+            emergency_contact: childObj.emergencyContact,
+            collection_pin: pin,
           }),
         },
         "child enrolment"
       );
+      const savedId = Array.isArray(res.data) && res.data[0]?.id ? res.data[0].id : childObj.id;
+      setChildrenRoster((prev) => [{ ...childObj, id: savedId }, ...prev]);
       setRevealedInitialPin({
         childName: `${childObj.firstName} ${childObj.lastName}`,
         pin,
@@ -1138,6 +1521,14 @@ export default function App() {
     setChildrenRoster((prev) =>
       prev.map((c) => (c.id === child.id ? { ...c, checkedIn: true, checkedInAt: nowTime } : c))
     );
+    await persistSupabaseRecord(
+      `/rest/v1/children?id=eq.${child.id}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ checked_in: true, checked_in_at: nowTime }),
+      },
+      "child sign-in"
+    );
     setStatusBanner(`${child.firstName} signed in at ${nowTime} ✓`);
     await appendAudit(
       "Attendance",
@@ -1156,6 +1547,14 @@ export default function App() {
     }
     setChildrenRoster((prev) =>
       prev.map((c) => (c.id === child.id ? { ...c, checkedIn: false, checkedInAt: null } : c))
+    );
+    await persistSupabaseRecord(
+      `/rest/v1/children?id=eq.${child.id}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ checked_in: false, checked_in_at: null }),
+      },
+      "child sign-out"
     );
     setPinSignOutChildId(null);
     setPinSignOutInput("");
@@ -1247,27 +1646,27 @@ export default function App() {
     setChildObservations((prev) => [newObs, ...prev]);
 
     if (linkedId) {
+      const targetPlan = ilpPlans.find((p) => p.id === linkedId);
+      const nextHistory = [
+        ...(targetPlan?.history || []),
+        {
+          date: todayIso,
+          stage: "Do (ITMP Evidence)",
+          by: practitioner,
+          note: `Linked ITMP (${obsArea}): ${reflectText.slice(0, 100)}`,
+        },
+      ];
       setIlpPlans((prev) =>
-        prev.map((p) =>
-          p.id === linkedId
-            ? {
-                ...p,
-                history: [
-                  ...(p.history || []),
-                  {
-                    date: todayIso,
-                    stage: "Do (ITMP Evidence)",
-                    by: practitioner,
-                    note: `Linked ITMP observation (${obsArea}): ${reflectText.slice(0, 100)}`,
-                  },
-                ],
-              }
-            : p
-        )
+        prev.map((p) => (p.id === linkedId ? { ...p, history: nextHistory } : p))
+      );
+      await persistSupabaseRecord(
+        `/rest/v1/ilp_plans?id=eq.${linkedId}`,
+        { method: "PATCH", body: JSON.stringify({ history: nextHistory }) },
+        "APDR history"
       );
     }
 
-    await persistSupabaseRecord(
+    const res = await persistSupabaseRecord(
       "/rest/v1/child_observations",
       {
         method: "POST",
@@ -1276,13 +1675,29 @@ export default function App() {
           child_id: obsChildId,
           framework_used: "EYFS 2026 — In-the-Moment Planning",
           developmental_area: obsArea,
-          what_child_can_do: `NOTICE: ${noticeText} | RECOGNISE: ${recogniseText} | RESPOND: ${respondText}`,
-          next_steps: `REFLECT: ${reflectText}`,
-          parent_carer_contribution: parentText ? `[${obsParentVoiceCategory}] ${parentText}` : null,
+          notice: noticeText,
+          recognise: recogniseText,
+          respond: respondText,
+          reflect: reflectText,
+          what_child_can_do: noticeText,
+          finding_difficult: barrierText,
+          next_steps: reflectText,
+          parent_carer_contribution: parentText || null,
+          parent_voice_category: parentText ? obsParentVoiceCategory : null,
+          flag_for_discussion: obsFlagForDiscussion,
+          barrier_note: barrierText || null,
+          linked_ilp_id: linkedId,
+          practitioner,
         }),
       },
       "In-the-Moment Planning observation"
     );
+    if (Array.isArray(res.data) && res.data[0]?.id) {
+      const dbId = res.data[0].id;
+      setChildObservations((prev) =>
+        prev.map((o) => (o.id === newObs.id ? { ...o, id: dbId } : o))
+      );
+    }
 
     setObsNotice("");
     setObsRecognise("");
@@ -1296,7 +1711,7 @@ export default function App() {
 
     await appendAudit(
       "In-the-Moment Planning",
-      `Recorded ITMP (${obsArea}) for ${childName}${obsFlagForDiscussion ? " [Flagged for Discussion]" : ""}${linkedId ? ` [Linked to ILP]` : ""}`,
+      `Recorded ITMP (${obsArea}) for ${childName}${obsFlagForDiscussion ? " [Flagged for Discussion]" : ""}${linkedId ? " [Linked to ILP]" : ""}`,
       "EYFS Everyday Learning & SEND Graduated Approach"
     );
   }
@@ -1312,26 +1727,35 @@ export default function App() {
       prev.map((o) => (o.id === obsId ? { ...o, linkedIlpId: cleanIlpId } : o))
     );
 
+    await persistSupabaseRecord(
+      `/rest/v1/child_observations?id=eq.${obsId}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ linked_ilp_id: cleanIlpId }),
+      },
+      "observation ILP link"
+    );
+
     if (cleanIlpId) {
+      const targetPlan = ilpPlans.find((p) => p.id === cleanIlpId);
+      const nextHistory = [
+        ...(targetPlan?.history || []),
+        {
+          date: todayIso,
+          stage: "Do (ITMP Evidence)",
+          by: practitioner,
+          note: `Linked observation (${targetObs.createdAt}, ${targetObs.developmentalArea}): ${(
+            targetObs.reflect || targetObs.whatChildCanDo
+          ).slice(0, 100)}`,
+        },
+      ];
       setIlpPlans((prev) =>
-        prev.map((p) =>
-          p.id === cleanIlpId
-            ? {
-                ...p,
-                history: [
-                  ...(p.history || []),
-                  {
-                    date: todayIso,
-                    stage: "Do (ITMP Evidence)",
-                    by: practitioner,
-                    note: `Linked observation (${targetObs.createdAt}, ${targetObs.developmentalArea}): ${(
-                      targetObs.reflect || targetObs.whatChildCanDo
-                    ).slice(0, 100)}`,
-                  },
-                ],
-              }
-            : p
-        )
+        prev.map((p) => (p.id === cleanIlpId ? { ...p, history: nextHistory } : p))
+      );
+      await persistSupabaseRecord(
+        `/rest/v1/ilp_plans?id=eq.${cleanIlpId}`,
+        { method: "PATCH", body: JSON.stringify({ history: nextHistory }) },
+        "APDR history"
       );
       setStatusBanner("Linked everyday ITMP observation directly to ILP target ✓");
     } else {
@@ -1406,9 +1830,9 @@ export default function App() {
         practitioner,
       },
       doStage: {
-        actions: ilpDoActions.trim() || "Embed strategies into everyday play and routines.",
-        date: todayIso,
-        practitioner,
+        actions: ilpDoActions.trim() || "Strategies embedded in daily play and routines.",
+        date: ilpDoActions.trim() ? todayIso : "",
+        practitioner: ilpDoActions.trim() ? practitioner : "",
       },
       review: {
         impact: "",
@@ -1421,19 +1845,45 @@ export default function App() {
       history: [
         {
           date: todayIso,
-          stage: "Assess & Plan",
+          stage: ilpDoActions.trim() ? "Assess, Plan & Do" : "Assess & Plan",
           by: practitioner,
-          note: ilpFromCycleId
-            ? `Cycle #${nextNum} created directly from previous cycle review.`
-            : `Cycle #${nextNum} opened for ${ilpAreaOfNeed}.`,
+          note: `Cycle #${nextNum} created for ${ilpAreaOfNeed}.`,
         },
       ],
     };
 
-    setIlpPlans((prev) => [newPlan, ...prev]);
+    const res = await persistSupabaseRecord(
+      "/rest/v1/ilp_plans",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_id: newPlan.childId,
+          cycle_number: newPlan.cycleNumber,
+          previous_cycle_id: newPlan.previousCycleId,
+          area_of_need: newPlan.areaOfNeed,
+          apdr_stage: newPlan.apdrStage,
+          review_date: newPlan.reviewDate,
+          assess: newPlan.assess,
+          plan: newPlan.plan,
+          do_stage: newPlan.doStage,
+          review: newPlan.review,
+          history: newPlan.history,
+        }),
+      },
+      "APDR cycle"
+    );
+    const savedPlanId = Array.isArray(res.data) && res.data[0]?.id ? res.data[0].id : newId;
+
+    setIlpPlans((prev) => [{ ...newPlan, id: savedPlanId }, ...prev]);
     if (ilpLinkedObsId) {
       setChildObservations((prev) =>
-        prev.map((o) => (o.id === ilpLinkedObsId ? { ...o, linkedIlpId: newId } : o))
+        prev.map((o) => (o.id === ilpLinkedObsId ? { ...o, linkedIlpId: savedPlanId } : o))
+      );
+      await persistSupabaseRecord(
+        `/rest/v1/child_observations?id=eq.${ilpLinkedObsId}`,
+        { method: "PATCH", body: JSON.stringify({ linked_ilp_id: savedPlanId }) },
+        "linked observation"
       );
     }
 
@@ -1446,7 +1896,7 @@ export default function App() {
     setStatusBanner(`Created APDR Cycle #${nextNum} for ${child?.firstName || "child"} ✓`);
     await appendAudit(
       "SEND APDR Cycle",
-      `Created Cycle #${nextNum} (${ilpAreaOfNeed}) for ${child?.firstName} ${child?.lastName}`,
+      `Opened Cycle #${nextNum} (${ilpAreaOfNeed}) for ${child?.firstName || "child"}`,
       "SEND Code of Practice Graduated Approach"
     );
   }
@@ -1456,6 +1906,23 @@ export default function App() {
     if (!reviewImpact.trim() || !reviewNextDecision.trim()) return;
     const todayIso = new Date().toISOString().slice(0, 10);
     const practitioner = currentUser?.name || "Emma Lee";
+    const updatedReview = {
+      impact: reviewImpact.trim(),
+      linkedObsId: reviewLinkedObsId,
+      parentFeedback: reviewParentFeedback.trim(),
+      nextDecision: reviewNextDecision.trim(),
+      date: todayIso,
+      practitioner,
+    };
+    const updatedHistory = [
+      ...(plan.history || []),
+      {
+        date: todayIso,
+        stage: "Review",
+        by: practitioner,
+        note: `Impact: ${reviewImpact.trim()} | Next: ${reviewNextDecision.trim()}`,
+      },
+    ];
 
     setIlpPlans((prev) =>
       prev.map((p) =>
@@ -1463,26 +1930,23 @@ export default function App() {
           ? {
               ...p,
               apdrStage: "Review",
-              review: {
-                impact: reviewImpact.trim(),
-                linkedObsId: reviewLinkedObsId,
-                parentFeedback: reviewParentFeedback.trim(),
-                nextDecision: reviewNextDecision.trim(),
-                date: todayIso,
-                practitioner,
-              },
-              history: [
-                ...(p.history || []),
-                {
-                  date: todayIso,
-                  stage: "Review",
-                  by: practitioner,
-                  note: `Impact: ${reviewImpact.trim()} | Next: ${reviewNextDecision.trim()}`,
-                },
-              ],
+              review: updatedReview,
+              history: updatedHistory,
             }
           : p
       )
+    );
+    await persistSupabaseRecord(
+      `/rest/v1/ilp_plans?id=eq.${plan.id}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({
+          apdr_stage: "Review",
+          review: updatedReview,
+          history: updatedHistory,
+        }),
+      },
+      "APDR review"
     );
 
     setReviewingPlanId(null);
@@ -1516,7 +1980,7 @@ export default function App() {
     setStatusBanner(`Pre-filled Cycle #${plan.cycleNumber + 1} from Cycle #${plan.cycleNumber} Review.`);
   }
 
-  // Two-Year Progress Check Handlers
+  // Layer 3: Two-Year Progress Check Handlers
   async function handleSaveTwoYearCheck(e) {
     e.preventDefault();
     if (!tycComm.trim() || !tycPhys.trim() || !tycPsed.trim()) return;
@@ -1543,23 +2007,44 @@ export default function App() {
         physical: tycPhys.trim(),
         psed: tycPsed.trim(),
       },
-      areasLessThanExpected: tycLessThanExpected.trim() || "None identified at this stage.",
-      delayConcerns: tycDelayConcerns.trim() || "No concerns regarding developmental delay.",
-      plannedStrategies: tycStrategies.trim() || "Continue universal ITMP and partnership with parents.",
+      areasLessThanExpected: tycLessThanExpected.trim() || "None identified at this time.",
+      delayConcerns: tycDelayConcerns.trim() || "No developmental delay concerns identified.",
+      plannedStrategies: tycStrategies.trim() || "Continue everyday ITMP and partnership with parents.",
       healthVisitorDate: tycHvDate,
       linkedApdrId: null,
       history: [
         {
           date: todayIso,
           by: practitioner,
-          note: tycParentContributed
-            ? "Completed Two-Year Progress Check with Parents' Voice embedded."
-            : "Completed Two-Year Progress Check (Parents' Voice pending follow-up).",
+          note: `Saved Two-Year Progress Check (${tycParentContributed ? "with Parents' Voice" : "Parents' Voice pending"}).`,
         },
       ],
     };
 
-    setTwoYearChecks((prev) => [checkObj, ...prev]);
+    const res = await persistSupabaseRecord(
+      "/rest/v1/two_year_checks",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_id: checkObj.childId,
+          completed_date: checkObj.completedDate,
+          practitioner: checkObj.practitioner,
+          parents_voice: checkObj.parentsVoice,
+          prime_areas: checkObj.primeAreas,
+          areas_less_than_expected: checkObj.areasLessThanExpected,
+          delay_concerns: checkObj.delayConcerns,
+          planned_strategies: checkObj.plannedStrategies,
+          health_visitor_date: checkObj.healthVisitorDate,
+          linked_apdr_id: checkObj.linkedApdrId,
+          history: checkObj.history,
+        }),
+      },
+      "Two-Year Progress Check"
+    );
+    const savedId = Array.isArray(res.data) && res.data[0]?.id ? res.data[0].id : checkObj.id;
+
+    setTwoYearChecks((prev) => [{ ...checkObj, id: savedId }, ...prev]);
     setTycComm("");
     setTycPhys("");
     setTycPsed("");
@@ -1579,33 +2064,41 @@ export default function App() {
     setStatusBanner(`Saved Two-Year Progress Check for ${child?.firstName || "child"} ✓`);
     await appendAudit(
       "Two-Year Progress Check",
-      `Saved Progress Check at Age Two for ${child?.firstName} ${child?.lastName}`,
+      `Completed Two-Year Check for ${child?.firstName || "child"}`,
       "EYFS Statutory Progress Check at Age Two"
     );
   }
 
-  function handleLogTwoYearFollowUp(checkId) {
+  async function handleLogTwoYearFollowUp(checkId) {
     const todayIso = new Date().toISOString().slice(0, 10);
     const actor = currentUser?.name || "Emma Lee";
+    const target = twoYearChecks.find((c) => c.id === checkId);
+    if (!target) return;
+    const updatedPv = {
+      ...target.parentsVoice,
+      followUps: [
+        ...(target.parentsVoice.followUps || []),
+        { date: todayIso, by: actor, note: "Sent Parents' Voice reminder & offered 1:1 chat." },
+      ],
+    };
+    const updatedHistory = [
+      ...(target.history || []),
+      { date: todayIso, by: actor, note: "Logged Parents' Voice follow-up reminder." },
+    ];
     setTwoYearChecks((prev) =>
       prev.map((c) =>
         c.id === checkId
-          ? {
-              ...c,
-              parentsVoice: {
-                ...c.parentsVoice,
-                followUps: [
-                  ...(c.parentsVoice.followUps || []),
-                  { date: todayIso, by: actor, note: "Sent Parents' Voice reminder & offered 1:1 chat." },
-                ],
-              },
-              history: [
-                ...(c.history || []),
-                { date: todayIso, by: actor, note: "Logged Parents' Voice follow-up reminder." },
-              ],
-            }
+          ? { ...c, parentsVoice: updatedPv, history: updatedHistory }
           : c
       )
+    );
+    await persistSupabaseRecord(
+      `/rest/v1/two_year_checks?id=eq.${checkId}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ parents_voice: updatedPv, history: updatedHistory }),
+      },
+      "Two-Year Check follow-up"
     );
     setStatusBanner("Logged Parents' Voice follow-up ✓");
   }
@@ -1644,7 +2137,7 @@ export default function App() {
   }
 
   // Sleep, Accident & MAR Handlers
-  function handleStartSaferSleep(e) {
+  async function handleStartSaferSleep(e) {
     e.preventDefault();
     const child = childrenRoster.find((c) => c.id === sleepChildId);
     if (!child) return;
@@ -1654,69 +2147,114 @@ export default function App() {
       return;
     }
     const nowTime = new Date().toTimeString().slice(0, 5);
-    setSleepLogs((prev) => [
+    const sleepObj = {
+      id: `slp-${Date.now()}`,
+      childId: child.id,
+      startedAt: nowTime,
+      lastCheckAt: nowTime,
+      endedAt: null,
+      adultInRoomVerified: sleepAdultInRoom,
+      breathingNormal: true,
+      position: "On back (Clear cot)",
+      staffName: currentUser?.name || "Staff",
+    };
+    const res = await persistSupabaseRecord(
+      "/rest/v1/sleep_logs",
       {
-        id: `slp-${Date.now()}`,
-        childId: child.id,
-        startedAt: nowTime,
-        lastCheckAt: nowTime,
-        endedAt: null,
-        adultInRoomVerified: sleepAdultInRoom,
-        breathingNormal: true,
-        position: "On back (Clear cot)",
-        staffName: currentUser?.name || "Staff",
+        method: "POST",
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_id: child.id,
+          started_at: nowTime,
+          last_check_at: nowTime,
+          adult_in_room_verified: sleepAdultInRoom,
+          breathing_normal: true,
+          position: sleepObj.position,
+          staff_name: sleepObj.staffName,
+        }),
       },
-      ...prev,
-    ]);
+      "Safer Sleep session"
+    );
+    const savedId = Array.isArray(res.data) && res.data[0]?.id ? res.data[0].id : sleepObj.id;
+    setSleepLogs((prev) => [{ ...sleepObj, id: savedId }, ...prev]);
     setStatusBanner(`Started Safer Sleep session for ${child.firstName} at ${nowTime} ✓`);
   }
 
-  function handleLogSleepCheck(id) {
+  async function handleLogSleepCheck(id) {
     const nowTime = new Date().toTimeString().slice(0, 5);
     setSleepLogs((prev) =>
       prev.map((s) => (s.id === id ? { ...s, lastCheckAt: nowTime } : s))
     );
+    await persistSupabaseRecord(
+      `/rest/v1/sleep_logs?id=eq.${id}`,
+      { method: "PATCH", body: JSON.stringify({ last_check_at: nowTime }) },
+      "sleep check"
+    );
     setStatusBanner(`Logged breathing & temperature check at ${nowTime} ✓`);
   }
 
-  function handleEndSleep(id) {
+  async function handleEndSleep(id) {
     const nowTime = new Date().toTimeString().slice(0, 5);
     setSleepLogs((prev) =>
       prev.map((s) => (s.id === id ? { ...s, endedAt: nowTime } : s))
     );
+    await persistSupabaseRecord(
+      `/rest/v1/sleep_logs?id=eq.${id}`,
+      { method: "PATCH", body: JSON.stringify({ ended_at: nowTime }) },
+      "sleep wake-up"
+    );
     setStatusBanner(`Ended sleep session at ${nowTime} ✓`);
   }
 
-  function handleLogAccident(e) {
+  async function handleLogAccident(e) {
     e.preventDefault();
     if (!accDesc.trim() || !accFirstAid.trim()) return;
     const today = new Date();
     const deadline = accSeriousOfsted
       ? new Date(today.getTime() + 14 * 86400000).toISOString().slice(0, 10)
       : null;
-    setAccidentReports((prev) => [
+    const accObj = {
+      id: `acc-${Date.now()}`,
+      childId: accChildId,
+      date: today.toISOString().slice(0, 10),
+      time: today.toTimeString().slice(0, 5),
+      location: accLocation.trim() || "Nursery",
+      description: accDesc.trim(),
+      firstAid: accFirstAid.trim(),
+      parentInformed: true,
+      seriousOfsted: accSeriousOfsted,
+      ofstedDeadline: deadline,
+      staffName: currentUser?.name || "Staff",
+    };
+    const res = await persistSupabaseRecord(
+      "/rest/v1/accident_reports",
       {
-        id: `acc-${Date.now()}`,
-        childId: accChildId,
-        date: today.toISOString().slice(0, 10),
-        time: today.toTimeString().slice(0, 5),
-        location: accLocation.trim() || "Nursery",
-        description: accDesc.trim(),
-        firstAid: accFirstAid.trim(),
-        parentInformed: true,
-        seriousOfsted: accSeriousOfsted,
-        ofstedDeadline: deadline,
-        staffName: currentUser?.name || "Staff",
+        method: "POST",
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_id: accObj.childId,
+          date: accObj.date,
+          time: accObj.time,
+          location: accObj.location,
+          description: accObj.description,
+          first_aid: accObj.firstAid,
+          parent_informed: true,
+          serious_ofsted: accObj.seriousOfsted,
+          ofsted_deadline: accObj.ofstedDeadline,
+          staff_name: accObj.staffName,
+        }),
       },
-      ...prev,
-    ]);
+      "accident report"
+    );
+    const savedId = Array.isArray(res.data) && res.data[0]?.id ? res.data[0].id : accObj.id;
+    setAccidentReports((prev) => [{ ...accObj, id: savedId }, ...prev]);
     setAccDesc("");
     setAccFirstAid("");
     setAccSeriousOfsted(false);
     setStatusBanner("Logged accident & first aid record ✓");
   }
 
-  function handleSaveMedConsent(e) {
+  async function handleSaveMedConsent(e) {
     e.preventDefault();
     if (!consentMedName.trim() || !consentDose.trim() || !consentParentSig.trim()) return;
     const todayIso = new Date().toISOString().slice(0, 10);
@@ -1731,7 +2269,26 @@ export default function App() {
       signedByParent: consentParentSig.trim(),
       recordedAt: todayIso,
     };
-    setMedConsents((prev) => [newConsent, ...prev]);
+    const res = await persistSupabaseRecord(
+      "/rest/v1/medication_consents",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_id: newConsent.childId,
+          medicine_name: newConsent.medicineName,
+          authorised_dose: newConsent.authorisedDose,
+          reason: newConsent.reason,
+          start_date: newConsent.startDate,
+          end_date: newConsent.endDate,
+          signed_by_parent: newConsent.signedByParent,
+          recorded_at: newConsent.recordedAt,
+        }),
+      },
+      "medication consent"
+    );
+    const savedId = Array.isArray(res.data) && res.data[0]?.id ? res.data[0].id : newConsent.id;
+    setMedConsents((prev) => [{ ...newConsent, id: savedId }, ...prev]);
     setConsentMedName("");
     setConsentDose("");
     setConsentReason("");
@@ -1739,7 +2296,7 @@ export default function App() {
     setStatusBanner("Recorded written parental medication consent ✓");
   }
 
-  function handleLogMarDose(e) {
+  async function handleLogMarDose(e) {
     e.preventDefault();
     if (isSavingMarDose) return;
     const consent = medConsents.find(
@@ -1750,9 +2307,9 @@ export default function App() {
       return;
     }
     setIsSavingMarDose(true);
-    const nowTime = new Date().toTimeString().slice(0, 5);
-    setMarLogs((prev) => [
-      {
+    try {
+      const nowTime = new Date().toTimeString().slice(0, 5);
+      const marObj = {
         id: `mar-${Date.now()}`,
         childId: marChildId,
         consentId: consent.id,
@@ -1762,74 +2319,144 @@ export default function App() {
         administeredBy: currentUser?.name || "Staff",
         witnessedBy: marWitness.trim() || "Sole practitioner",
         parentInformedAt: null,
-      },
-      ...prev,
-    ]);
-    setMarWitness("");
-    setIsSavingMarDose(false);
-    setStatusBanner("Logged MAR dose — remember to inform parent today ✓");
+      };
+      const res = await persistSupabaseRecord(
+        "/rest/v1/medication_logs",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            setting_id: activeSetting.id,
+            child_id: marObj.childId,
+            consent_id: marObj.consentId,
+            medicine_name: marObj.medicineName,
+            dose_given: marObj.doseGiven,
+            time_given: marObj.timeGiven,
+            administered_by: marObj.administeredBy,
+            witnessed_by: marObj.witnessedBy,
+          }),
+        },
+        "MAR dose"
+      );
+      const savedId = Array.isArray(res.data) && res.data[0]?.id ? res.data[0].id : marObj.id;
+      setMarLogs((prev) => [{ ...marObj, id: savedId }, ...prev]);
+      setMarWitness("");
+      setStatusBanner("Logged MAR dose — remember to inform parent today ✓");
+    } finally {
+      setIsSavingMarDose(false);
+    }
   }
 
-  function handleMarkMarParentInformed(id) {
+  async function handleMarkMarParentInformed(id) {
     const nowTime = new Date().toTimeString().slice(0, 5);
     setMarLogs((prev) =>
       prev.map((m) => (m.id === id ? { ...m, parentInformedAt: nowTime } : m))
+    );
+    await persistSupabaseRecord(
+      `/rest/v1/medication_logs?id=eq.${id}`,
+      { method: "PATCH", body: JSON.stringify({ parent_informed_at: nowTime }) },
+      "MAR parent notification"
     );
     setStatusBanner(`Marked parent informed at ${nowTime} ✓`);
   }
 
   // Families, Billing & DSL Handlers
-  function handleSendMessage(e) {
+  async function handleSendMessage(e) {
     e.preventDefault();
     if (!msgText.trim()) return;
-    setMessages((prev) => [
+    const msgObj = {
+      id: `msg-${Date.now()}`,
+      childId: msgChildId,
+      sender: `${currentUser?.name || "Staff"} (Key Person)`,
+      text: msgText.trim(),
+      timestamp: new Date().toTimeString().slice(0, 5),
+    };
+    const res = await persistSupabaseRecord(
+      "/rest/v1/messages",
       {
-        id: `msg-${Date.now()}`,
-        childId: msgChildId,
-        sender: `${currentUser?.name || "Staff"} (Key Person)`,
-        text: msgText.trim(),
-        timestamp: new Date().toTimeString().slice(0, 5),
+        method: "POST",
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_id: msgObj.childId,
+          sender: msgObj.sender,
+          text: msgObj.text,
+          timestamp: msgObj.timestamp,
+        }),
       },
-      ...prev,
-    ]);
+      "message"
+    );
+    const savedId = Array.isArray(res.data) && res.data[0]?.id ? res.data[0].id : msgObj.id;
+    setMessages((prev) => [{ ...msgObj, id: savedId }, ...prev]);
     setMsgText("");
   }
 
-  function handleCreateInvoice(e) {
+  async function handleCreateInvoice(e) {
     e.preventDefault();
-    setInvoices((prev) => [
+    const invObj = {
+      id: `inv-${Date.now()}`,
+      childId: invChildId,
+      period: "January 2027",
+      fundedHours: 30,
+      privateHours: Number(invPrivateHours) || 0,
+      hourlyRate: 7.5,
+      mealsAndConsumables: Number(invMeals) || 0,
+      tfcCredit: 0,
+      status: "Issued",
+    };
+    const res = await persistSupabaseRecord(
+      "/rest/v1/invoices",
       {
-        id: `inv-${Date.now()}`,
-        childId: invChildId,
-        period: "January 2027",
-        fundedHours: 30,
-        privateHours: Number(invPrivateHours) || 0,
-        hourlyRate: 7.5,
-        mealsAndConsumables: Number(invMeals) || 0,
-        tfcCredit: 0,
-        status: "Issued",
+        method: "POST",
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_id: invObj.childId,
+          period: invObj.period,
+          funded_hours: invObj.fundedHours,
+          private_hours: invObj.privateHours,
+          hourly_rate: invObj.hourlyRate,
+          meals_and_consumables: invObj.mealsAndConsumables,
+          tfc_credit: invObj.tfcCredit,
+          status: invObj.status,
+        }),
       },
-      ...prev,
-    ]);
+      "invoice"
+    );
+    const savedId = Array.isArray(res.data) && res.data[0]?.id ? res.data[0].id : invObj.id;
+    setInvoices((prev) => [{ ...invObj, id: savedId }, ...prev]);
     setStatusBanner("Generated itemised funded invoice ✓");
   }
 
-  function handleSaveSafeguarding(e) {
+  async function handleSaveSafeguarding(e) {
     e.preventDefault();
     if (!sgSummary.trim()) return;
-    setSafeguardingRecords((prev) => [
+    const sgObj = {
+      id: `sg-${Date.now()}`,
+      childId: sgChildId,
+      date: new Date().toISOString().slice(0, 10),
+      category: sgCategory,
+      summary: sgSummary.trim(),
+      actionTaken: sgAction.trim() || "Logged in DSL Vault for review.",
+      dslName: `${currentUser?.name || "Sarah Jenkins"} (DSL)`,
+      status: "Open",
+    };
+    const res = await persistSupabaseRecord(
+      "/rest/v1/safeguarding_records",
       {
-        id: `sg-${Date.now()}`,
-        childId: sgChildId,
-        date: new Date().toISOString().slice(0, 10),
-        category: sgCategory,
-        summary: sgSummary.trim(),
-        actionTaken: sgAction.trim() || "Logged in DSL Vault for review.",
-        dslName: `${currentUser?.name || "Sarah Jenkins"} (DSL)`,
-        status: "Open",
+        method: "POST",
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_id: sgObj.childId,
+          date: sgObj.date,
+          category: sgObj.category,
+          summary: sgObj.summary,
+          action_taken: sgObj.actionTaken,
+          dsl_name: sgObj.dslName,
+          status: sgObj.status,
+        }),
       },
-      ...prev,
-    ]);
+      "DSL safeguarding record"
+    );
+    const savedId = Array.isArray(res.data) && res.data[0]?.id ? res.data[0].id : sgObj.id;
+    setSafeguardingRecords((prev) => [{ ...sgObj, id: savedId }, ...prev]);
     setSgSummary("");
     setSgAction("");
     setStatusBanner("Saved confidential record to DSL Vault ✓");
@@ -1864,7 +2491,32 @@ export default function App() {
       createdAt: todayIso,
     };
 
-    setChildObservations((prev) => [newObs, ...prev]);
+    const res = await persistSupabaseRecord(
+      "/rest/v1/child_observations",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          setting_id: activeSetting.id,
+          child_id: child.id,
+          framework_used: newObs.frameworkUsed,
+          developmental_area: newObs.developmentalArea,
+          notice: newObs.notice,
+          recognise: newObs.recognise,
+          respond: newObs.respond,
+          reflect: newObs.reflect,
+          what_child_can_do: newObs.whatChildCanDo,
+          next_steps: newObs.nextSteps,
+          parent_carer_contribution: newObs.parentCarerContribution,
+          parent_voice_category: newObs.parentVoiceCategory,
+          flag_for_discussion: newObs.flagForDiscussion,
+          barrier_note: newObs.barrierNote || null,
+          practitioner: newObs.practitioner,
+        }),
+      },
+      "Parent Portal home voice"
+    );
+    const savedId = Array.isArray(res.data) && res.data[0]?.id ? res.data[0].id : newObs.id;
+    setChildObservations((prev) => [{ ...newObs, id: savedId }, ...prev]);
     setGuardianHomeVoiceText("");
     setStatusBanner(
       `Thank you! Your home update was added to ${child.firstName}'s Learning Journey ✓`
@@ -1879,35 +2531,41 @@ export default function App() {
   async function handleGuardianSubmitApdrVoice(e, child) {
     e.preventDefault();
     const childPlans = ilpPlans.filter((p) => p.childId === child.id);
-    const targetId = guardianApdrPlanId || childPlans[0]?.id;
+    const targetPlan = childPlans.find((p) => p.id === guardianApdrPlanId) || childPlans[0];
     const text = guardianApdrVoiceText.trim();
-    if (!targetId || !text) return;
+    if (!targetPlan || !text) return;
     const todayIso = new Date().toISOString().slice(0, 10);
     const actor = currentUser?.name || child.guardianName || "Parent / Carer";
+    const updatedReview = {
+      ...targetPlan.review,
+      parentFeedback: targetPlan.review?.parentFeedback
+        ? `${targetPlan.review.parentFeedback} | ${actor} (${todayIso}): ${text}`
+        : `${actor} (${todayIso}): ${text}`,
+    };
+    const updatedHistory = [
+      ...(targetPlan.history || []),
+      {
+        date: todayIso,
+        stage: "Parents' Voice (Portal)",
+        by: actor,
+        note: text,
+      },
+    ];
 
     setIlpPlans((prev) =>
       prev.map((p) =>
-        p.id === targetId
-          ? {
-              ...p,
-              review: {
-                ...p.review,
-                parentFeedback: p.review?.parentFeedback
-                  ? `${p.review.parentFeedback} | ${actor} (${todayIso}): ${text}`
-                  : `${actor} (${todayIso}): ${text}`,
-              },
-              history: [
-                ...(p.history || []),
-                {
-                  date: todayIso,
-                  stage: "Parents' Voice (Portal)",
-                  by: actor,
-                  note: text,
-                },
-              ],
-            }
+        p.id === targetPlan.id
+          ? { ...p, review: updatedReview, history: updatedHistory }
           : p
       )
+    );
+    await persistSupabaseRecord(
+      `/rest/v1/ilp_plans?id=eq.${targetPlan.id}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ review: updatedReview, history: updatedHistory }),
+      },
+      "APDR Parents' Voice"
     );
     setGuardianApdrVoiceText("");
     setStatusBanner("Added Parents' Voice directly to active APDR cycle ✓");
@@ -1925,60 +2583,85 @@ export default function App() {
     const existing = twoYearChecks.find((c) => c.childId === child.id);
 
     if (existing) {
+      const updatedPv = {
+        ...existing.parentsVoice,
+        contributed: true,
+        parentName: actor,
+        recordingMethod: "Parent Portal direct submission",
+        date: todayIso,
+        answers: { ...existing.parentsVoice.answers, ...guardianTwoYearAnswers },
+      };
+      const updatedHistory = [
+        ...(existing.history || []),
+        { date: todayIso, by: actor, note: "Submitted Parents' Voice via Parent Portal." },
+      ];
       setTwoYearChecks((prev) =>
         prev.map((c) =>
           c.id === existing.id
-            ? {
-                ...c,
-                parentsVoice: {
-                  ...c.parentsVoice,
-                  contributed: true,
-                  parentName: actor,
-                  recordingMethod: "Parent Portal direct submission",
-                  date: todayIso,
-                  answers: { ...c.parentsVoice.answers, ...guardianTwoYearAnswers },
-                },
-                history: [
-                  ...(c.history || []),
-                  { date: todayIso, by: actor, note: "Submitted Parents' Voice via Parent Portal." },
-                ],
-              }
+            ? { ...c, parentsVoice: updatedPv, history: updatedHistory }
             : c
         )
       );
-    } else {
-      setTwoYearChecks((prev) => [
+      await persistSupabaseRecord(
+        `/rest/v1/two_year_checks?id=eq.${existing.id}`,
         {
-          id: `tyc-${Date.now()}`,
-          childId: child.id,
-          completedDate: todayIso,
-          practitioner: "Key Person (In Progress)",
-          parentsVoice: {
-            contributed: true,
-            parentName: actor,
-            recordingMethod: "Parent Portal direct submission",
-            date: todayIso,
-            linkedAreas: PRIME_DEVELOPMENTAL_AREAS,
-            influenceOnAssessment: "Submitted by parent ahead of practitioner check.",
-            answers: { ...guardianTwoYearAnswers },
-            followUps: [],
-          },
-          primeAreas: {
-            communication: "Pending practitioner completion.",
-            physical: "Pending practitioner completion.",
-            psed: "Pending practitioner completion.",
-          },
-          areasLessThanExpected: "Pending practitioner completion.",
-          delayConcerns: "Pending practitioner completion.",
-          plannedStrategies: "Pending practitioner completion.",
-          healthVisitorDate: "",
-          linkedApdrId: null,
-          history: [
-            { date: todayIso, by: actor, note: "Submitted Parents' Voice via Parent Portal." },
-          ],
+          method: "PATCH",
+          body: JSON.stringify({ parents_voice: updatedPv, history: updatedHistory }),
         },
-        ...prev,
-      ]);
+        "Two-Year Check Parents' Voice"
+      );
+    } else {
+      const newCheck = {
+        id: `tyc-${Date.now()}`,
+        childId: child.id,
+        completedDate: todayIso,
+        practitioner: "Key Person (In Progress)",
+        parentsVoice: {
+          contributed: true,
+          parentName: actor,
+          recordingMethod: "Parent Portal direct submission",
+          date: todayIso,
+          linkedAreas: PRIME_DEVELOPMENTAL_AREAS,
+          influenceOnAssessment: "Submitted by parent ahead of practitioner check.",
+          answers: { ...guardianTwoYearAnswers },
+          followUps: [],
+        },
+        primeAreas: {
+          communication: "Pending practitioner completion.",
+          physical: "Pending practitioner completion.",
+          psed: "Pending practitioner completion.",
+        },
+        areasLessThanExpected: "Pending practitioner completion.",
+        delayConcerns: "Pending practitioner completion.",
+        plannedStrategies: "Pending practitioner completion.",
+        healthVisitorDate: "",
+        linkedApdrId: null,
+        history: [
+          { date: todayIso, by: actor, note: "Submitted Parents' Voice via Parent Portal." },
+        ],
+      };
+      const res = await persistSupabaseRecord(
+        "/rest/v1/two_year_checks",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            setting_id: activeSetting.id,
+            child_id: newCheck.childId,
+            completed_date: newCheck.completedDate,
+            practitioner: newCheck.practitioner,
+            parents_voice: newCheck.parentsVoice,
+            prime_areas: newCheck.primeAreas,
+            areas_less_than_expected: newCheck.areasLessThanExpected,
+            delay_concerns: newCheck.delayConcerns,
+            planned_strategies: newCheck.plannedStrategies,
+            health_visitor_date: newCheck.healthVisitorDate,
+            history: newCheck.history,
+          }),
+        },
+        "Two-Year Check Parents' Voice"
+      );
+      const savedId = Array.isArray(res.data) && res.data[0]?.id ? res.data[0].id : newCheck.id;
+      setTwoYearChecks((prev) => [{ ...newCheck, id: savedId }, ...prev]);
     }
     setStatusBanner(`Saved Parents' Voice for ${child.firstName}'s Two-Year Check ✓`);
     await appendAudit(
@@ -1988,14 +2671,20 @@ export default function App() {
     );
   }
 
-  function handleGuardianRotatePin(e, childId) {
+  async function handleGuardianRotatePin(e, childId) {
     e.preventDefault();
     if (!/^\d{4}$/.test(guardianPinInput.trim())) {
       setStatusBanner("Collection PIN must be exactly 4 digits.");
       return;
     }
+    const newPin = guardianPinInput.trim();
     setChildrenRoster((prev) =>
-      prev.map((c) => (c.id === childId ? { ...c, collectionPin: guardianPinInput.trim() } : c))
+      prev.map((c) => (c.id === childId ? { ...c, collectionPin: newPin } : c))
+    );
+    await persistSupabaseRecord(
+      `/rest/v1/children?id=eq.${childId}`,
+      { method: "PATCH", body: JSON.stringify({ collection_pin: newPin }) },
+      "Collection PIN"
     );
     setGuardianPinInput("");
     setStatusBanner("Updated 4-digit Collection PIN ✓");
@@ -2138,15 +2827,38 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() =>
-                setActiveTab(activeTab === "portal" ? "floor" : "portal")
-              }
-              className="rounded-xl border border-stone-200 bg-stone-50 hover:bg-stone-100 px-3 py-1.5 text-xs font-semibold text-stone-700"
-            >
-              {activeTab === "portal" ? "Staff View" : "Parent Portal"}
-            </button>
+            {accessToken && (
+              <button
+                type="button"
+                disabled={isSyncingDb}
+                onClick={() =>
+                  loadTenantFromSupabase(
+                    accessToken,
+                    currentUser.id,
+                    currentUser.email,
+                    currentUser.name
+                  )
+                }
+                className="rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-3 py-1.5 text-xs font-semibold text-emerald-900"
+              >
+                {isSyncingDb
+                  ? "Syncing..."
+                  : dbSyncStatus === "live"
+                  ? "DB Live · Sync"
+                  : "Sync DB"}
+              </button>
+            )}
+            {currentUser.role !== "guardian" && (
+              <button
+                type="button"
+                onClick={() =>
+                  setActiveTab(activeTab === "portal" ? "floor" : "portal")
+                }
+                className="rounded-xl border border-stone-200 bg-stone-50 hover:bg-stone-100 px-3 py-1.5 text-xs font-semibold text-stone-700"
+              >
+                {activeTab === "portal" ? "Staff View" : "Parent Portal"}
+              </button>
+            )}
             <button
               type="button"
               onClick={handleLockAndWipe}
@@ -2158,7 +2870,7 @@ export default function App() {
         </div>
 
         {/* NAVIGATION BAR */}
-        {activeTab !== "portal" && (
+        {activeTab !== "portal" && currentUser.role !== "guardian" && (
           <div className="max-w-7xl mx-auto px-4 sm:px-6 pb-3">
             <div className="inline-flex flex-wrap gap-1 rounded-2xl bg-stone-100/90 p-1">
               <button
@@ -2231,18 +2943,21 @@ export default function App() {
                 <Icon name="home" />
                 Families &amp; Billing
               </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab("dsl")}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
-                  activeTab === "dsl"
-                    ? "bg-emerald-800 text-white shadow-xs"
-                    : "text-stone-600 hover:text-stone-900 hover:bg-stone-200/50"
-                }`}
-              >
-                <Icon name="shield" />
-                DSL &amp; SCR
-              </button>
+              {(currentUser.role === "setting_manager_dsl" ||
+                currentUser.role === "site_owner") && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("dsl")}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+                    activeTab === "dsl"
+                      ? "bg-emerald-800 text-white shadow-xs"
+                      : "text-stone-600 hover:text-stone-900 hover:bg-stone-200/50"
+                  }`}
+                >
+                  <Icon name="shield" />
+                  DSL &amp; SCR
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -4232,10 +4947,23 @@ export default function App() {
 
               {editingChildId === profChild.id && (
                 <form
-                  onSubmit={(e) => {
+                  onSubmit={async (e) => {
                     e.preventDefault();
                     setChildrenRoster((prev) =>
                       prev.map((c) => (c.id === profChild.id ? { ...c, ...editChildForm } : c))
+                    );
+                    await persistSupabaseRecord(
+                      `/rest/v1/children?id=eq.${profChild.id}`,
+                      {
+                        method: "PATCH",
+                        body: JSON.stringify({
+                          allergies: editChildForm.allergies,
+                          guardian_name: editChildForm.guardianName,
+                          guardian_phone: editChildForm.guardianPhone,
+                          emergency_contact: editChildForm.emergencyContact,
+                        }),
+                      },
+                      "child contacts"
                     );
                     setEditingChildId(null);
                     setStatusBanner("Updated child profile & contacts ✓");
