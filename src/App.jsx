@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 
 // ============================================================================
-// AP Care — Stage 3 Complete (Live Attendance, Staff on Floor & Ratios)
+// AP Care — Stage 4 Complete ("Needs Attention Now", Sept 2026 Safer Sleep,
+// Scheduled Medicine Alerts & Live Ratios)
 // ============================================================================
 
 const LANGUAGES = [
@@ -352,6 +353,8 @@ const PARENT_VOICE_CATEGORIES = [
   "Questions or concerns",
 ];
 
+const SLEEP_POSITIONS = ["Back", "Side", "Front – repositioned"];
+
 const INITIAL_ROOMS = [
   { id: "room-babies", name: "Buttercups (Under 2s)", ageBand: "Under 2s", ratio: 3 },
   { id: "room-toddlers", name: "Acorns (Age 2)", ageBand: "2-year-olds", ratio: 5 },
@@ -470,7 +473,8 @@ const INITIAL_OBSERVATIONS = [
     id: "obs-1",
     childId: "c-1",
     developmentalArea: "Communication & Language",
-    notice: "Arthur pointed to the red digger and said 'big digger go' while playing in the sand tray.",
+    notice:
+      "Arthur pointed to the red digger and said 'big digger go' while playing in the sand tray.",
     recognise: "Combining 2–3 words purposefully during shared play.",
     respond: "Modelled expanded phrase: 'Yes, the big red digger is scooping sand!'",
     reflect: "Arthur repeated 'scooping sand' and smiled, inviting Maya to join.",
@@ -490,7 +494,8 @@ const INITIAL_ILPS = [
     apdrStage: "Do",
     reviewDate: "2027-01-15",
     assess: {
-      summary: "Strong non-verbal engagement; building confidence combining 2–3 spoken words in small groups.",
+      summary:
+        "Strong non-verbal engagement; building confidence combining 2–3 spoken words in small groups.",
     },
     plan: {
       targets: "Use 2–3 word phrases spontaneously during small-group play 3 times per week.",
@@ -512,6 +517,8 @@ const INITIAL_MED_CONSENTS = [
     medicineName: "Calpol Infant Suspension",
     authorisedDose: "5ml",
     reason: "Teething discomfort / mild fever",
+    doseTimes: ["13:00"],
+    frequency: "Once at lunchtime if required",
     signedByParent: "Sarah Pendleton",
     recordedAt: "2026-12-17",
   },
@@ -598,6 +605,32 @@ function formatLondonTime(dateInput) {
 function isTodayInLondon(isoString) {
   if (!isoString) return false;
   return getLondonDateKey(isoString) === getLondonDateKey(new Date());
+}
+
+function parseTimeToTodayDate(value) {
+  if (!value) return null;
+  if (value instanceof Date) return value;
+  const str = String(value).trim();
+  const hhmm = str.match(/^(\d{1,2}):(\d{2})$/);
+  if (hhmm) {
+    const d = new Date();
+    d.setHours(Number(hhmm[1]), Number(hhmm[2]), 0, 0);
+    return d;
+  }
+  const parsed = new Date(str);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+function parseDoseTimesInput(str) {
+  if (!str) return [];
+  return String(str)
+    .split(/[,\s]+/)
+    .map((s) => s.trim())
+    .filter((s) => /^\d{1,2}:\d{2}$/.test(s))
+    .map((s) => {
+      const [h, m] = s.split(":");
+      return `${String(Number(h)).padStart(2, "0")}:${m}`;
+    });
 }
 
 function calculateAgeInMonths(dob) {
@@ -704,6 +737,35 @@ function getStaffRatioEligibility(staff) {
   }
 
   return { countsInRatio: true, reason: "" };
+}
+
+function evaluateSleepCheckStatus(sleepSession, checksForSession, intervalMinutes, nowMs) {
+  const sortedChecks = [...checksForSession].sort(
+    (a, b) => new Date(b.checkedAt).getTime() - new Date(a.checkedAt).getTime()
+  );
+  const latestCheck = sortedChecks[0] || null;
+  const lastCheckDate =
+    (latestCheck && parseTimeToTodayDate(latestCheck.checkedAt)) ||
+    parseTimeToTodayDate(sleepSession.lastCheckAt) ||
+    parseTimeToTodayDate(sleepSession.startedAt) ||
+    new Date(nowMs);
+
+  const safeInterval = Math.max(1, Number(intervalMinutes) || 10);
+  const nextDueMs = lastCheckDate.getTime() + safeInterval * 60000;
+  const msUntilDue = nextDueMs - nowMs;
+  const isOverdue = msUntilDue < 0;
+  const isDueSoon = msUntilDue <= 5 * 60000;
+  const overdueMinutes = isOverdue ? Math.max(1, Math.floor(-msUntilDue / 60000)) : 0;
+
+  return {
+    lastCheckDate,
+    lastCheckTimeLabel: formatLondonTime(lastCheckDate),
+    nextDueTimeLabel: formatLondonTime(new Date(nextDueMs)),
+    isOverdue,
+    isDueSoon,
+    overdueMinutes,
+    hasRecordedCheck: sortedChecks.length > 0,
+  };
 }
 
 function evaluateReviewReminder(reviewDate, isReviewed) {
@@ -870,14 +932,16 @@ export default function App() {
     id: "setting-preview-1",
     name: "AP Care Nursery",
     urn: "EY2600001",
+    sleepCheckIntervalMinutes: 10,
   });
 
-  // Connectivity & Sync Status
+  // Connectivity, Sync & 30s Alert Ticker
   const [isOnline, setIsOnline] = useState(
     typeof navigator !== "undefined" ? navigator.onLine : true
   );
   const [isSyncingDb, setIsSyncingDb] = useState(false);
   const [dbSyncStatus, setDbSyncStatus] = useState("idle"); // "idle" | "live" | "error"
+  const [nowTick, setNowTick] = useState(() => Date.now());
 
   // UI Navigation & Status Banner
   const [activeTab, setActiveTab] = useState("floor");
@@ -896,6 +960,7 @@ export default function App() {
   const [ilpPlans, setIlpPlans] = useState(INITIAL_ILPS);
   const [twoYearChecks, setTwoYearChecks] = useState([]);
   const [sleepLogs, setSleepLogs] = useState([]);
+  const [sleepChecks, setSleepChecks] = useState([]);
   const [medConsents, setMedConsents] = useState(INITIAL_MED_CONSENTS);
   const [marLogs, setMarLogs] = useState([]);
   const [accidentReports, setAccidentReports] = useState([]);
@@ -924,6 +989,17 @@ export default function App() {
   const [isSavingAttendance, setIsSavingAttendance] = useState(false);
   const [isSavingStaffMove, setIsSavingStaffMove] = useState(false);
 
+  // Stage 4 Action Modals: Quick Staff Sign-In Picker & Structured Sleep Check
+  const [staffPickerRoomId, setStaffPickerRoomId] = useState(null);
+  const [sleepCheckModalLogId, setSleepCheckModalLogId] = useState(null);
+  const [checkPosition, setCheckPosition] = useState("");
+  const [checkBreathingNormal, setCheckBreathingNormal] = useState("");
+  const [checkAdultInRoom, setCheckAdultInRoom] = useState(false);
+  const [checkCotEmpty, setCheckCotEmpty] = useState(false);
+  const [checkNotes, setCheckNotes] = useState("");
+  const [sleepCheckError, setSleepCheckError] = useState("");
+  const [isSavingSleepCheck, setIsSavingSleepCheck] = useState(false);
+
   // ITMP Form State
   const [obsChildId, setObsChildId] = useState(INITIAL_CHILDREN[0].id);
   const [obsArea, setObsArea] = useState(ALL_EYFS_AREAS[0]);
@@ -938,6 +1014,7 @@ export default function App() {
   // Sleep & Health Form State
   const [sleepChildId, setSleepChildId] = useState(INITIAL_CHILDREN[0].id);
   const [sleepAdultInRoom, setSleepAdultInRoom] = useState(false);
+  const [sleepCotEmpty, setSleepCotEmpty] = useState(false);
 
   const [marChildId, setMarChildId] = useState(INITIAL_CHILDREN[0].id);
   const [marConsentId, setMarConsentId] = useState(INITIAL_MED_CONSENTS[0].id);
@@ -948,6 +1025,8 @@ export default function App() {
   const [consentChildId, setConsentChildId] = useState(INITIAL_CHILDREN[0].id);
   const [consentMedName, setConsentMedName] = useState("");
   const [consentDose, setConsentDose] = useState("");
+  const [consentDoseTimes, setConsentDoseTimes] = useState("");
+  const [consentFrequency, setConsentFrequency] = useState("");
   const [consentParentSig, setConsentParentSig] = useState("");
 
   const [accChildId, setAccChildId] = useState(INITIAL_CHILDREN[0].id);
@@ -994,12 +1073,20 @@ export default function App() {
     };
   }, []);
 
+  // 30-second live ticker for recalculating alerts & sleep countdowns
+  useEffect(() => {
+    const timer = setInterval(() => setNowTick(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, []);
+
   // Close open modals on Escape key
   useEffect(() => {
     const onKeyDown = (e) => {
       if (e.key === "Escape") {
         setProfileChildId(null);
         setProfileStaffId(null);
+        setStaffPickerRoomId(null);
+        setSleepCheckModalLogId(null);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -1054,7 +1141,8 @@ export default function App() {
       Boolean(obsRecognise.trim()) ||
       Boolean(accDesc.trim()) ||
       Boolean(msgText.trim()) ||
-      Boolean(guardianHomeVoiceText.trim());
+      Boolean(guardianHomeVoiceText.trim()) ||
+      Boolean(checkNotes.trim());
     if (!hasUnsaved) return undefined;
     const onBeforeUnload = (e) => {
       e.preventDefault();
@@ -1070,6 +1158,7 @@ export default function App() {
     accDesc,
     msgText,
     guardianHomeVoiceText,
+    checkNotes,
   ]);
 
   const activeLangMeta = useMemo(
@@ -1249,6 +1338,7 @@ export default function App() {
             id: settingRows[0].id,
             name: settingRows[0].name || "AP Care Setting",
             urn: settingRows[0].regulator_urn || settingRows[0].urn || "",
+            sleepCheckIntervalMinutes: Number(settingRows[0].sleep_check_interval_minutes || 10),
           });
         }
       }
@@ -1271,6 +1361,7 @@ export default function App() {
         ilpRows,
         twoYearRows,
         sleepRows,
+        sleepCheckRows,
         consentRows,
         marRows,
         accRows,
@@ -1287,6 +1378,7 @@ export default function App() {
         safeGet("/rest/v1/ilp_plans?select=*&order=created_at.desc"),
         safeGet("/rest/v1/two_year_checks?select=*&order=created_at.desc"),
         safeGet("/rest/v1/sleep_logs?select=*&order=created_at.desc"),
+        safeGet("/rest/v1/sleep_checks?select=*&order=checked_at.desc&limit=200"),
         safeGet("/rest/v1/medication_consents?select=*&order=created_at.desc"),
         safeGet("/rest/v1/medication_logs?select=*&order=created_at.desc"),
         safeGet("/rest/v1/accident_reports?select=*&order=created_at.desc"),
@@ -1358,11 +1450,7 @@ export default function App() {
             guardianPhone: c.guardian_phone || "Not recorded",
             emergencyContact: c.emergency_contact || "Not recorded",
             authorisedCollectors:
-              collectors.length > 0
-                ? collectors
-                : c.guardian_name
-                ? [c.guardian_name]
-                : [],
+              collectors.length > 0 ? collectors : c.guardian_name ? [c.guardian_name] : [],
             collectionPin: c.collection_pin || c.pickup_pin || "",
             archived: Boolean(c.is_archived ?? c.archived),
           };
@@ -1446,13 +1534,31 @@ export default function App() {
             id: sl.id,
             childId: sl.child_id || null,
             childLabel: sl.child_label || "",
-            startedAt: sl.started_at || String(sl.created_at || "").slice(11, 16) || "—",
-            lastCheckAt: sl.last_check_at || sl.started_at || "—",
+            startedAt: sl.started_at || formatLondonTime(sl.created_at) || "—",
+            lastCheckAt: sl.last_check_at || sl.started_at || formatLondonTime(sl.created_at) || "—",
             endedAt: sl.ended_at || (sl.is_active === false ? "Ended" : null),
-            adultInRoomVerified: Boolean(sl.adult_in_room_verified ?? true),
+            adultInRoomVerified: Boolean(sl.adult_in_room_verified ?? false),
             breathingNormal: Boolean(sl.breathing_normal ?? true),
-            position: sl.position || sl.sleep_position || "On back (Clear cot)",
+            position: sl.position || sl.sleep_position || "Back",
             staffName: sl.staff_name || "Staff",
+          }))
+        );
+      }
+
+      if (sleepCheckRows) {
+        setSleepChecks(
+          sleepCheckRows.map((sc) => ({
+            id: sc.id,
+            sleepLogId: sc.sleep_log_id,
+            checkedAt: sc.checked_at,
+            checkedBy: sc.checked_by || null,
+            position: sc.position,
+            breathingNormal: Boolean(sc.breathing_normal),
+            adultInRoomConfirmed:
+              sc.adult_in_room_confirmed === null ? null : Boolean(sc.adult_in_room_confirmed),
+            cotEmptyConfirmed:
+              sc.cot_empty_confirmed === null ? null : Boolean(sc.cot_empty_confirmed),
+            notes: sc.notes || "",
           }))
         );
       }
@@ -1465,6 +1571,8 @@ export default function App() {
             medicineName: mc.medicine_name,
             authorisedDose: mc.authorised_dose,
             reason: mc.reason || "",
+            doseTimes: Array.isArray(mc.dose_times) ? mc.dose_times : [],
+            frequency: mc.frequency || "",
             signedByParent: mc.signed_by_parent,
             recordedAt: mc.recorded_at || String(mc.created_at || "").slice(0, 10),
           }))
@@ -1480,7 +1588,8 @@ export default function App() {
             consentId: m.consent_id || null,
             medicineName: m.medication_name || m.medicine_name || "Medicine",
             doseGiven: m.dosage || m.dose_given || "",
-            timeGiven: m.time_given || String(m.created_at || "").slice(11, 16),
+            timeGiven: m.time_given || formatLondonTime(m.created_at),
+            createdAt: m.created_at || new Date().toISOString(),
             administeredBy: m.administered_by || "Staff",
             witnessedBy: m.witnessed_by || "",
             parentInformedAt: m.parent_informed_at || "",
@@ -1535,7 +1644,7 @@ export default function App() {
         setAuditLogs(
           auditRows.map((a) => ({
             id: a.id,
-            timestamp: a.timestamp || String(a.created_at || "").slice(11, 16),
+            timestamp: a.timestamp || formatLondonTime(a.created_at),
             category: a.category || "System",
             action: a.action_description || a.action || "—",
             actor: a.actor_name || a.actor || "Staff",
@@ -1665,6 +1774,8 @@ export default function App() {
     setPinSignOutCollector("");
     setPinSignOutError("");
     setRevealedInitialPin(null);
+    setStaffPickerRoomId(null);
+    setSleepCheckModalLogId(null);
   }
 
   // ============================================================================
@@ -1957,6 +2068,7 @@ export default function App() {
         },
         ...prev,
       ]);
+      setStaffPickerRoomId(null);
       showSuccess(`${staff.name} signed in to ${room?.name || "room"} at ${nowTime}.`);
       await appendAudit(
         "Staffing",
@@ -2017,6 +2129,7 @@ export default function App() {
         },
         ...prev.map((a) => (openRow && a.id === openRow.id ? { ...a, signedOutAt: nowIso } : a)),
       ]);
+      setStaffPickerRoomId(null);
       showSuccess(`Moved ${staff.name} to ${targetRoom?.name || "room"} at ${nowTime}.`);
       await appendAudit(
         "Staffing",
@@ -2088,6 +2201,244 @@ export default function App() {
     );
   }
 
+  function openSleepCheckModal(sleepLogId) {
+    setSleepCheckModalLogId(sleepLogId);
+    setCheckPosition("");
+    setCheckBreathingNormal("");
+    setCheckAdultInRoom(false);
+    setCheckCotEmpty(false);
+    setCheckNotes("");
+    setSleepCheckError("");
+  }
+
+  async function handleSubmitStructuredSleepCheck(e) {
+    e.preventDefault();
+    if (isSavingSleepCheck || !sleepCheckModalLogId) return;
+    const session = sleepLogs.find((s) => s.id === sleepCheckModalLogId);
+    if (!session) return;
+    const child = childrenRoster.find((c) => c.id === session.childId);
+    const ageMonths = child ? calculateAgeInMonths(child.dob) : 24;
+    const childLabel = child
+      ? `${child.firstName} ${child.lastName}`
+      : session.childLabel || "Child";
+
+    if (!checkPosition) {
+      setSleepCheckError("Select the sleeping position you observed.");
+      return;
+    }
+    if (checkBreathingNormal !== "yes" && checkBreathingNormal !== "no") {
+      setSleepCheckError("Confirm whether breathing is normal (Yes or No).");
+      return;
+    }
+    if (ageMonths < 6 && !checkAdultInRoom) {
+      setSleepCheckError(
+        "EYFS Sept 2026: babies under 6 months must have an adult in the same room confirmed at every check."
+      );
+      return;
+    }
+    if (ageMonths <= 12 && !checkCotEmpty) {
+      setSleepCheckError(
+        "EYFS Sept 2026: babies aged 12 months and under must sleep in a clear cot with nothing else in it."
+      );
+      return;
+    }
+
+    setSleepCheckError("");
+    setIsSavingSleepCheck(true);
+    try {
+      const nowIso = new Date().toISOString();
+      const nowTime = formatLondonTime(nowIso);
+      const breathingOk = checkBreathingNormal === "yes";
+
+      const checkPayload = {
+        setting_id: activeSetting.id,
+        sleep_log_id: session.id,
+        checked_at: nowIso,
+        checked_by: accessToken ? currentUser.id : null,
+        position: checkPosition,
+        breathing_normal: breathingOk,
+        adult_in_room_confirmed: ageMonths < 6 ? checkAdultInRoom : null,
+        cot_empty_confirmed: ageMonths <= 12 ? checkCotEmpty : null,
+        notes: checkNotes.trim() || null,
+      };
+
+      const checkRes = await persistSupabaseRecord(
+        "/rest/v1/sleep_checks",
+        { method: "POST", body: JSON.stringify(checkPayload) },
+        "safer sleep check"
+      );
+      if (accessToken && !checkRes.synced) return;
+
+      const summary = `${nowTime} · ${checkPosition} · Breathing ${
+        breathingOk ? "normal" : "CONCERN"
+      }`;
+      const patchRes = await persistSupabaseRecord(
+        `/rest/v1/sleep_logs?id=eq.${session.id}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            last_check_at: nowTime,
+            last_check_summary: summary,
+            position: checkPosition,
+            breathing_normal: breathingOk,
+          }),
+        },
+        "sleep log last check"
+      );
+      if (accessToken && !patchRes.synced) return;
+
+      const savedCheckId =
+        Array.isArray(checkRes.data) && checkRes.data[0]?.id
+          ? checkRes.data[0].id
+          : `sc-${Date.now()}`;
+      setSleepChecks((prev) => [
+        {
+          id: savedCheckId,
+          sleepLogId: session.id,
+          checkedAt: nowIso,
+          checkedBy: currentUser.id,
+          position: checkPosition,
+          breathingNormal: breathingOk,
+          adultInRoomConfirmed: ageMonths < 6 ? checkAdultInRoom : null,
+          cotEmptyConfirmed: ageMonths <= 12 ? checkCotEmpty : null,
+          notes: checkNotes.trim(),
+        },
+        ...prev,
+      ]);
+      setSleepLogs((prev) =>
+        prev.map((s) =>
+          s.id === session.id
+            ? {
+                ...s,
+                lastCheckAt: nowTime,
+                position: checkPosition,
+                breathingNormal: breathingOk,
+              }
+            : s
+        )
+      );
+      setSleepCheckModalLogId(null);
+      setCheckNotes("");
+      setNowTick(Date.now());
+      showSuccess(`Logged safer sleep check for ${childLabel} at ${nowTime}.`);
+      await appendAudit(
+        "Safer Sleep",
+        `Logged sleep check for ${childLabel} at ${nowTime} (${checkPosition}, breathing ${
+          breathingOk ? "normal" : "concern"
+        })`,
+        "EYFS Safer Sleep (Sept 2026)"
+      );
+    } finally {
+      setIsSavingSleepCheck(false);
+    }
+  }
+
+  async function handleStartSaferSleep(e) {
+    e.preventDefault();
+    const target = childrenRoster.find((c) => c.id === sleepChildId);
+    if (!target) return;
+
+    const openToday = childAttendance.some(
+      (a) => a.childId === target.id && !a.signedOutAt && isTodayInLondon(a.signedInAt)
+    );
+    const signedInNow = openToday || (!accessToken && Boolean(target.checkedIn));
+    if (!signedInNow) {
+      showError(
+        `${target.firstName} is not signed in today. Sign them in on the Floor tab before starting a sleep session.`
+      );
+      return;
+    }
+
+    const ageMonths = calculateAgeInMonths(target.dob);
+    if (ageMonths < 6 && !sleepAdultInRoom) {
+      showError(
+        "EYFS Sept 2026: babies under 6 months must have an adult in the same room for every sleep."
+      );
+      return;
+    }
+    if (ageMonths <= 12 && !sleepCotEmpty) {
+      showError(
+        "EYFS Sept 2026: babies aged 12 months and under must only sleep in a cot with nothing else in it."
+      );
+      return;
+    }
+
+    const nowTime = formatLondonTime(new Date());
+    const childLabel = `${target.firstName} ${target.lastName}`;
+    const payload = {
+      setting_id: activeSetting.id,
+      child_id: target.id,
+      child_label: childLabel,
+      cot_identifier: ageMonths <= 12 ? "Clear cot (12m & under)" : "Sleep mat / cot",
+      sleep_position: "Back",
+      last_check_summary: `Started sleep at ${nowTime}`,
+      is_active: true,
+      started_at: nowTime,
+      last_check_at: nowTime,
+      adult_in_room_verified: sleepAdultInRoom,
+      breathing_normal: true,
+      position: "Back",
+      staff_name: currentUser.name,
+    };
+
+    const res = await persistSupabaseRecord(
+      "/rest/v1/sleep_logs",
+      { method: "POST", body: JSON.stringify(payload) },
+      "safer sleep session"
+    );
+    if (accessToken && !res.synced) return;
+
+    const savedId =
+      Array.isArray(res.data) && res.data[0]?.id ? res.data[0].id : `slp-${Date.now()}`;
+    setSleepLogs((prev) => [
+      {
+        id: savedId,
+        childId: target.id,
+        childLabel,
+        startedAt: nowTime,
+        lastCheckAt: nowTime,
+        endedAt: null,
+        adultInRoomVerified: sleepAdultInRoom,
+        breathingNormal: true,
+        position: "Back",
+        staffName: currentUser.name,
+      },
+      ...prev,
+    ]);
+    setSleepAdultInRoom(false);
+    setSleepCotEmpty(false);
+    setNowTick(Date.now());
+    showSuccess(`Started safer sleep session for ${childLabel} at ${nowTime}.`);
+    await appendAudit(
+      "Safer Sleep",
+      `Started safer sleep session for ${childLabel} at ${nowTime}`,
+      "EYFS Safer Sleep (Sept 2026)"
+    );
+  }
+
+  async function handleEndSleep(id) {
+    const nowTime = formatLondonTime(new Date());
+    const res = await persistSupabaseRecord(
+      `/rest/v1/sleep_logs?id=eq.${id}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({
+          ended_at: nowTime,
+          is_active: false,
+          last_check_summary: `Woke up at ${nowTime}`,
+        }),
+      },
+      "sleep wake-up"
+    );
+    if (accessToken && !res.synced) return;
+
+    setSleepLogs((prev) =>
+      prev.map((s) => (s.id === id ? { ...s, endedAt: nowTime } : s))
+    );
+    setNowTick(Date.now());
+    showSuccess(`Ended sleep session at ${nowTime}.`);
+  }
+
   async function handleAddItmpObservation(e) {
     e.preventDefault();
     if (!obsNotice.trim() || !obsRecognise.trim()) return;
@@ -2124,7 +2475,7 @@ export default function App() {
         flagForDiscussion: obsFlagForDiscussion,
         linkedIlpId: null,
         practitioner: currentUser.name,
-        createdAt: new Date().toISOString().slice(0, 10),
+        createdAt: getLondonDateKey(new Date()),
       },
       ...prev,
     ]);
@@ -2150,124 +2501,18 @@ export default function App() {
     showSuccess(ilpId ? "Linked observation to support plan." : "Removed support plan link.");
   }
 
-  async function handleStartSaferSleep(e) {
-    e.preventDefault();
-    const target = childrenRoster.find((c) => c.id === sleepChildId);
-    if (!target) return;
-    const ageMonths = calculateAgeInMonths(target.dob);
-    if (ageMonths < 6 && !sleepAdultInRoom) {
-      showError("EYFS Safer Sleep: babies under 6 months must have an adult in the same room.");
-      return;
-    }
-
-    const nowTime = formatLondonTime(new Date());
-    const childLabel = `${target.firstName} ${target.lastName}`;
-    const payload = {
-      setting_id: activeSetting.id,
-      child_id: target.id,
-      child_label: childLabel,
-      cot_identifier: ageMonths <= 12 ? "Clear cot (Under 12m)" : "Sleep mat / cot",
-      sleep_position: "Supine (On Back)",
-      last_check_summary: `Started sleep at ${nowTime}`,
-      is_active: true,
-      started_at: nowTime,
-      last_check_at: nowTime,
-      adult_in_room_verified: sleepAdultInRoom,
-      breathing_normal: true,
-      position: "On back (Clear cot)",
-      staff_name: currentUser.name,
-    };
-
-    const res = await persistSupabaseRecord(
-      "/rest/v1/sleep_logs",
-      { method: "POST", body: JSON.stringify(payload) },
-      "safer sleep session"
-    );
-    if (accessToken && !res.synced) return;
-
-    const savedId =
-      Array.isArray(res.data) && res.data[0]?.id ? res.data[0].id : `slp-${Date.now()}`;
-    setSleepLogs((prev) => [
-      {
-        id: savedId,
-        childId: target.id,
-        childLabel,
-        startedAt: nowTime,
-        lastCheckAt: nowTime,
-        endedAt: null,
-        adultInRoomVerified: sleepAdultInRoom,
-        breathingNormal: true,
-        position: payload.position,
-        staffName: currentUser.name,
-      },
-      ...prev,
-    ]);
-    setSleepAdultInRoom(false);
-    showSuccess(`Started safer sleep session for ${childLabel} at ${nowTime}.`);
-    await appendAudit(
-      "Safer Sleep",
-      `Started safer sleep session for ${childLabel} at ${nowTime}`,
-      "EYFS Safer Sleep"
-    );
-  }
-
-  async function handleLogSleepCheck(id) {
-    const nowTime = formatLondonTime(new Date());
-    const res = await persistSupabaseRecord(
-      `/rest/v1/sleep_logs?id=eq.${id}`,
-      {
-        method: "PATCH",
-        body: JSON.stringify({
-          last_check_at: nowTime,
-          last_check_summary: `Checked at ${nowTime} — breathing normal`,
-        }),
-      },
-      "sleep check"
-    );
-    if (accessToken && !res.synced) return;
-
-    setSleepLogs((prev) =>
-      prev.map((s) => (s.id === id ? { ...s, lastCheckAt: nowTime } : s))
-    );
-    showSuccess(`Logged breathing & temperature check at ${nowTime}.`);
-    await appendAudit(
-      "Safer Sleep",
-      `Logged sleep check (${id}) at ${nowTime}`,
-      "EYFS Safer Sleep"
-    );
-  }
-
-  async function handleEndSleep(id) {
-    const nowTime = formatLondonTime(new Date());
-    const res = await persistSupabaseRecord(
-      `/rest/v1/sleep_logs?id=eq.${id}`,
-      {
-        method: "PATCH",
-        body: JSON.stringify({
-          ended_at: nowTime,
-          is_active: false,
-          last_check_summary: `Woke up at ${nowTime}`,
-        }),
-      },
-      "sleep wake-up"
-    );
-    if (accessToken && !res.synced) return;
-
-    setSleepLogs((prev) =>
-      prev.map((s) => (s.id === id ? { ...s, endedAt: nowTime } : s))
-    );
-    showSuccess(`Ended sleep session at ${nowTime}.`);
-  }
-
   async function handleSaveMedConsent(e) {
     e.preventDefault();
     if (!consentMedName.trim() || !consentDose.trim() || !consentParentSig.trim()) return;
     const today = getLondonDateKey(new Date());
+    const parsedTimes = parseDoseTimesInput(consentDoseTimes);
     const payload = {
       setting_id: activeSetting.id,
       child_id: consentChildId,
       medicine_name: consentMedName.trim(),
       authorised_dose: consentDose.trim(),
+      dose_times: parsedTimes,
+      frequency: consentFrequency.trim() || null,
       signed_by_parent: consentParentSig.trim(),
       recorded_at: today,
     };
@@ -2287,6 +2532,8 @@ export default function App() {
         childId: consentChildId,
         medicineName: payload.medicine_name,
         authorisedDose: payload.authorised_dose,
+        doseTimes: parsedTimes,
+        frequency: consentFrequency.trim(),
         signedByParent: payload.signed_by_parent,
         recordedAt: today,
       },
@@ -2294,6 +2541,8 @@ export default function App() {
     ]);
     setConsentMedName("");
     setConsentDose("");
+    setConsentDoseTimes("");
+    setConsentFrequency("");
     setConsentParentSig("");
     showSuccess("Saved written parental medication consent.");
   }
@@ -2312,7 +2561,8 @@ export default function App() {
     }
     const target = childrenRoster.find((c) => c.id === marChildId);
     const childLabel = target ? `${target.firstName} ${target.lastName}` : "Child";
-    const nowTime = formatLondonTime(new Date());
+    const nowIso = new Date().toISOString();
+    const nowTime = formatLondonTime(nowIso);
 
     setIsSavingMarDose(true);
     try {
@@ -2348,6 +2598,7 @@ export default function App() {
           medicineName: consent.medicineName,
           doseGiven: payload.dosage,
           timeGiven: nowTime,
+          createdAt: nowIso,
           administeredBy: currentUser.name,
           witnessedBy: marWitness.trim(),
           parentInformedAt: "",
@@ -2453,7 +2704,13 @@ export default function App() {
     const savedId =
       Array.isArray(res.data) && res.data[0]?.id ? res.data[0].id : `msg-${Date.now()}`;
     setMessages((prev) => [
-      { id: savedId, childId: msgChildId, sender: currentUser.name, text: payload.text, timestamp: nowTime },
+      {
+        id: savedId,
+        childId: msgChildId,
+        sender: currentUser.name,
+        text: payload.text,
+        timestamp: nowTime,
+      },
       ...prev,
     ]);
     setMsgText("");
@@ -2662,10 +2919,21 @@ export default function App() {
   const profStaff = profileStaffId
     ? scrEntries.find((s) => s.id === profileStaffId)
     : null;
+  const staffPickerRoom = staffPickerRoomId
+    ? rooms.find((r) => String(r.id) === String(staffPickerRoomId))
+    : null;
+  const activeCheckSleepLog = sleepCheckModalLogId
+    ? sleepLogs.find((s) => s.id === sleepCheckModalLogId)
+    : null;
+  const activeCheckChild = activeCheckSleepLog
+    ? childrenRoster.find((c) => c.id === activeCheckSleepLog.childId)
+    : null;
+  const activeCheckAgeMonths = activeCheckChild ? calculateAgeInMonths(activeCheckChild.dob) : 24;
 
   const portalChild =
     activeChildrenRoster.find((c) => c.id === portalChildId) || activeChildrenRoster[0] || null;
   const todayUkLabel = formatUkDate(new Date());
+  const sleepIntervalMinutes = Number(activeSetting.sleepCheckIntervalMinutes || 10);
 
   const openChildAttToday = childAttendance.filter(
     (a) => !a.signedOutAt && isTodayInLondon(a.signedInAt)
@@ -2696,6 +2964,141 @@ export default function App() {
       c.allergies.toLowerCase() !== "none recorded"
   ).length;
 
+  // Compute live "Needs attention now" alerts (most urgent first: Ratio -> Safer Sleep -> Medicine)
+  const roomMetrics = rooms.map((room, idx) => {
+    const bookedChildren = activeChildrenRoster.filter(
+      (c) => String(c.roomId) === String(room.id) || (!c.roomId && idx === 0)
+    );
+    const signedInChildren = bookedChildren.filter(isChildInToday);
+    const signedInStaffRows = openStaffAttToday.filter(
+      (a) => String(a.roomId) === String(room.id)
+    );
+    const signedInStaffObjs = signedInStaffRows
+      .map((row) => scrEntries.find((s) => s.id === row.staffId))
+      .filter(Boolean);
+    const eligibleRoomStaff = signedInStaffObjs.filter(
+      (st) => getStaffRatioEligibility(st).countsInRatio
+    );
+    const hasTeacherInRoom = eligibleRoomStaff.some((st) => st.hasQtsEypsEyts);
+    const fractionalNeeded = signedInChildren.reduce((sum, child) => {
+      const band = getChildStatutoryBand(child.dob, hasTeacherInRoom);
+      return sum + 1 / band.ratio;
+    }, 0);
+    const requiredStaff = signedInChildren.length === 0 ? 0 : Math.ceil(fractionalNeeded);
+    const deficit = Math.max(0, requiredStaff - eligibleRoomStaff.length);
+
+    return {
+      room,
+      bookedChildren,
+      signedInChildren,
+      eligibleRoomStaff,
+      hasTeacherInRoom,
+      requiredStaff,
+      deficit,
+    };
+  });
+
+  const attentionAlerts = [];
+
+  // 1. Ratio alerts (#B42318)
+  roomMetrics.forEach((rm) => {
+    if (rm.deficit > 0) {
+      attentionAlerts.push({
+        id: `alert-ratio-${rm.room.id}`,
+        category: "Ratio",
+        borderColor: "#B42318",
+        categoryColor: "#B42318",
+        title: `${rm.room.name} is below ratio`,
+        detail: `${rm.signedInChildren.length} children in, ${rm.eligibleRoomStaff.length} staff signed in. Needs ${rm.requiredStaff}.`,
+        actionLabel: "Sign staff in",
+        onAction: () => setStaffPickerRoomId(rm.room.id),
+      });
+    }
+  });
+
+  // 2. Safer sleep alerts (#B54708)
+  sleepLogs
+    .filter((s) => !s.endedAt)
+    .forEach((session) => {
+      const checksForSession = sleepChecks.filter((sc) => sc.sleepLogId === session.id);
+      const status = evaluateSleepCheckStatus(
+        session,
+        checksForSession,
+        sleepIntervalMinutes,
+        nowTick
+      );
+      if (status.isDueSoon || status.isOverdue) {
+        const child = childrenRoster.find((c) => c.id === session.childId);
+        const childName = child
+          ? `${child.firstName} ${child.lastName}`
+          : session.childLabel || "Child";
+        const childRoom = child
+          ? rooms.find((r) => String(r.id) === String(child.roomId))
+          : null;
+        attentionAlerts.push({
+          id: `alert-sleep-${session.id}`,
+          category: "Safer sleep",
+          borderColor: "#B54708",
+          categoryColor: "#B54708",
+          title: status.isOverdue
+            ? `${childName} – sleep check overdue by ${status.overdueMinutes} min`
+            : `${childName} – sleep check due ${status.nextDueTimeLabel}`,
+          detail: `Asleep in ${childRoom?.name || "room"} since ${
+            session.startedAt
+          }. Record position and breathing.`,
+          actionLabel: "Log check",
+          onAction: () => openSleepCheckModal(session.id),
+        });
+      }
+    });
+
+  // 3. Medicine alerts (#1D4ED8)
+  const todayLondonKey = getLondonDateKey(new Date(nowTick));
+  medConsents.forEach((consent) => {
+    const child = activeChildrenRoster.find((c) => c.id === consent.childId);
+    if (!child || !isChildInToday(child)) return;
+    const times = Array.isArray(consent.doseTimes) ? consent.doseTimes : [];
+    if (times.length === 0) return;
+
+    const dosesTodayForConsent = marLogs.filter((m) => {
+      if (m.childId !== consent.childId) return false;
+      const matchesConsent =
+        m.consentId === consent.id || m.medicineName === consent.medicineName;
+      if (!matchesConsent) return false;
+      return !m.createdAt || getLondonDateKey(m.createdAt) === todayLondonKey;
+    });
+
+    times.forEach((schedTime) => {
+      const schedDate = parseTimeToTodayDate(schedTime);
+      const alreadyGiven =
+        times.length === 1
+          ? dosesTodayForConsent.length > 0
+          : dosesTodayForConsent.some((m) => {
+              const givenDate = parseTimeToTodayDate(m.timeGiven);
+              if (!schedDate || !givenDate) return false;
+              return Math.abs(givenDate.getTime() - schedDate.getTime()) <= 90 * 60000;
+            });
+
+      if (!alreadyGiven) {
+        attentionAlerts.push({
+          id: `alert-med-${consent.id}-${schedTime}`,
+          category: "Medicine",
+          borderColor: "#1D4ED8",
+          categoryColor: "#1D4ED8",
+          title: `${child.firstName} ${child.lastName} – dose due ${schedTime}`,
+          detail: `Written consent on file (${consent.medicineName}, ${consent.authorisedDose}). Tell parent the same day.`,
+          actionLabel: "Record dose",
+          onAction: () => {
+            setMarChildId(consent.childId);
+            setMarConsentId(consent.id);
+            setMarDoseGiven(consent.authorisedDose || "");
+            setActiveTab("health");
+          },
+        });
+      }
+    });
+  });
+
   const NAV_TABS = [
     { id: "floor", label: t("floor"), icon: "users" },
     { id: "itmp", label: t("itmp"), icon: "eye", badge: itmpFlaggedCount },
@@ -2707,15 +3110,17 @@ export default function App() {
       : []),
   ];
 
+  const sleepSelectedChild = childrenRoster.find((c) => c.id === sleepChildId);
+  const sleepSelectedAgeMonths = sleepSelectedChild
+    ? calculateAgeInMonths(sleepSelectedChild.dob)
+    : 24;
+
   // ============================================================================
   // MAIN WORKSPACE SHELL
   // ============================================================================
 
   return (
-    <div
-      dir={activeLangMeta.dir}
-      className="min-h-screen bg-[#F5F4F0] text-[#1C1917] font-sans"
-    >
+    <div dir={activeLangMeta.dir} className="min-h-screen bg-[#F5F4F0] text-[#1C1917] font-sans">
       {/* HEADER */}
       <header className="bg-white border-b border-[#E7E5E0] sticky top-0 z-30">
         <div className="max-w-[1360px] mx-auto px-4 sm:px-8 pt-3.5 pb-2 space-y-3">
@@ -2756,9 +3161,7 @@ export default function App() {
               {currentUser.role !== "guardian" && (
                 <button
                   type="button"
-                  onClick={() =>
-                    showSuccess("Fire roll call panel will activate in Stage 5.")
-                  }
+                  onClick={() => showSuccess("Fire roll call panel will activate in Stage 5.")}
                   className="min-h-[44px] rounded-xl border-2 border-[#B42318] bg-white hover:bg-[#FDECEA] text-[#B42318] px-3.5 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-[#0B5D44]"
                 >
                   Fire roll call
@@ -2809,9 +3212,7 @@ export default function App() {
               {currentUser.role !== "guardian" && (
                 <button
                   type="button"
-                  onClick={() =>
-                    setActiveTab(activeTab === "portal" ? "floor" : "portal")
-                  }
+                  onClick={() => setActiveTab(activeTab === "portal" ? "floor" : "portal")}
                   className="min-h-[44px] rounded-xl border border-[#D6D3CD] bg-white hover:bg-stone-50 text-[#1C1917] px-3.5 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-[#0B5D44]"
                 >
                   {activeTab === "portal" ? t("staffView") : t("parentPortal")}
@@ -2920,9 +3321,59 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB 1: FLOOR DASHBOARD (STAGE 3) */}
+        {/* TAB 1: FLOOR DASHBOARD (STAGE 4) */}
         {activeTab === "floor" && (
           <div className="space-y-6">
+            {/* NEEDS ATTENTION NOW */}
+            <section aria-labelledby="attention-heading" className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 id="attention-heading" className="text-base font-bold text-[#1C1917]">
+                  Needs attention now
+                </h2>
+                <span className="text-[13px] text-[#57534E]">
+                  Sleep check interval: {sleepIntervalMinutes} min · Live updates every 30s
+                </span>
+              </div>
+
+              {attentionAlerts.length === 0 ? (
+                <div className="rounded-2xl border border-emerald-200 bg-[#E3F1EA] px-5 py-4 text-sm font-semibold text-[#0B5D44]">
+                  All clear – no safety actions due.
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-4">
+                  {attentionAlerts.map((alert) => (
+                    <div
+                      key={alert.id}
+                      style={{ borderTopWidth: "5px", borderTopColor: alert.borderColor }}
+                      className="flex-1 min-w-[280px] basis-[300px] rounded-2xl border border-[#E7E5E0] bg-white p-4 flex flex-col justify-between gap-3"
+                    >
+                      <div className="space-y-1">
+                        <p
+                          style={{ color: alert.categoryColor }}
+                          className="text-xs font-bold uppercase tracking-wider"
+                        >
+                          {alert.category}
+                        </p>
+                        <h3 className="text-base font-bold text-[#1C1917] leading-snug">
+                          {alert.title}
+                        </h3>
+                        <p className="text-sm text-[#57534E]">{alert.detail}</p>
+                      </div>
+                      <div>
+                        <button
+                          type="button"
+                          onClick={alert.onAction}
+                          className="min-h-[44px] rounded-xl bg-[#0B5D44] hover:bg-[#08402F] text-white px-4 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-[#0B5D44]"
+                        >
+                          {alert.actionLabel}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
             {/* TODAY AT A GLANCE */}
             <section aria-labelledby="glance-heading" className="space-y-3">
               <h2 id="glance-heading" className="text-base font-bold text-[#1C1917]">
@@ -3078,35 +3529,21 @@ export default function App() {
               )}
 
               <div className="flex flex-wrap gap-4">
-                {rooms.map((room, idx) => {
-                  const roomBookedChildren = activeChildrenRoster.filter(
-                    (c) => String(c.roomId) === String(room.id) || (!c.roomId && idx === 0)
-                  );
-                  const roomVisibleChildren = roomBookedChildren.filter((c) => {
+                {roomMetrics.map((rm) => {
+                  const {
+                    room,
+                    bookedChildren,
+                    signedInChildren,
+                    eligibleRoomStaff,
+                    hasTeacherInRoom,
+                    requiredStaff,
+                    deficit,
+                  } = rm;
+                  const roomVisibleChildren = bookedChildren.filter((c) => {
                     const q = searchQuery.trim().toLowerCase();
                     if (!q) return true;
                     return `${c.firstName} ${c.lastName}`.toLowerCase().includes(q);
                   });
-                  const signedInChildren = roomBookedChildren.filter(isChildInToday);
-
-                  const signedInStaffRows = openStaffAttToday.filter(
-                    (a) => String(a.roomId) === String(room.id)
-                  );
-                  const signedInStaffObjs = signedInStaffRows
-                    .map((row) => scrEntries.find((s) => s.id === row.staffId))
-                    .filter(Boolean);
-                  const eligibleRoomStaff = signedInStaffObjs.filter(
-                    (st) => getStaffRatioEligibility(st).countsInRatio
-                  );
-                  const hasTeacherInRoom = eligibleRoomStaff.some((st) => st.hasQtsEypsEyts);
-
-                  const fractionalStaffNeeded = signedInChildren.reduce((sum, child) => {
-                    const band = getChildStatutoryBand(child.dob, hasTeacherInRoom);
-                    return sum + 1 / band.ratio;
-                  }, 0);
-                  const requiredStaff =
-                    signedInChildren.length === 0 ? 0 : Math.ceil(fractionalStaffNeeded);
-                  const deficit = Math.max(0, requiredStaff - eligibleRoomStaff.length);
 
                   return (
                     <div
@@ -3150,7 +3587,7 @@ export default function App() {
                       </div>
 
                       <div className="divide-y divide-[#E7E5E0]">
-                        {roomBookedChildren.length === 0 ? (
+                        {bookedChildren.length === 0 ? (
                           <p className="py-4 text-sm text-[#57534E]">No children booked today.</p>
                         ) : roomVisibleChildren.length === 0 ? (
                           <p className="py-4 text-sm text-[#57534E]">No matches in this room.</p>
@@ -3160,6 +3597,14 @@ export default function App() {
                             const childIn = isChildInToday(child);
                             const inSince = getChildSignedInTime(child);
                             const activeSleep = getActiveSleepForChild(child.id);
+                            const sleepStatus = activeSleep
+                              ? evaluateSleepCheckStatus(
+                                  activeSleep,
+                                  sleepChecks.filter((sc) => sc.sleepLogId === activeSleep.id),
+                                  sleepIntervalMinutes,
+                                  nowTick
+                                )
+                              : null;
                             const mismatchNote = getRoomMismatchNote(child, room);
                             const hasAllergy =
                               child.allergies &&
@@ -3196,6 +3641,23 @@ export default function App() {
                                       <p className="text-[13px] text-[#57534E]">{mismatchNote}</p>
                                     )}
                                     <div className="flex flex-wrap gap-1.5 pt-0.5">
+                                      {activeSleep && sleepStatus && (
+                                        <button
+                                          type="button"
+                                          onClick={() => openSleepCheckModal(activeSleep.id)}
+                                          className={`rounded-full px-2.5 py-0.5 text-[13px] font-semibold focus:outline-none focus:ring-2 focus:ring-[#0B5D44] ${
+                                            sleepStatus.isDueSoon || sleepStatus.isOverdue
+                                              ? "bg-[#FEF0C7] text-[#7A2E0E]"
+                                              : "bg-[#E3F1EA] text-[#0B5D44]"
+                                          }`}
+                                        >
+                                          {sleepStatus.isOverdue
+                                            ? `Sleep check overdue (${sleepStatus.overdueMinutes}m)`
+                                            : sleepStatus.isDueSoon
+                                            ? `Sleep check due ${sleepStatus.nextDueTimeLabel}`
+                                            : `Sleep checked ${sleepStatus.lastCheckTimeLabel}`}
+                                        </button>
+                                      )}
                                       {hasAllergy && (
                                         <span className="rounded-full bg-[#FDECEA] text-[#8F1D14] px-2.5 py-0.5 text-[13px] font-semibold">
                                           {t("allergyPrefix")}: {child.allergies}
@@ -3590,13 +4052,23 @@ export default function App() {
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             {/* Safer Sleep */}
             <div className="rounded-2xl border border-[#E7E5E0] bg-white p-5 space-y-4">
-              <h2 className="text-base font-bold text-[#1C1917]">{t("saferSleep")}</h2>
+              <div>
+                <h2 className="text-base font-bold text-[#1C1917]">{t("saferSleep")}</h2>
+                <p className="text-xs text-[#57534E]">
+                  EYFS Sept 2026: sight &amp; hearing always; under 6m adult in room; 12m &amp;
+                  under clear cot only.
+                </p>
+              </div>
               <form onSubmit={handleStartSaferSleep} className="space-y-3">
                 <label className="block text-sm font-medium text-[#1C1917]">
                   Child
                   <select
                     value={sleepChildId}
-                    onChange={(e) => setSleepChildId(e.target.value)}
+                    onChange={(e) => {
+                      setSleepChildId(e.target.value);
+                      setSleepAdultInRoom(false);
+                      setSleepCotEmpty(false);
+                    }}
                     className="mt-1 w-full min-h-[44px] rounded-xl border border-[#D6D3CD] bg-white px-3 text-sm"
                   >
                     {activeChildrenRoster.map((c) => (
@@ -3606,14 +4078,37 @@ export default function App() {
                     ))}
                   </select>
                 </label>
-                <label className="flex items-center gap-2 text-sm text-[#1C1917]">
-                  <input
-                    type="checkbox"
-                    checked={sleepAdultInRoom}
-                    onChange={(e) => setSleepAdultInRoom(e.target.checked)}
-                  />
-                  Adult in room verified (mandatory under 6m)
-                </label>
+
+                {sleepSelectedAgeMonths < 6 && (
+                  <label className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+                    <input
+                      type="checkbox"
+                      checked={sleepAdultInRoom}
+                      onChange={(e) => setSleepAdultInRoom(e.target.checked)}
+                      className="mt-0.5"
+                    />
+                    <span>
+                      <strong>Mandatory (under 6m):</strong> Adult confirmed present in the same
+                      room for this sleep.
+                    </span>
+                  </label>
+                )}
+
+                {sleepSelectedAgeMonths <= 12 && (
+                  <label className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+                    <input
+                      type="checkbox"
+                      checked={sleepCotEmpty}
+                      onChange={(e) => setSleepCotEmpty(e.target.checked)}
+                      className="mt-0.5"
+                    />
+                    <span>
+                      <strong>Mandatory (12m &amp; under):</strong> Sleeping in a cot with nothing
+                      else in it (no loose bedding/toys).
+                    </span>
+                  </label>
+                )}
+
                 <button
                   type="submit"
                   className="w-full min-h-[44px] rounded-xl bg-[#0B5D44] hover:bg-[#08402F] text-white text-sm font-semibold"
@@ -3631,6 +4126,7 @@ export default function App() {
                     const name = child
                       ? `${child.firstName} ${child.lastName}`
                       : s.childLabel || "Child";
+                    const checks = sleepChecks.filter((sc) => sc.sleepLogId === s.id);
                     return (
                       <div
                         key={s.id}
@@ -3644,13 +4140,13 @@ export default function App() {
                         </div>
                         <p className="text-xs text-[#57534E]">
                           {t("asleepSincePrefix")} {s.startedAt} · {t("lastCheckPrefix")}{" "}
-                          {s.lastCheckAt}
+                          {s.lastCheckAt} ({checks.length} checks)
                         </p>
                         {!s.endedAt && (
                           <div className="flex gap-2">
                             <button
                               type="button"
-                              onClick={() => handleLogSleepCheck(s.id)}
+                              onClick={() => openSleepCheckModal(s.id)}
                               className="flex-1 min-h-[40px] rounded-lg bg-[#0B5D44] text-white text-xs font-semibold"
                             >
                               {t("log10mCheckBtn")}
@@ -3704,6 +4200,7 @@ export default function App() {
                       .map((m) => (
                         <option key={m.id} value={m.id}>
                           {m.medicineName} ({m.authorisedDose})
+                          {m.doseTimes?.length ? ` · Due ${m.doseTimes.join(", ")}` : ""}
                         </option>
                       ))}
                   </select>
@@ -3712,7 +4209,7 @@ export default function App() {
                 <label className="block text-sm font-medium text-[#1C1917]">
                   Dose given
                   <input
-                    placeholder="e.g. 2.5ml"
+                    placeholder="e.g. 5ml"
                     value={marDoseGiven}
                     onChange={(e) => setMarDoseGiven(e.target.value)}
                     className="mt-1 w-full min-h-[44px] rounded-xl border border-[#D6D3CD] bg-white px-3 text-sm"
@@ -3804,6 +4301,18 @@ export default function App() {
                   placeholder="Authorised dose (e.g. 5ml)"
                   value={consentDose}
                   onChange={(e) => setConsentDose(e.target.value)}
+                  className="w-full min-h-[40px] rounded-xl border border-[#D6D3CD] px-3 text-sm"
+                />
+                <input
+                  placeholder="Scheduled dose times (24h, e.g. 13:00 or 09:00, 14:00)"
+                  value={consentDoseTimes}
+                  onChange={(e) => setConsentDoseTimes(e.target.value)}
+                  className="w-full min-h-[40px] rounded-xl border border-[#D6D3CD] px-3 text-sm"
+                />
+                <input
+                  placeholder="Frequency / notes (optional)"
+                  value={consentFrequency}
+                  onChange={(e) => setConsentFrequency(e.target.value)}
                   className="w-full min-h-[40px] rounded-xl border border-[#D6D3CD] px-3 text-sm"
                 />
                 <input
@@ -3975,9 +4484,7 @@ export default function App() {
                           {child ? `${child.firstName} ${child.lastName}` : "Child"} ·{" "}
                           {formatUkDate(ty.completedDate)}
                         </p>
-                        <p className="text-xs text-[#57534E]">
-                          Practitioner: {ty.practitioner}
-                        </p>
+                        <p className="text-xs text-[#57534E]">Practitioner: {ty.practitioner}</p>
                       </div>
                     );
                   })}
@@ -4233,6 +4740,229 @@ export default function App() {
           </div>
         )}
       </main>
+
+      {/* STAGE 4 MODAL: QUICK STAFF SIGN-IN PICKER FOR RATIO ALERT */}
+      {staffPickerRoom && (
+        <div
+          className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
+          onClick={() => setStaffPickerRoomId(null)}
+        >
+          <div
+            className="w-full max-w-lg rounded-2xl border border-[#E7E5E0] bg-white p-6 space-y-4 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="text-lg font-bold text-[#1C1917]">
+                  Sign staff into {staffPickerRoom.name}
+                </h2>
+                <p className="text-sm text-[#57534E]">
+                  Choose a qualified staff member to sign in or move to this room.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setStaffPickerRoomId(null)}
+                className="min-h-[44px] px-3 rounded-xl border border-[#D6D3CD] text-sm font-semibold"
+              >
+                Close
+              </button>
+            </div>
+            <div className="divide-y divide-[#E7E5E0] max-h-80 overflow-y-auto">
+              {scrEntries.map((st) => {
+                const openRow = openStaffAttToday.find((a) => a.staffId === st.id);
+                const inThisRoom =
+                  openRow && String(openRow.roomId) === String(staffPickerRoom.id);
+                const eligibility = getStaffRatioEligibility(st);
+                return (
+                  <div
+                    key={st.id}
+                    className="py-3 flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <div>
+                      <p className="text-sm font-bold text-[#1C1917]">{st.name}</p>
+                      <p className="text-xs text-[#57534E]">
+                        {st.qualification || st.role}
+                        {!eligibility.countsInRatio ? ` · ${eligibility.reason}` : ""}
+                      </p>
+                    </div>
+                    {inThisRoom ? (
+                      <span className="rounded-full bg-[#E3F1EA] text-[#0B5D44] px-3 py-1 text-xs font-semibold">
+                        Already in room
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={isSavingStaffMove}
+                        onClick={() =>
+                          openRow
+                            ? handleStaffMove(st, staffPickerRoom.id)
+                            : handleStaffSignIn(st, staffPickerRoom.id)
+                        }
+                        className="min-h-[44px] rounded-xl bg-[#0B5D44] hover:bg-[#08402F] disabled:opacity-60 text-white px-4 text-sm font-semibold"
+                      >
+                        {openRow ? "Move here" : "Sign in"}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* STAGE 4 MODAL: STRUCTURED SAFER SLEEP CHECK (SEPT 2026 EYFS) */}
+      {activeCheckSleepLog && (
+        <div
+          className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
+          onClick={() => setSleepCheckModalLogId(null)}
+        >
+          <div
+            className="w-full max-w-lg rounded-2xl border border-[#E7E5E0] bg-white p-6 space-y-4 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="text-lg font-bold text-[#1C1917]">
+                  Log safer sleep check —{" "}
+                  {activeCheckChild
+                    ? `${activeCheckChild.firstName} ${activeCheckChild.lastName}`
+                    : activeCheckSleepLog.childLabel || "Child"}
+                </h2>
+                <p className="text-sm text-[#57534E]">
+                  Asleep since {activeCheckSleepLog.startedAt}. Record what you directly observe.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSleepCheckModalLogId(null)}
+                className="min-h-[44px] px-3 rounded-xl border border-[#D6D3CD] text-sm font-semibold"
+              >
+                Close
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitStructuredSleepCheck} className="space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-[#1C1917] mb-1">
+                  Observed sleep position *
+                </label>
+                <select
+                  required
+                  value={checkPosition}
+                  onChange={(e) => setCheckPosition(e.target.value)}
+                  className="w-full min-h-[44px] rounded-xl border border-[#D6D3CD] bg-white px-3 text-sm"
+                >
+                  <option value="">Select position...</option>
+                  {SLEEP_POSITIONS.map((pos) => (
+                    <option key={pos} value={pos}>
+                      {pos}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <fieldset className="space-y-2">
+                <legend className="text-sm font-medium text-[#1C1917]">
+                  Breathing normal? *
+                </legend>
+                <div className="flex gap-3">
+                  <label className="flex-1 min-h-[44px] flex items-center justify-center gap-2 rounded-xl border border-[#D6D3CD] px-3 text-sm font-semibold cursor-pointer">
+                    <input
+                      type="radio"
+                      name="breathing-normal"
+                      value="yes"
+                      checked={checkBreathingNormal === "yes"}
+                      onChange={(e) => setCheckBreathingNormal(e.target.value)}
+                    />
+                    Yes – normal
+                  </label>
+                  <label className="flex-1 min-h-[44px] flex items-center justify-center gap-2 rounded-xl border border-[#D6D3CD] px-3 text-sm font-semibold cursor-pointer">
+                    <input
+                      type="radio"
+                      name="breathing-normal"
+                      value="no"
+                      checked={checkBreathingNormal === "no"}
+                      onChange={(e) => setCheckBreathingNormal(e.target.value)}
+                    />
+                    No – concern
+                  </label>
+                </div>
+              </fieldset>
+
+              {activeCheckAgeMonths < 6 && (
+                <label className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+                  <input
+                    type="checkbox"
+                    checked={checkAdultInRoom}
+                    onChange={(e) => setCheckAdultInRoom(e.target.checked)}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    <strong>Required (under 6m):</strong> Confirm an adult is currently present in
+                    the same room.
+                  </span>
+                </label>
+              )}
+
+              {activeCheckAgeMonths <= 12 && (
+                <label className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+                  <input
+                    type="checkbox"
+                    checked={checkCotEmpty}
+                    onChange={(e) => setCheckCotEmpty(e.target.checked)}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    <strong>Required (12m &amp; under):</strong> Confirm child is in a clear cot
+                    with nothing else in it.
+                  </span>
+                </label>
+              )}
+
+              <div>
+                <label className="block text-sm font-medium text-[#1C1917] mb-1">
+                  Notes (optional)
+                </label>
+                <textarea
+                  rows={2}
+                  placeholder="Temperature, skin colour, settled..."
+                  value={checkNotes}
+                  onChange={(e) => setCheckNotes(e.target.value)}
+                  className="w-full rounded-xl border border-[#D6D3CD] p-3 text-sm"
+                />
+              </div>
+
+              {sleepCheckError && (
+                <p
+                  role="alert"
+                  className="rounded-xl border border-rose-300 bg-[#FDECEA] px-3.5 py-2.5 text-sm font-medium text-[#8F1D14]"
+                >
+                  {sleepCheckError}
+                </p>
+              )}
+
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSleepCheckModalLogId(null)}
+                  className="min-h-[44px] rounded-xl border border-[#D6D3CD] bg-white px-4 text-sm font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingSleepCheck}
+                  className="min-h-[44px] rounded-xl bg-[#0B5D44] hover:bg-[#08402F] disabled:opacity-60 text-white px-5 text-sm font-semibold"
+                >
+                  {isSavingSleepCheck ? "Saving check..." : "Save sleep check"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* CHILD PROFILE MODAL */}
       {profChild && (
