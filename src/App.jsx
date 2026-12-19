@@ -224,6 +224,16 @@ export default function App() {
   const [safeguardingRecords, setSafeguardingRecords] = useState([]);
   const [invoices, setInvoices] = useState([]);
   const [messages, setMessages] = useState([]);
+  const [auditLogs, setAuditLogs] = useState([]);
+
+  // Priority 1B Detail / Edit Modals & Expanders
+  const [selectedApdr, setSelectedApdr] = useState(null);
+  const [apdrEditForm, setApdrEditForm] = useState(null);
+  const [apdrEditBusy, setApdrEditBusy] = useState(false);
+  const [selectedTyc, setSelectedTyc] = useState(null);
+  const [tycEditForm, setTycEditForm] = useState(null);
+  const [tycEditBusy, setTycEditBusy] = useState(false);
+  const [expandedSleepId, setExpandedSleepId] = useState(null);
 
   // Layer 1 ITMP Form
   const [itmpForm, setItmpForm] = useState({
@@ -255,7 +265,7 @@ export default function App() {
   });
   const [apdrBusy, setApdrBusy] = useState(false);
 
-  // Layer 3 Two-Year Check Form
+  // Layer 3 Two-Year Check Form (extended to match full two_year_checks schema)
   const [tycForm, setTycForm] = useState({
     childId: "",
     completedDate: ukTodayISO(),
@@ -264,7 +274,10 @@ export default function App() {
     psedSummary: "",
     parentVoice: "",
     areasLessThanExpected: "",
+    delayConcerns: "",
     plannedStrategies: "",
+    healthVisitorDate: "",
+    linkedApdrId: "",
   });
   const [tycBusy, setTycBusy] = useState(false);
 
@@ -515,6 +528,24 @@ export default function App() {
       setSafeguardingRecords(Array.isArray(sgRows) ? sgRows : []);
       setInvoices(Array.isArray(invRows) ? invRows : []);
       setMessages(Array.isArray(msgRows) ? msgRows : []);
+
+      // Load Audit Log only for site_owner and setting_manager_dsl (also enforced by RLS)
+      const roleLower = String(activeProfile.role || "").toLowerCase();
+      if (roleLower === "site_owner" || roleLower === "setting_manager_dsl") {
+        try {
+          const auditRows = await supabaseFetch(
+            `/rest/v1/audit_logs?setting_id=eq.${settingId}&order=created_at.desc&limit=100`,
+            {},
+            tok
+          );
+          setAuditLogs(Array.isArray(auditRows) ? auditRows : []);
+        } catch (e) {
+          console.error("Failed to load audit_logs:", e);
+          setAuditLogs([]);
+        }
+      } else {
+        setAuditLogs([]);
+      }
     } catch (e) {
       console.error("Tenant hydration failed:", e);
       showToast("error", formatError(e));
@@ -1360,13 +1391,85 @@ export default function App() {
     }
   };
 
-  // Layer 3: Save Two-Year Progress Check
+  // Layer 2: Open & Update Existing APDR Cycle (edit + stage progression + history)
+  const openApdrDetail = (plan) => {
+    setSelectedApdr(plan);
+    setApdrEditForm({
+      apdrStage: plan.apdr_stage || "Assess",
+      areaOfNeed: plan.area_of_need || SEND_AREAS[0],
+      strengths: plan.strengths || "",
+      targets: plan.targets || "",
+      strategies: plan.strategies || "",
+      provisionSummary: plan.provision_summary || "",
+      responsibleLead: plan.responsible_lead || "",
+      reviewDate: plan.review_date || "",
+      reviewOutcome: plan.review_outcome || "",
+      stageNote: "",
+    });
+  };
+
+  const handleUpdateApdr = async (e, nextStageOverride = null) => {
+    if (e) e.preventDefault();
+    if (!selectedApdr || !apdrEditForm) return;
+    if (!apdrEditForm.strengths.trim() || !apdrEditForm.targets.trim() || !apdrEditForm.strategies.trim()) {
+      showToast("error", "Strengths, targets, and strategies cannot be empty.");
+      return;
+    }
+    const targetStage = nextStageOverride || apdrEditForm.apdrStage;
+    const nowIso = new Date().toISOString();
+    const existingHistory = Array.isArray(selectedApdr.history) ? selectedApdr.history : [];
+    const historyEntry = {
+      at: nowIso,
+      stage: targetStage,
+      by: profile.full_name || session?.email || "Staff",
+      note:
+        apdrEditForm.stageNote.trim() ||
+        (targetStage !== selectedApdr.apdr_stage
+          ? `Moved stage from ${selectedApdr.apdr_stage} to ${targetStage}`
+          : "Updated APDR cycle"),
+    };
+    const nextHistory = [...existingHistory, historyEntry];
+    const payload = {
+      apdr_stage: targetStage,
+      area_of_need: apdrEditForm.areaOfNeed,
+      strengths: apdrEditForm.strengths.trim(),
+      targets: apdrEditForm.targets.trim(),
+      strategies: apdrEditForm.strategies.trim(),
+      provision_summary: apdrEditForm.provisionSummary.trim() || apdrEditForm.strategies.trim(),
+      responsible_lead: apdrEditForm.responsibleLead.trim() || profile.full_name || "SENCO",
+      review_date: apdrEditForm.reviewDate || null,
+      review_outcome: apdrEditForm.reviewOutcome.trim() || null,
+      desired_outcomes: apdrEditForm.targets.trim(),
+      history: nextHistory,
+    };
+    setApdrEditBusy(true);
+    try {
+      await supabaseFetch(`/rest/v1/ilp_plans?id=eq.${selectedApdr.id}`, {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      });
+      const updated = { ...selectedApdr, ...payload };
+      setIlpPlans((prev) => prev.map((p) => (p.id === selectedApdr.id ? updated : p)));
+      setSelectedApdr(updated);
+      setApdrEditForm((prev) => ({ ...prev, apdrStage: targetStage, stageNote: "" }));
+      await appendAudit("SEND / APDR", `Updated APDR cycle (${targetStage}) for plan ${selectedApdr.id.slice(0, 8)}`);
+      showToast("success", nextStageOverride ? `APDR moved to ${targetStage}.` : "APDR cycle updated.");
+    } catch (err) {
+      console.error("APDR update failed:", err);
+      showToast("error", formatError(err));
+    } finally {
+      setApdrEditBusy(false);
+    }
+  };
+
+  // Layer 3: Save Two-Year Progress Check (full schema: parents_voice, prime_areas, delay_concerns, planned_strategies, health_visitor_date, history)
   const handleSaveTwoYearCheck = async (e) => {
     e.preventDefault();
     if (!tycForm.childId) {
       showToast("error", "Please select a child.");
       return;
     }
+    const nowIso = new Date().toISOString();
     setTycBusy(true);
     try {
       const created = await supabaseFetch("/rest/v1/two_year_checks", {
@@ -1384,7 +1487,17 @@ export default function App() {
             psed: tycForm.psedSummary.trim(),
           },
           areas_less_than_expected: tycForm.areasLessThanExpected.trim() || null,
+          delay_concerns: tycForm.delayConcerns.trim() || null,
           planned_strategies: tycForm.plannedStrategies.trim() || null,
+          health_visitor_date: tycForm.healthVisitorDate || null,
+          linked_apdr_id: tycForm.linkedApdrId || null,
+          history: [
+            {
+              at: nowIso,
+              by: profile.full_name || "Staff",
+              note: "Two-year progress check created",
+            },
+          ],
         }),
       });
       if (Array.isArray(created) && created[0]) setTwoYearChecks((prev) => [created[0], ...prev]);
@@ -1396,7 +1509,10 @@ export default function App() {
         psedSummary: "",
         parentVoice: "",
         areasLessThanExpected: "",
+        delayConcerns: "",
         plannedStrategies: "",
+        healthVisitorDate: "",
+        linkedApdrId: "",
       });
       showToast("success", "Two-year progress check saved.");
     } catch (err) {
@@ -1404,6 +1520,73 @@ export default function App() {
       showToast("error", formatError(err));
     } finally {
       setTycBusy(false);
+    }
+  };
+
+  // Layer 3: Open & Edit Existing Two-Year Check
+  const openTycDetail = (check) => {
+    const pa = check.prime_areas || {};
+    const pv = check.parents_voice || {};
+    setSelectedTyc(check);
+    setTycEditForm({
+      completedDate: check.completed_date || ukTodayISO(),
+      parentVoice: typeof pv === "string" ? pv : pv.summary || "",
+      clSummary: pa.communication_language || pa.communication || "",
+      pdSummary: pa.physical_development || pa.physical || "",
+      psedSummary: pa.psed || pa.personal_social || "",
+      areasLessThanExpected: check.areas_less_than_expected || "",
+      delayConcerns: check.delay_concerns || "",
+      plannedStrategies: check.planned_strategies || "",
+      healthVisitorDate: check.health_visitor_date || "",
+      linkedApdrId: check.linked_apdr_id || "",
+      editNote: "",
+    });
+  };
+
+  const handleUpdateTwoYearCheck = async (e) => {
+    e.preventDefault();
+    if (!selectedTyc || !tycEditForm) return;
+    const nowIso = new Date().toISOString();
+    const existingHistory = Array.isArray(selectedTyc.history) ? selectedTyc.history : [];
+    const nextHistory = [
+      ...existingHistory,
+      {
+        at: nowIso,
+        by: profile.full_name || "Staff",
+        note: tycEditForm.editNote.trim() || "Updated two-year progress check",
+      },
+    ];
+    const payload = {
+      completed_date: tycEditForm.completedDate,
+      parents_voice: { summary: tycEditForm.parentVoice.trim() },
+      prime_areas: {
+        communication_language: tycEditForm.clSummary.trim(),
+        physical_development: tycEditForm.pdSummary.trim(),
+        psed: tycEditForm.psedSummary.trim(),
+      },
+      areas_less_than_expected: tycEditForm.areasLessThanExpected.trim() || null,
+      delay_concerns: tycEditForm.delayConcerns.trim() || null,
+      planned_strategies: tycEditForm.plannedStrategies.trim() || null,
+      health_visitor_date: tycEditForm.healthVisitorDate || null,
+      linked_apdr_id: tycEditForm.linkedApdrId || null,
+      history: nextHistory,
+    };
+    setTycEditBusy(true);
+    try {
+      await supabaseFetch(`/rest/v1/two_year_checks?id=eq.${selectedTyc.id}`, {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      });
+      const updated = { ...selectedTyc, ...payload };
+      setTwoYearChecks((prev) => prev.map((t) => (t.id === selectedTyc.id ? updated : t)));
+      setSelectedTyc(updated);
+      setTycEditForm((prev) => ({ ...prev, editNote: "" }));
+      showToast("success", "Two-year progress check updated.");
+    } catch (err) {
+      console.error("Two-year check update failed:", err);
+      showToast("error", formatError(err));
+    } finally {
+      setTycEditBusy(false);
     }
   };
 
@@ -1994,6 +2177,101 @@ export default function App() {
                         ))
                     )}
                   </div>
+
+                  {/* Sleep Logs History & Individual Checks (Priority 1B Read View) */}
+                  <div className="border-t border-stone-200 pt-4 space-y-2">
+                    <h3 className="text-sm font-semibold">Recent Sleep Sessions & Checks ({sleepLogs.length})</h3>
+                    {sleepLogs.length === 0 ? (
+                      <p className="text-xs text-stone-500">No sleep sessions recorded yet.</p>
+                    ) : (
+                      <div className="space-y-2">
+                        {sleepLogs.slice(0, 10).map((sl) => {
+                          const checksForLog = sleepChecks.filter((sc) => sc.sleep_log_id === sl.id);
+                          const isExpanded = expandedSleepId === sl.id;
+                          return (
+                            <div key={sl.id} className="rounded-xl border border-stone-200 p-3 text-xs space-y-2">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                  <span className="font-semibold text-stone-900">{sl.child_label || "Child"}</span>
+                                  <span className="text-stone-500"> · {sl.cot_identifier || "Cot"} · Started {formatDateTimeUK(sl.started_at || sl.created_at)}</span>
+                                  {sl.ended_at && <span className="text-stone-500"> · Ended {formatDateTimeUK(sl.ended_at)}</span>}
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <span className={`px-2 py-0.5 rounded-full ${sl.is_active && !sl.ended_at ? "bg-amber-100 text-amber-900" : "bg-stone-100 text-stone-700"}`}>
+                                    {sl.is_active && !sl.ended_at ? "Asleep" : "Completed"}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => setExpandedSleepId(isExpanded ? null : sl.id)}
+                                    className="text-[#0B5D44] font-medium underline"
+                                  >
+                                    {isExpanded ? "Hide" : `Checks (${checksForLog.length})`}
+                                  </button>
+                                </div>
+                              </div>
+                              {isExpanded && (
+                                <div className="border-t border-stone-100 pt-2 space-y-1.5">
+                                  {checksForLog.length === 0 ? (
+                                    <p className="text-stone-500">No individual checks logged for this session.</p>
+                                  ) : (
+                                    checksForLog.map((chk) => (
+                                      <div key={chk.id} className="rounded-lg bg-stone-50 p-2 flex flex-wrap justify-between gap-2">
+                                        <span>
+                                          <strong>{formatDateTimeUK(chk.checked_at)}</strong> · {chk.position} · Breathing {chk.breathing_normal ? "normal" : "CONCERN"}
+                                          {chk.adult_in_room_confirmed ? " · Adult in room ✓" : ""}
+                                          {chk.cot_empty_confirmed ? " · Clear cot ✓" : ""}
+                                          {chk.notes ? ` · ${chk.notes}` : ""}
+                                        </span>
+                                      </div>
+                                    ))
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </section>
+
+                {/* Child Attendance Register (Priority 1B Read View) */}
+                <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
+                  <h2 className="text-base font-semibold">Child Attendance Register ({childAttendance.length})</h2>
+                  {childAttendance.length === 0 ? (
+                    <p className="text-sm text-stone-500">No child attendance records yet.</p>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs border-collapse">
+                        <thead>
+                          <tr className="border-b border-stone-200 text-stone-500">
+                            <th className="py-2 pr-3 font-medium">Child</th>
+                            <th className="py-2 pr-3 font-medium">Room</th>
+                            <th className="py-2 pr-3 font-medium">Signed in</th>
+                            <th className="py-2 pr-3 font-medium">Signed out</th>
+                            <th className="py-2 font-medium">Collected by</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-stone-100">
+                          {childAttendance.slice(0, 25).map((row) => {
+                            const c = childrenRoster.find((x) => x.id === row.child_id);
+                            const rm = rooms.find((r) => r.id === row.room_id);
+                            return (
+                              <tr key={row.id}>
+                                <td className="py-2 pr-3 font-medium text-stone-900">{c ? `${c.first_name} ${c.last_name}` : "Child"}</td>
+                                <td className="py-2 pr-3 text-stone-600">{rm?.name || "—"}</td>
+                                <td className="py-2 pr-3 text-stone-700">{formatDateTimeUK(row.signed_in_at)}</td>
+                                <td className="py-2 pr-3 text-stone-700">
+                                  {row.signed_out_at ? formatDateTimeUK(row.signed_out_at) : <span className="text-emerald-700 font-medium">In setting</span>}
+                                </td>
+                                <td className="py-2 text-stone-700">{row.collected_by || "—"}</td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </section>
               </div>
             )}
@@ -2151,13 +2429,19 @@ export default function App() {
                 </section>
                 <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
                   <h2 className="text-base font-semibold">Active APDR Cycles ({ilpPlans.length})</h2>
+                  <p className="text-xs text-stone-500">Select any cycle to view full details, edit, review history, or move to the next APDR stage.</p>
                   {ilpPlans.length === 0 ? (
                     <p className="text-sm text-stone-500">No APDR cycles recorded yet.</p>
                   ) : (
                     ilpPlans.map((p) => {
                       const c = childrenRoster.find((x) => x.id === p.child_id);
                       return (
-                        <div key={p.id} className="rounded-xl border border-stone-200 p-3 space-y-1">
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => openApdrDetail(p)}
+                          className="w-full text-left rounded-xl border border-stone-200 p-3 space-y-1 hover:border-[#0B5D44] hover:bg-stone-50 transition-colors"
+                        >
                           <div className="flex items-center justify-between gap-2">
                             <p className="text-sm font-semibold">{c ? `${c.first_name} ${c.last_name}` : "Child"} · {p.area_of_need}</p>
                             <span className="text-xs bg-emerald-100 text-emerald-900 px-2 py-0.5 rounded-full">{p.apdr_stage}</span>
@@ -2165,9 +2449,9 @@ export default function App() {
                           {p.strengths && <p className="text-xs text-stone-700"><strong>Strengths:</strong> {p.strengths}</p>}
                           {p.targets && <p className="text-xs text-stone-700"><strong>Targets:</strong> {p.targets}</p>}
                           <p className="text-xs text-stone-500">
-                            Lead: {p.responsible_lead || "—"} {p.review_date ? `· Review: ${p.review_date}` : ""}
+                            Lead: {p.responsible_lead || "—"} {p.review_date ? `· Review: ${p.review_date}` : ""} · Click to open & advance stage
                           </p>
-                        </div>
+                        </button>
                       );
                     })
                   )}
@@ -2175,45 +2459,121 @@ export default function App() {
               </div>
             )}
 
-            {/* LAYER 3: TWO-YEAR PROGRESS CHECK */}
+            {/* LAYER 3: TWO-YEAR PROGRESS CHECK (Form + Recorded Checks List & Detail) */}
             {activeTab === "twoyear" && (
-              <section className="max-w-2xl rounded-2xl bg-white border border-stone-200 p-5">
-                <h2 className="text-base font-semibold mb-3">Two-Year Progress Check</h2>
-                <form onSubmit={handleSaveTwoYearCheck} className="space-y-3">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label htmlFor="tyc-child" className="block text-xs font-medium mb-1">Child *</label>
-                      <select id="tyc-child" required value={tycForm.childId} onChange={(e) => setTycForm({ ...tycForm, childId: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white">
-                        <option value="">Select child...</option>
-                        {childrenRoster.map((c) => <option key={c.id} value={c.id}>{c.first_name} {c.last_name}</option>)}
-                      </select>
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <section className="rounded-2xl bg-white border border-stone-200 p-5">
+                  <h2 className="text-base font-semibold mb-3">Two-Year Progress Check</h2>
+                  <form onSubmit={handleSaveTwoYearCheck} className="space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label htmlFor="tyc-child" className="block text-xs font-medium mb-1">Child *</label>
+                        <select id="tyc-child" required value={tycForm.childId} onChange={(e) => setTycForm({ ...tycForm, childId: e.target.value, linkedApdrId: "" })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white">
+                          <option value="">Select child...</option>
+                          {childrenRoster.map((c) => <option key={c.id} value={c.id}>{c.first_name} {c.last_name}</option>)}
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="tyc-date" className="block text-xs font-medium mb-1">Completed date</label>
+                        <input id="tyc-date" type="date" value={tycForm.completedDate} onChange={(e) => setTycForm({ ...tycForm, completedDate: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
+                      </div>
                     </div>
                     <div>
-                      <label htmlFor="tyc-date" className="block text-xs font-medium mb-1">Completed date</label>
-                      <input id="tyc-date" type="date" value={tycForm.completedDate} onChange={(e) => setTycForm({ ...tycForm, completedDate: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
+                      <label htmlFor="tyc-pv" className="block text-xs font-medium mb-1">Parents' Voice</label>
+                      <textarea id="tyc-pv" rows={2} value={tycForm.parentVoice} onChange={(e) => setTycForm({ ...tycForm, parentVoice: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
                     </div>
-                  </div>
-                  <div>
-                    <label htmlFor="tyc-pv" className="block text-xs font-medium mb-1">Parents' Voice</label>
-                    <textarea id="tyc-pv" rows={2} value={tycForm.parentVoice} onChange={(e) => setTycForm({ ...tycForm, parentVoice: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
-                  </div>
-                  <div>
-                    <label htmlFor="tyc-cl" className="block text-xs font-medium mb-1">Communication & Language</label>
-                    <textarea id="tyc-cl" rows={2} value={tycForm.clSummary} onChange={(e) => setTycForm({ ...tycForm, clSummary: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
-                  </div>
-                  <div>
-                    <label htmlFor="tyc-pd" className="block text-xs font-medium mb-1">Physical Development</label>
-                    <textarea id="tyc-pd" rows={2} value={tycForm.pdSummary} onChange={(e) => setTycForm({ ...tycForm, pdSummary: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
-                  </div>
-                  <div>
-                    <label htmlFor="tyc-psed" className="block text-xs font-medium mb-1">Personal, Social & Emotional Development</label>
-                    <textarea id="tyc-psed" rows={2} value={tycForm.psedSummary} onChange={(e) => setTycForm({ ...tycForm, psedSummary: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
-                  </div>
-                  <button type="submit" disabled={tycBusy} className="min-h-[44px] px-4 rounded-lg bg-[#0B5D44] text-white text-sm font-medium">
-                    {tycBusy ? "Saving..." : "Save two-year check"}
-                  </button>
-                </form>
-              </section>
+                    <div>
+                      <label htmlFor="tyc-cl" className="block text-xs font-medium mb-1">Communication and Language</label>
+                      <textarea id="tyc-cl" rows={2} value={tycForm.clSummary} onChange={(e) => setTycForm({ ...tycForm, clSummary: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
+                    </div>
+                    <div>
+                      <label htmlFor="tyc-pd" className="block text-xs font-medium mb-1">Physical Development</label>
+                      <textarea id="tyc-pd" rows={2} value={tycForm.pdSummary} onChange={(e) => setTycForm({ ...tycForm, pdSummary: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
+                    </div>
+                    <div>
+                      <label htmlFor="tyc-psed" className="block text-xs font-medium mb-1">Personal, Social and Emotional Development</label>
+                      <textarea id="tyc-psed" rows={2} value={tycForm.psedSummary} onChange={(e) => setTycForm({ ...tycForm, psedSummary: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
+                    </div>
+                    <div>
+                      <label htmlFor="tyc-less" className="block text-xs font-medium mb-1">Areas where progress is less than expected</label>
+                      <textarea id="tyc-less" rows={2} value={tycForm.areasLessThanExpected} onChange={(e) => setTycForm({ ...tycForm, areasLessThanExpected: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
+                    </div>
+                    <div>
+                      <label htmlFor="tyc-delay" className="block text-xs font-medium mb-1">Any possible developmental delay or SEN concerns</label>
+                      <textarea id="tyc-delay" rows={2} value={tycForm.delayConcerns} onChange={(e) => setTycForm({ ...tycForm, delayConcerns: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
+                    </div>
+                    <div>
+                      <label htmlFor="tyc-strat" className="block text-xs font-medium mb-1">Planned activities & strategies to support child</label>
+                      <textarea id="tyc-strat" rows={2} value={tycForm.plannedStrategies} onChange={(e) => setTycForm({ ...tycForm, plannedStrategies: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label htmlFor="tyc-hv" className="block text-xs font-medium mb-1">Health Visitor review date</label>
+                        <input id="tyc-hv" type="date" value={tycForm.healthVisitorDate} onChange={(e) => setTycForm({ ...tycForm, healthVisitorDate: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
+                      </div>
+                      {tycForm.childId && ilpPlans.filter((p) => p.child_id === tycForm.childId).length > 0 && (
+                        <div>
+                          <label htmlFor="tyc-apdr" className="block text-xs font-medium mb-1">Link to APDR cycle</label>
+                          <select id="tyc-apdr" value={tycForm.linkedApdrId} onChange={(e) => setTycForm({ ...tycForm, linkedApdrId: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white">
+                            <option value="">None</option>
+                            {ilpPlans
+                              .filter((p) => p.child_id === tycForm.childId)
+                              .map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  {p.area_of_need} ({p.apdr_stage})
+                                </option>
+                              ))}
+                          </select>
+                        </div>
+                      )}
+                    </div>
+                    <button type="submit" disabled={tycBusy} className="min-h-[44px] px-4 rounded-lg bg-[#0B5D44] text-white text-sm font-medium">
+                      {tycBusy ? "Saving..." : "Save two-year check"}
+                    </button>
+                  </form>
+                </section>
+
+                <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
+                  <h2 className="text-base font-semibold">Saved Two-Year Checks ({twoYearChecks.length})</h2>
+                  <p className="text-xs text-stone-500">Click any record to view prime areas, Parents' Voice, Health Visitor date, and edit or view history.</p>
+                  {twoYearChecks.length === 0 ? (
+                    <p className="text-sm text-stone-500">No two-year progress checks recorded yet.</p>
+                  ) : (
+                    twoYearChecks.map((check) => {
+                      const c = childrenRoster.find((x) => x.id === check.child_id);
+                      const pa = check.prime_areas || {};
+                      const pv = check.parents_voice || {};
+                      return (
+                        <button
+                          key={check.id}
+                          type="button"
+                          onClick={() => openTycDetail(check)}
+                          className="w-full text-left rounded-xl border border-stone-200 p-3 space-y-1 hover:border-[#0B5D44] hover:bg-stone-50 transition-colors"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-sm font-semibold">{c ? `${c.first_name} ${c.last_name}` : "Child"}</p>
+                            <span className="text-xs bg-stone-100 text-stone-700 px-2 py-0.5 rounded-full">
+                              {check.completed_date || formatDateTimeUK(check.created_at)}
+                            </span>
+                          </div>
+                          {(typeof pv === "string" ? pv : pv.summary) && (
+                            <p className="text-xs text-stone-700"><strong>Parents' Voice:</strong> {typeof pv === "string" ? pv : pv.summary}</p>
+                          )}
+                          {(pa.communication_language || pa.communication) && (
+                            <p className="text-xs text-stone-700"><strong>C&amp;L:</strong> {pa.communication_language || pa.communication}</p>
+                          )}
+                          {check.delay_concerns && (
+                            <p className="text-xs text-amber-900"><strong>Delay concerns:</strong> {check.delay_concerns}</p>
+                          )}
+                          <p className="text-[11px] text-stone-500">
+                            Practitioner: {check.practitioner || "—"} {check.health_visitor_date ? `· HV Date: ${check.health_visitor_date}` : ""}
+                          </p>
+                        </button>
+                      );
+                    })
+                  )}
+                </section>
+              </div>
             )}
 
             {/* ENROL CHILD TAB */}
@@ -2432,6 +2792,82 @@ export default function App() {
                     </div>
                   </form>
                 </section>
+
+                {/* Priority 1B Read Views: Active Consents, Medication Doses & Accident Reports */}
+                <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
+                  <h2 className="text-base font-semibold">Active Medication Consents ({medConsents.length})</h2>
+                  {medConsents.length === 0 ? (
+                    <p className="text-sm text-stone-500">No medication consents recorded yet.</p>
+                  ) : (
+                    medConsents.map((c) => {
+                      const ch = childrenRoster.find((x) => x.id === c.child_id);
+                      return (
+                        <div key={c.id} className="rounded-xl border border-stone-200 p-3 text-xs space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-sm font-semibold">{ch ? `${ch.first_name} ${ch.last_name}` : "Child"} · {c.medicine_name}</p>
+                            <span className="bg-emerald-100 text-emerald-900 px-2 py-0.5 rounded-full font-medium">{c.authorised_dose}</span>
+                          </div>
+                          <p className="text-stone-700">
+                            Signed by: {c.signed_by_parent}
+                            {c.is_prescribed ? ` · Prescribed (${c.prescriber_type || "Clinician"})` : " · Non-prescribed"}
+                          </p>
+                          <p className="text-stone-500">
+                            Valid: {c.valid_from || "—"} to {c.valid_to || "Open"}
+                            {c.min_interval_hours ? ` · Min interval: ${c.min_interval_hours}h` : ""}
+                          </p>
+                        </div>
+                      );
+                    })
+                  )}
+                </section>
+
+                <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
+                  <h2 className="text-base font-semibold">Recorded Medication Doses ({medLogs.length})</h2>
+                  {medLogs.length === 0 ? (
+                    <p className="text-sm text-stone-500">No doses recorded yet.</p>
+                  ) : (
+                    medLogs.slice(0, 20).map((log) => (
+                      <div key={log.id} className="rounded-xl border border-stone-200 p-3 text-xs space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-sm font-semibold">{log.child_label} · {log.medicine_name || log.medication_name}</p>
+                          <span className="bg-stone-100 text-stone-800 px-2 py-0.5 rounded-full font-medium">{log.dose_given || log.dosage}</span>
+                        </div>
+                        <p className="text-stone-700">
+                          Given by: {log.administered_by} {log.witnessed_by ? `· Witness: ${log.witnessed_by}` : ""}
+                        </p>
+                        <p className="text-stone-500">
+                          Time: {log.time_given || formatDateTimeUK(log.created_at)} · Logged {formatDateTimeUK(log.created_at)}
+                        </p>
+                      </div>
+                    ))
+                  )}
+                </section>
+
+                <section className="lg:col-span-2 rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
+                  <h2 className="text-base font-semibold">Recorded Accident &amp; Injury Reports ({accidentReports.length})</h2>
+                  {accidentReports.length === 0 ? (
+                    <p className="text-sm text-stone-500">No accident reports recorded yet.</p>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {accidentReports.slice(0, 20).map((rep) => (
+                        <div key={rep.id} className="rounded-xl border border-stone-200 p-3 text-xs space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-sm font-semibold">{rep.child_label} · {rep.location || "Main Room"}</p>
+                            <span className="bg-stone-100 text-stone-700 px-2 py-0.5 rounded-full">
+                              {rep.accident_date || rep.date || formatDateTimeUK(rep.created_at)} {rep.accident_time || rep.time || ""}
+                            </span>
+                          </div>
+                          <p className="text-stone-800"><strong>What happened:</strong> {rep.injury_summary || rep.description}</p>
+                          <p className="text-stone-700"><strong>First aid:</strong> {rep.first_aid_given || rep.first_aid}</p>
+                          <p className="text-stone-500">
+                            Parent informed: {rep.parent_informed_at || rep.parent_notified_details || "—"}
+                            {rep.parent_informed_by ? ` by ${rep.parent_informed_by}` : ""}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
               </div>
             )}
             {/* STAFF ON FLOOR & DSL/SCR TAB */}
@@ -2486,6 +2922,86 @@ export default function App() {
                   </div>
                 )}
               </section>
+
+              {/* Single Central Record (SCR) Full Table (Priority 1B Read View) */}
+              <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
+                <h2 className="text-base font-semibold">Single Central Record — SCR ({staffList.length})</h2>
+                {staffList.length === 0 ? (
+                  <p className="text-sm text-stone-500">No SCR records found.</p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead>
+                        <tr className="border-b border-stone-200 text-stone-500">
+                          <th className="py-2 pr-3 font-medium">Staff Name</th>
+                          <th className="py-2 pr-3 font-medium">Role</th>
+                          <th className="py-2 pr-3 font-medium">DBS Reference</th>
+                          <th className="py-2 pr-3 font-medium">Qualification</th>
+                          <th className="py-2 pr-3 font-medium">PFA Expiry</th>
+                          <th className="py-2 pr-3 font-medium">Safeguarding Expiry</th>
+                          <th className="py-2 pr-3 font-medium">Start Date</th>
+                          <th className="py-2 font-medium">Verified By</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-stone-100">
+                        {staffList.map((st) => (
+                          <tr key={st.id}>
+                            <td className="py-2 pr-3 font-medium text-stone-900">{st.staff_name}</td>
+                            <td className="py-2 pr-3 text-stone-700">{st.staff_role}</td>
+                            <td className="py-2 pr-3 font-mono text-stone-700">{st.vetting_ref || "—"}</td>
+                            <td className="py-2 pr-3 text-stone-700">
+                              {st.qualification_level || "—"}
+                              {st.has_qts_eyps_eyts ? " (QTS/EYPS/EYTS)" : ""}
+                            </td>
+                            <td className="py-2 pr-3 text-stone-700">{st.pfa_expiry || "—"}</td>
+                            <td className="py-2 pr-3 text-stone-700">{st.sg_expiry || "—"}</td>
+                            <td className="py-2 pr-3 text-stone-700">{st.start_date || "—"}</td>
+                            <td className="py-2 text-stone-600">{st.verified_by || "—"}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+
+              {/* Staff Attendance Register (Priority 1B Read View) */}
+              <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
+                <h2 className="text-base font-semibold">Staff Attendance Register ({staffAttendance.length})</h2>
+                {staffAttendance.length === 0 ? (
+                  <p className="text-sm text-stone-500">No staff attendance records yet.</p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead>
+                        <tr className="border-b border-stone-200 text-stone-500">
+                          <th className="py-2 pr-3 font-medium">Staff Member</th>
+                          <th className="py-2 pr-3 font-medium">Room</th>
+                          <th className="py-2 pr-3 font-medium">Signed In</th>
+                          <th className="py-2 font-medium">Signed Out</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-stone-100">
+                        {staffAttendance.slice(0, 25).map((row) => {
+                          const st = staffList.find((x) => x.id === row.staff_id);
+                          const rm = rooms.find((r) => r.id === row.room_id);
+                          return (
+                            <tr key={row.id}>
+                              <td className="py-2 pr-3 font-medium text-stone-900">{st?.staff_name || "Staff"}</td>
+                              <td className="py-2 pr-3 text-stone-600">{rm?.name || "—"}</td>
+                              <td className="py-2 pr-3 text-stone-700">{formatDateTimeUK(row.signed_in_at)}</td>
+                              <td className="py-2 text-stone-700">
+                                {row.signed_out_at ? formatDateTimeUK(row.signed_out_at) : <span className="text-emerald-700 font-medium">On floor</span>}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+
               {isManagerOrDsl && (
                 <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-4">
                   <h2 className="text-base font-semibold">DSL Safeguarding Vault ({safeguardingRecords.length})</h2>
@@ -2580,6 +3096,40 @@ export default function App() {
                       })
                     )}
                   </div>
+                </section>
+              )}
+
+              {/* Audit Log (Readable by site_owner & DSL only — enforced by RLS + UI) */}
+              {(String(profile?.role || "").toLowerCase() === "site_owner" ||
+                String(profile?.role || "").toLowerCase() === "setting_manager_dsl") && (
+                <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
+                  <h2 className="text-base font-semibold">Audit Log — Site Owner &amp; DSL Only ({auditLogs.length})</h2>
+                  {auditLogs.length === 0 ? (
+                    <p className="text-sm text-stone-500">No audit entries available.</p>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs border-collapse">
+                        <thead>
+                          <tr className="border-b border-stone-200 text-stone-500">
+                            <th className="py-2 pr-3 font-medium">Time</th>
+                            <th className="py-2 pr-3 font-medium">Actor</th>
+                            <th className="py-2 pr-3 font-medium">Category</th>
+                            <th className="py-2 font-medium">Action</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-stone-100">
+                          {auditLogs.slice(0, 30).map((log) => (
+                            <tr key={log.id}>
+                              <td className="py-2 pr-3 whitespace-nowrap text-stone-600">{formatDateTimeUK(log.created_at)}</td>
+                              <td className="py-2 pr-3 font-medium text-stone-900">{log.actor_name}</td>
+                              <td className="py-2 pr-3 text-stone-700">{log.category}</td>
+                              <td className="py-2 text-stone-800">{log.action_description}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </section>
               )}
               </div>
@@ -2884,6 +3434,202 @@ export default function App() {
                 </button>
               </form>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* APDR DETAIL, EDIT & STAGE PROGRESSION MODAL (Priority 1B) */}
+      {selectedApdr && apdrEditForm && (
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50 overflow-y-auto">
+          <div className="w-full max-w-2xl rounded-2xl bg-white p-5 shadow-xl space-y-4 my-8 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="text-base font-semibold">
+                  APDR Cycle — {(() => {
+                    const ch = childrenRoster.find((x) => x.id === selectedApdr.child_id);
+                    return ch ? `${ch.first_name} ${ch.last_name}` : "Child";
+                  })()}
+                </h2>
+                <p className="text-xs text-stone-500">
+                  Current Stage: <strong>{selectedApdr.apdr_stage}</strong> · Created {formatDateTimeUK(selectedApdr.created_at)}
+                </p>
+              </div>
+              <button type="button" onClick={() => setSelectedApdr(null)} className="text-sm text-stone-500 px-2 py-1">
+                Close
+              </button>
+            </div>
+
+            {/* Quick Stage Progression Bar */}
+            <div className="flex flex-wrap items-center gap-2 rounded-xl bg-stone-50 border border-stone-200 p-3">
+              <span className="text-xs font-medium text-stone-600 mr-1">Move stage:</span>
+              {APDR_STAGES.map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  disabled={apdrEditBusy || selectedApdr.apdr_stage === st}
+                  onClick={() => handleUpdateApdr(null, st)}
+                  className={`min-h-[36px] px-3 rounded-lg text-xs font-medium ${
+                    selectedApdr.apdr_stage === st
+                      ? "bg-[#0B5D44] text-white"
+                      : "bg-white border border-stone-300 text-stone-800 hover:bg-stone-100"
+                  }`}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
+
+            <form onSubmit={handleUpdateApdr} className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium mb-1">Area of need</label>
+                  <select value={apdrEditForm.areaOfNeed} onChange={(e) => setApdrEditForm({ ...apdrEditForm, areaOfNeed: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white">
+                    {SEND_AREAS.map((area) => <option key={area} value={area}>{area}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium mb-1">Review date</label>
+                  <input type="date" value={apdrEditForm.reviewDate} onChange={(e) => setApdrEditForm({ ...apdrEditForm, reviewDate: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1">Strengths *</label>
+                <textarea rows={2} required value={apdrEditForm.strengths} onChange={(e) => setApdrEditForm({ ...apdrEditForm, strengths: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1">Targets *</label>
+                <textarea rows={2} required value={apdrEditForm.targets} onChange={(e) => setApdrEditForm({ ...apdrEditForm, targets: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1">Strategies *</label>
+                <textarea rows={2} required value={apdrEditForm.strategies} onChange={(e) => setApdrEditForm({ ...apdrEditForm, strategies: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium mb-1">Responsible lead</label>
+                  <input value={apdrEditForm.responsibleLead} onChange={(e) => setApdrEditForm({ ...apdrEditForm, responsibleLead: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium mb-1">Review outcome</label>
+                  <input value={apdrEditForm.reviewOutcome} onChange={(e) => setApdrEditForm({ ...apdrEditForm, reviewOutcome: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1">History note for this update (optional)</label>
+                <input value={apdrEditForm.stageNote} onChange={(e) => setApdrEditForm({ ...apdrEditForm, stageNote: e.target.value })} placeholder="e.g. Reviewed with parents and SENCO..." className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setSelectedApdr(null)} className="min-h-[44px] px-4 rounded-lg border border-stone-300 text-sm">Close</button>
+                <button type="submit" disabled={apdrEditBusy} className="min-h-[44px] px-4 rounded-lg bg-[#0B5D44] text-white text-sm font-medium">
+                  {apdrEditBusy ? "Saving..." : "Save changes"}
+                </button>
+              </div>
+            </form>
+
+            {/* APDR History Timeline */}
+            <div className="border-t border-stone-200 pt-3 space-y-2">
+              <h3 className="text-xs font-semibold text-stone-700">Cycle History ({Array.isArray(selectedApdr.history) ? selectedApdr.history.length : 0})</h3>
+              {!Array.isArray(selectedApdr.history) || selectedApdr.history.length === 0 ? (
+                <p className="text-xs text-stone-500">No history entries yet.</p>
+              ) : (
+                selectedApdr.history.map((h, idx) => (
+                  <div key={idx} className="rounded-lg bg-stone-50 p-2 text-xs">
+                    <span className="font-semibold">{h.stage || "Update"}</span> · {h.by || "Staff"} · {formatDateTimeUK(h.at)}
+                    {h.note && <p className="text-stone-700 mt-0.5">{h.note}</p>}
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TWO-YEAR CHECK DETAIL & EDIT MODAL (Priority 1B) */}
+      {selectedTyc && tycEditForm && (
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50 overflow-y-auto">
+          <div className="w-full max-w-2xl rounded-2xl bg-white p-5 shadow-xl space-y-4 my-8 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="text-base font-semibold">
+                  Two-Year Check — {(() => {
+                    const ch = childrenRoster.find((x) => x.id === selectedTyc.child_id);
+                    return ch ? `${ch.first_name} ${ch.last_name}` : "Child";
+                  })()}
+                </h2>
+                <p className="text-xs text-stone-500">
+                  Practitioner: {selectedTyc.practitioner || "—"} · Saved {formatDateTimeUK(selectedTyc.created_at)}
+                </p>
+              </div>
+              <button type="button" onClick={() => setSelectedTyc(null)} className="text-sm text-stone-500 px-2 py-1">
+                Close
+              </button>
+            </div>
+
+            <form onSubmit={handleUpdateTwoYearCheck} className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium mb-1">Completed date</label>
+                  <input type="date" value={tycEditForm.completedDate} onChange={(e) => setTycEditForm({ ...tycEditForm, completedDate: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium mb-1">Health Visitor date</label>
+                  <input type="date" value={tycEditForm.healthVisitorDate} onChange={(e) => setTycEditForm({ ...tycEditForm, healthVisitorDate: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1">Parents' Voice</label>
+                <textarea rows={2} value={tycEditForm.parentVoice} onChange={(e) => setTycEditForm({ ...tycEditForm, parentVoice: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1">Communication and Language</label>
+                <textarea rows={2} value={tycEditForm.clSummary} onChange={(e) => setTycEditForm({ ...tycEditForm, clSummary: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1">Physical Development</label>
+                <textarea rows={2} value={tycEditForm.pdSummary} onChange={(e) => setTycEditForm({ ...tycEditForm, pdSummary: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1">Personal, Social and Emotional Development</label>
+                <textarea rows={2} value={tycEditForm.psedSummary} onChange={(e) => setTycEditForm({ ...tycEditForm, psedSummary: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1">Areas less than expected</label>
+                <textarea rows={2} value={tycEditForm.areasLessThanExpected} onChange={(e) => setTycEditForm({ ...tycEditForm, areasLessThanExpected: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1">Delay concerns</label>
+                <textarea rows={2} value={tycEditForm.delayConcerns} onChange={(e) => setTycEditForm({ ...tycEditForm, delayConcerns: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1">Planned strategies</label>
+                <textarea rows={2} value={tycEditForm.plannedStrategies} onChange={(e) => setTycEditForm({ ...tycEditForm, plannedStrategies: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1">Update note (optional)</label>
+                <input value={tycEditForm.editNote} onChange={(e) => setTycEditForm({ ...tycEditForm, editNote: e.target.value })} placeholder="e.g. Added Health Visitor review date..." className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setSelectedTyc(null)} className="min-h-[44px] px-4 rounded-lg border border-stone-300 text-sm">Close</button>
+                <button type="submit" disabled={tycEditBusy} className="min-h-[44px] px-4 rounded-lg bg-[#0B5D44] text-white text-sm font-medium">
+                  {tycEditBusy ? "Saving..." : "Save changes"}
+                </button>
+              </div>
+            </form>
+
+            {/* Two-Year Check History */}
+            <div className="border-t border-stone-200 pt-3 space-y-2">
+              <h3 className="text-xs font-semibold text-stone-700">History ({Array.isArray(selectedTyc.history) ? selectedTyc.history.length : 0})</h3>
+              {!Array.isArray(selectedTyc.history) || selectedTyc.history.length === 0 ? (
+                <p className="text-xs text-stone-500">No edit history yet.</p>
+              ) : (
+                selectedTyc.history.map((h, idx) => (
+                  <div key={idx} className="rounded-lg bg-stone-50 p-2 text-xs">
+                    <strong>{h.by || "Staff"}</strong> · {formatDateTimeUK(h.at)}
+                    {h.note && <p className="text-stone-700 mt-0.5">{h.note}</p>}
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         </div>
       )}
