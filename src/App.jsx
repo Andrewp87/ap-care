@@ -10,16 +10,21 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 // - P3 Staff load error/empty states, blank default due times, (n/10) hint
 // ============================================================================
 
-const SUPABASE_URL =
-  (typeof window !== "undefined" && window.__VITE_SUPABASE_URL__) ||
-  (typeof process !== "undefined" && process.env?.VITE_SUPABASE_URL) ||
-  "";
-const SUPABASE_ANON_KEY =
-  (typeof window !== "undefined" && window.__VITE_SUPABASE_ANON_KEY__) ||
-  (typeof process !== "undefined" && process.env?.VITE_SUPABASE_ANON_KEY) ||
-  "";
+function getSupabaseUrl() {
+  return (
+    (typeof window !== "undefined" && window.__VITE_SUPABASE_URL__) ||
+    (typeof process !== "undefined" && process.env?.VITE_SUPABASE_URL) ||
+    ""
+  );
+}
 
-const HAS_LIVE_ENV = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
+function getSupabaseAnonKey() {
+  return (
+    (typeof window !== "undefined" && window.__VITE_SUPABASE_ANON_KEY__) ||
+    (typeof process !== "undefined" && process.env?.VITE_SUPABASE_ANON_KEY) ||
+    ""
+  );
+}
 
 const CHILDREN_SAFE_SELECT = [
   "id",
@@ -94,6 +99,10 @@ function friendlyErrorMessage(err) {
 }
 
 export default function App() {
+  const supabaseUrl = getSupabaseUrl();
+  const supabaseAnonKey = getSupabaseAnonKey();
+  const hasLiveEnv = Boolean(supabaseUrl && supabaseAnonKey);
+
   // Auth & Session
   const [session, setSession] = useState(null);
   const [profile, setProfile] = useState(null);
@@ -294,17 +303,17 @@ export default function App() {
 
   // Low-level REST helper
   const supabaseFetch = async (path, options = {}, tokenOverride) => {
-    if (!HAS_LIVE_ENV) {
+    if (!hasLiveEnv) {
       throw new Error("Supabase environment variables are not configured.");
     }
     const token = tokenOverride || session?.accessToken;
     const headers = {
-      apikey: SUPABASE_ANON_KEY,
+      apikey: supabaseAnonKey,
       "Content-Type": "application/json",
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(options.headers || {}),
     };
-    const res = await fetch(`${SUPABASE_URL}${path}`, { ...options, headers });
+    const res = await fetch(`${supabaseUrl}${path}`, { ...options, headers });
     if (!res.ok) {
       const text = await res.text().catch(() => "");
       const err = new Error(`HTTP ${res.status}: ${text || res.statusText}`);
@@ -341,7 +350,7 @@ export default function App() {
 
   // Load Tenant Data from Live Supabase
   const loadTenantData = async (activeSession = session, activeProfile = profile) => {
-    if (!HAS_LIVE_ENV || !activeSession?.accessToken || !activeProfile?.setting_id) {
+    if (!hasLiveEnv || !activeSession?.accessToken || !activeProfile?.setting_id) {
       setInitialLoading(false);
       return;
     }
@@ -433,16 +442,16 @@ export default function App() {
   const handleLogin = async (e) => {
     e.preventDefault();
     setAuthError("");
-    if (!HAS_LIVE_ENV) {
+    if (!hasLiveEnv) {
       setAuthError("Live Supabase environment variables (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY) are not configured for this environment.");
       return;
     }
     setAuthLoading(true);
     try {
-      const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+      const res = await fetch(`${supabaseUrl}/auth/v1/token?grant_type=password`, {
         method: "POST",
         headers: {
-          apikey: SUPABASE_ANON_KEY,
+          apikey: supabaseAnonKey,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({ email: authEmail.trim(), password: authPassword }),
@@ -482,11 +491,11 @@ export default function App() {
   // Sign Out / Lock
   const handleLock = async () => {
     try {
-      if (session?.accessToken && HAS_LIVE_ENV) {
-        await fetch(`${SUPABASE_URL}/auth/v1/logout`, {
+      if (session?.accessToken && hasLiveEnv) {
+        await fetch(`${supabaseUrl}/auth/v1/logout`, {
           method: "POST",
           headers: {
-            apikey: SUPABASE_ANON_KEY,
+            apikey: supabaseAnonKey,
             Authorization: `Bearer ${session.accessToken}`,
           },
         });
@@ -1324,7 +1333,7 @@ export default function App() {
             </div>
           </div>
 
-          {!HAS_LIVE_ENV && (
+          {!hasLiveEnv && (
             <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
               Preview mode: <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> are not injected in this sandbox. Deploy to Vercel to connect to live Supabase.
             </div>
