@@ -12,7 +12,8 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 
 function getSupabaseUrl() {
   return (
-    (typeof window !== "undefined" && window.__VITE_SUPABASE_URL__) ||
+    (typeof window !== "undefined" &&
+      (window.__VITE_ENV__?.VITE_SUPABASE_URL || window.__VITE_SUPABASE_URL__)) ||
     (typeof process !== "undefined" && process.env?.VITE_SUPABASE_URL) ||
     ""
   );
@@ -20,7 +21,8 @@ function getSupabaseUrl() {
 
 function getSupabaseAnonKey() {
   return (
-    (typeof window !== "undefined" && window.__VITE_SUPABASE_ANON_KEY__) ||
+    (typeof window !== "undefined" &&
+      (window.__VITE_ENV__?.VITE_SUPABASE_ANON_KEY || window.__VITE_SUPABASE_ANON_KEY__)) ||
     (typeof process !== "undefined" && process.env?.VITE_SUPABASE_ANON_KEY) ||
     ""
   );
