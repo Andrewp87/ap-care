@@ -49,6 +49,61 @@ const AGE_BAND_LABELS = {
   age3plus: "3–4 years",
 };
 
+// Shared canonical area constants (EYFS 2026 & SEND Code of Practice, aligned to DB CHECK constraints)
+const EYFS_AREAS = [
+  "Communication and Language",
+  "Personal, Social and Emotional Development",
+  "Physical Development",
+  "Literacy",
+  "Mathematics",
+  "Understanding the World",
+  "Expressive Arts and Design",
+];
+
+const SEND_AREAS = [
+  "Communication and Interaction",
+  "Cognition and Learning",
+  "Social, Emotional and Mental Health",
+  "Sensory and Physical",
+];
+
+const APDR_STAGES = ["Assess", "Plan", "Do", "Review"];
+
+const SAFEGUARDING_CATEGORIES = [
+  "Observation / Concern",
+  "Disclosure",
+  "Physical / Injury",
+  "Neglect",
+  "Emotional / Behavioural",
+  "Allegation Against Staff (LADO)",
+  "Domestic / Family Context",
+  "Other",
+];
+
+function formatDateTimeUK(value) {
+  if (!value) return "—";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return String(value);
+  try {
+    return new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Europe/London",
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).format(d);
+  } catch {
+    return d.toISOString();
+  }
+}
+
+function formatMoneyGBP(value) {
+  const num = Number(value || 0);
+  return `£${num.toFixed(2)}`;
+}
+
 function ukTodayISO() {
   try {
     return new Intl.DateTimeFormat("en-CA", {
@@ -89,13 +144,28 @@ function plural(count, singular, pluralWord) {
   return `${count} ${count === 1 ? singular : pluralWord}`;
 }
 
-function friendlyErrorMessage(err) {
+function friendlyErrorMessage(err, userRole = "") {
   if (typeof navigator !== "undefined" && !navigator.onLine) {
     return "No connection – not saved. Check Wi-Fi and try again.";
   }
   const msg = String(err?.message || "");
   if (/failed to fetch|networkerror|load failed/i.test(msg)) {
     return "No connection – not saved. Check Wi-Fi and try again.";
+  }
+  // Ground Rule #4: Show real DB/PostgREST error for site_owner & manager/DSL roles
+  const role = String(userRole || "").toLowerCase();
+  if (role === "site_owner" || role === "setting_manager_dsl" || role === "manager") {
+    if (err?.body) {
+      try {
+        const parsed = JSON.parse(err.body);
+        const code = parsed.code ? `${parsed.code}: ` : "";
+        const detail = parsed.message || parsed.error_description || parsed.details || err.body;
+        return `${code}${detail}`;
+      } catch {
+        return err.body;
+      }
+    }
+    if (msg) return msg;
   }
   return "Couldn't save – please try again. If it keeps happening, tell your manager.";
 }
@@ -158,7 +228,7 @@ export default function App() {
   // Layer 1 ITMP Form
   const [itmpForm, setItmpForm] = useState({
     childId: "",
-    developmentalArea: "Communication & Language",
+    developmentalArea: EYFS_AREAS[0],
     notice: "",
     recognise: "",
     respond: "",
@@ -169,15 +239,18 @@ export default function App() {
   });
   const [itmpBusy, setItmpBusy] = useState(false);
 
-  // Layer 2 APDR Form
+  // Layer 2 APDR Form (aligned to ilp_plans NOT NULL columns)
   const [apdrForm, setApdrForm] = useState({
     childId: "",
-    areaOfNeed: "Communication & Interaction",
+    areaOfNeed: SEND_AREAS[0],
     apdrStage: "Assess",
+    strengths: "",
+    targets: "",
+    strategies: "",
+    provisionSummary: "",
+    responsibleLead: "",
     reviewDate: "",
     assessSummary: "",
-    planGoal: "",
-    doStrategy: "",
     reviewOutcome: "",
   });
   const [apdrBusy, setApdrBusy] = useState(false);
@@ -195,22 +268,31 @@ export default function App() {
   });
   const [tycBusy, setTycBusy] = useState(false);
 
-  // Safeguarding Vault Form (Manager/DSL)
+  // Safeguarding Vault Form (Manager/DSL — aligned to safeguarding_records)
   const [sgForm, setSgForm] = useState({
     childId: "",
-    date: ukTodayISO(),
-    category: "Observation / Concern",
+    incidentDate: ukTodayISO(),
+    category: SAFEGUARDING_CATEGORIES[0],
+    anatomicalZone: "None / Not applicable",
     summary: "",
     actionTaken: "",
+    refSocialCare: false,
+    refPolice: false,
+    refLado: false,
+    refOfsted: false,
+    referralNotes: "",
+    outcome: "",
   });
   const [sgBusy, setSgBusy] = useState(false);
 
   // Family Messaging & Parent Portal Forms
   const [msgForm, setMsgForm] = useState({ childId: "", text: "" });
+  const [msgBusy, setMsgBusy] = useState(false);
   const [portalChildId, setPortalChildId] = useState("");
   const [portalPin1, setPortalPin1] = useState("");
   const [portalPin2, setPortalPin2] = useState("");
   const [portalVoice, setPortalVoice] = useState("");
+  const [portalVoiceBusy, setPortalVoiceBusy] = useState(false);
 
   // Fixed-position Layout-Safe Toast
   const [toast, setToast] = useState(null); // { tone: 'success'|'error', message: string }
@@ -302,6 +384,8 @@ export default function App() {
     const r = String(profile?.role || "").toLowerCase();
     return r === "setting_manager_dsl" || r === "site_owner" || r === "manager";
   }, [profile]);
+
+  const formatError = (err) => friendlyErrorMessage(err, profile?.role);
 
   // Low-level REST helper
   const supabaseFetch = async (path, options = {}, tokenOverride) => {
@@ -433,7 +517,7 @@ export default function App() {
       setMessages(Array.isArray(msgRows) ? msgRows : []);
     } catch (e) {
       console.error("Tenant hydration failed:", e);
-      showToast("error", friendlyErrorMessage(e));
+      showToast("error", formatError(e));
     } finally {
       setSyncing(false);
       setInitialLoading(false);
@@ -576,7 +660,7 @@ export default function App() {
       showToast("success", `${child.first_name} signed in.`);
     } catch (e) {
       console.error("Sign in child error:", e);
-      showToast("error", friendlyErrorMessage(e));
+      showToast("error", formatError(e));
     }
   };
 
@@ -651,7 +735,7 @@ export default function App() {
       setSignOutNoPinMode(false);
     } catch (err) {
       console.error("Sign out error:", err);
-      setSignOutError(friendlyErrorMessage(err));
+      setSignOutError(formatError(err));
     } finally {
       setSignOutBusy(false);
     }
@@ -683,7 +767,7 @@ export default function App() {
       setProfileChild(null);
     } catch (err) {
       console.error("PIN reset failed:", err);
-      setPinError(friendlyErrorMessage(err));
+      setPinError(formatError(err));
     } finally {
       setPinBusy(false);
     }
@@ -741,7 +825,7 @@ export default function App() {
       showToast("success", "Child enrolled.");
     } catch (err) {
       console.error("Enrol failed:", err);
-      setEnrolError(friendlyErrorMessage(err));
+      setEnrolError(formatError(err));
     } finally {
       setEnrolBusy(false);
     }
@@ -799,7 +883,7 @@ export default function App() {
       showToast("success", "Medication consent saved.");
     } catch (err) {
       console.error("Consent save failed:", err);
-      setMarConsentError(friendlyErrorMessage(err));
+      setMarConsentError(formatError(err));
     } finally {
       setMarConsentBusy(false);
     }
@@ -852,7 +936,7 @@ export default function App() {
       setMarDoseForm({ consentId: "", doseAmount: "", doseUnit: "ml", timeGiven: ukTimeNow(), witnessedBy: "" });
     } catch (err) {
       console.error("Dose save failed:", err);
-      setMarDoseError(friendlyErrorMessage(err));
+      setMarDoseError(formatError(err));
     } finally {
       setMarDoseBusy(false);
     }
@@ -910,7 +994,7 @@ export default function App() {
       });
     } catch (err) {
       console.error("Accident save failed:", err);
-      setAccError(friendlyErrorMessage(err));
+      setAccError(formatError(err));
     } finally {
       setAccBusy(false);
     }
@@ -934,7 +1018,7 @@ export default function App() {
       showToast("success", `${staff.staff_name} signed in.`);
     } catch (e) {
       console.error("Staff sign in failed:", e);
-      showToast("error", friendlyErrorMessage(e));
+      showToast("error", formatError(e));
     }
   };
 
@@ -952,7 +1036,7 @@ export default function App() {
       showToast("success", `${staffName} signed out.`);
     } catch (e) {
       console.error("Staff sign out failed:", e);
-      showToast("error", friendlyErrorMessage(e));
+      showToast("error", formatError(e));
     }
   };
 
@@ -985,7 +1069,7 @@ export default function App() {
       }
     } catch (e) {
       console.error("Start roll call failed:", e);
-      showToast("error", friendlyErrorMessage(e));
+      showToast("error", formatError(e));
     }
   };
 
@@ -1003,7 +1087,7 @@ export default function App() {
       );
     } catch (e) {
       console.error("Roll call toggle failed:", e);
-      showToast("error", friendlyErrorMessage(e));
+      showToast("error", formatError(e));
     }
   };
 
@@ -1020,15 +1104,16 @@ export default function App() {
       showToast("success", "Fire roll call ended.");
     } catch (e) {
       console.error("End roll call failed:", e);
-      showToast("error", friendlyErrorMessage(e));
+      showToast("error", formatError(e));
     }
   };
 
-  // Safer Sleep: Start & Log Check (Sept 2026 rules)
+  // Safer Sleep: Start, Log Check & End Sleep (Priority 1.6 + ISO timestamptz)
   const handleStartSleep = async (e) => {
     e.preventDefault();
     if (!sleepStartChildId) return;
     const child = childrenRoster.find((c) => c.id === sleepStartChildId);
+    const nowIso = new Date().toISOString();
     try {
       const created = await supabaseFetch("/rest/v1/sleep_logs", {
         method: "POST",
@@ -1041,8 +1126,8 @@ export default function App() {
           sleep_position: "On back (Clear cot)",
           last_check_summary: "Session started",
           is_active: true,
-          started_at: ukTimeNow(),
-          last_check_at: ukTimeNow(),
+          started_at: nowIso,
+          last_check_at: nowIso,
           staff_name: profile.full_name || "Staff",
         }),
       });
@@ -1052,7 +1137,34 @@ export default function App() {
       showToast("success", "Sleep session started.");
     } catch (err) {
       console.error("Start sleep failed:", err);
-      showToast("error", friendlyErrorMessage(err));
+      showToast("error", formatError(err));
+    }
+  };
+
+  const handleEndSleep = async (sleepLog) => {
+    if (!sleepLog?.id) return;
+    const nowIso = new Date().toISOString();
+    try {
+      await supabaseFetch(`/rest/v1/sleep_logs?id=eq.${sleepLog.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          is_active: false,
+          ended_at: nowIso,
+          last_check_summary: "Woke up / session ended",
+        }),
+      });
+      setSleepLogs((prev) =>
+        prev.map((s) =>
+          s.id === sleepLog.id
+            ? { ...s, is_active: false, ended_at: nowIso, last_check_summary: "Woke up / session ended" }
+            : s
+        )
+      );
+      await appendAudit("Safer Sleep", `Ended sleep session for ${sleepLog.child_label || "Child"}`);
+      showToast("success", `${sleepLog.child_label || "Child"} marked awake.`);
+    } catch (err) {
+      console.error("End sleep failed:", err);
+      showToast("error", formatError(err));
     }
   };
 
@@ -1069,6 +1181,7 @@ export default function App() {
       showToast("error", "Confirm the cot is completely empty (12 months and under).");
       return;
     }
+    const nowIso = new Date().toISOString();
     try {
       const created = await supabaseFetch("/rest/v1/sleep_checks", {
         method: "POST",
@@ -1076,6 +1189,7 @@ export default function App() {
         body: JSON.stringify({
           setting_id: profile.setting_id,
           sleep_log_id: sleepCheckTarget.id,
+          checked_at: nowIso,
           checked_by: profile.id,
           position: sleepCheckForm.position,
           breathing_normal: sleepCheckForm.breathingNormal,
@@ -1085,6 +1199,21 @@ export default function App() {
         }),
       });
       if (Array.isArray(created) && created[0]) setSleepChecks((prev) => [created[0], ...prev]);
+      const summaryText = `${sleepCheckForm.position} · Breathing ${sleepCheckForm.breathingNormal ? "normal" : "concern"}`;
+      await supabaseFetch(`/rest/v1/sleep_logs?id=eq.${sleepCheckTarget.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          last_check_at: nowIso,
+          last_check_summary: summaryText,
+        }),
+      });
+      setSleepLogs((prev) =>
+        prev.map((s) =>
+          s.id === sleepCheckTarget.id
+            ? { ...s, last_check_at: nowIso, last_check_summary: summaryText }
+            : s
+        )
+      );
       await appendAudit("Safer Sleep", `Logged sleep check for ${sleepCheckTarget.child_label || "Child"}`);
       setSleepCheckTarget(null);
       setSleepCheckForm({
@@ -1097,11 +1226,11 @@ export default function App() {
       showToast("success", "Sleep check logged.");
     } catch (err) {
       console.error("Sleep check failed:", err);
-      showToast("error", friendlyErrorMessage(err));
+      showToast("error", formatError(err));
     }
   };
 
-  // Layer 1: Save ITMP Observation
+  // Layer 1: Save ITMP Observation (Priority 1.2 — sends NOT NULL framework_used, what_child_can_do, next_steps)
   const handleSaveItmp = async (e) => {
     e.preventDefault();
     if (!itmpForm.childId || !itmpForm.notice.trim()) {
@@ -1110,27 +1239,39 @@ export default function App() {
     }
     setItmpBusy(true);
     try {
+      const noticeText = itmpForm.notice.trim();
+      const recogniseText = itmpForm.recognise.trim();
+      const respondText = itmpForm.respond.trim();
+      const reflectText = itmpForm.reflect.trim();
       const created = await supabaseFetch("/rest/v1/child_observations", {
         method: "POST",
         headers: { Prefer: "return=representation" },
         body: JSON.stringify({
           setting_id: profile.setting_id,
           child_id: itmpForm.childId,
+          framework_used: "EYFS 2026",
           developmental_area: itmpForm.developmentalArea,
-          notice: itmpForm.notice.trim(),
-          recognise: itmpForm.recognise.trim(),
-          respond: itmpForm.respond.trim(),
-          reflect: itmpForm.reflect.trim(),
+          what_child_can_do: recogniseText || noticeText,
+          next_steps: respondText || reflectText || "Continue supporting in play",
+          notice: noticeText,
+          recognise: recogniseText || null,
+          respond: respondText || null,
+          reflect: reflectText || null,
           flag_for_discussion: itmpForm.flagForDiscussion,
           barrier_note: itmpForm.barrierNote.trim() || null,
+          ilp_plan_id: itmpForm.linkedIlpId || null,
           linked_ilp_id: itmpForm.linkedIlpId || null,
+          observation_date: ukTodayISO(),
+          created_by: profile.id,
           practitioner: profile.full_name || "Staff",
+          source_type: "practitioner",
+          approval_status: "approved",
         }),
       });
       if (Array.isArray(created) && created[0]) setObservations((prev) => [created[0], ...prev]);
       setItmpForm({
         childId: "",
-        developmentalArea: "Communication & Language",
+        developmentalArea: EYFS_AREAS[0],
         notice: "",
         recognise: "",
         respond: "",
@@ -1142,19 +1283,27 @@ export default function App() {
       showToast("success", "ITMP observation saved.");
     } catch (err) {
       console.error("ITMP save failed:", err);
-      showToast("error", friendlyErrorMessage(err));
+      showToast("error", formatError(err));
     } finally {
       setItmpBusy(false);
     }
   };
 
-  // Layer 2: Save APDR Cycle
+  // Layer 2: Save APDR Cycle (Priority 1.3 — sends NOT NULL strengths, targets, strategies, provision_summary, responsible_lead)
   const handleSaveApdr = async (e) => {
     e.preventDefault();
-    if (!apdrForm.childId || !apdrForm.areaOfNeed.trim()) {
-      showToast("error", "Please select a child and area of need.");
+    if (
+      !apdrForm.childId ||
+      !apdrForm.strengths.trim() ||
+      !apdrForm.targets.trim() ||
+      !apdrForm.strategies.trim()
+    ) {
+      showToast("error", "Please complete child, strengths, targets, and strategies.");
       return;
     }
+    const lead = apdrForm.responsibleLead.trim() || profile.full_name || "SENCO";
+    const provision = apdrForm.provisionSummary.trim() || apdrForm.strategies.trim();
+    const nowIso = new Date().toISOString();
     setApdrBusy(true);
     try {
       const created = await supabaseFetch("/rest/v1/ilp_plans", {
@@ -1163,30 +1312,49 @@ export default function App() {
         body: JSON.stringify({
           setting_id: profile.setting_id,
           child_id: apdrForm.childId,
+          template_source: "Built-In SEND Template",
           area_of_need: apdrForm.areaOfNeed,
           apdr_stage: apdrForm.apdrStage,
+          strengths: apdrForm.strengths.trim(),
+          targets: apdrForm.targets.trim(),
+          strategies: apdrForm.strategies.trim(),
+          provision_summary: provision,
+          responsible_lead: lead,
           review_date: apdrForm.reviewDate || null,
-          assess: { summary: apdrForm.assessSummary.trim() },
-          plan: { goal: apdrForm.planGoal.trim() },
-          do_stage: { strategy: apdrForm.doStrategy.trim() },
+          review_outcome: apdrForm.reviewOutcome.trim() || null,
+          desired_outcomes: apdrForm.targets.trim(),
+          assess: { summary: apdrForm.assessSummary.trim() || apdrForm.strengths.trim() },
+          plan: { goal: apdrForm.targets.trim() },
+          do_stage: { strategy: apdrForm.strategies.trim(), provision },
           review: { outcome: apdrForm.reviewOutcome.trim() },
+          history: [
+            {
+              at: nowIso,
+              stage: apdrForm.apdrStage,
+              by: profile.full_name || "Staff",
+              note: "APDR cycle created",
+            },
+          ],
         }),
       });
       if (Array.isArray(created) && created[0]) setIlpPlans((prev) => [created[0], ...prev]);
       setApdrForm({
         childId: "",
-        areaOfNeed: "Communication & Interaction",
+        areaOfNeed: SEND_AREAS[0],
         apdrStage: "Assess",
+        strengths: "",
+        targets: "",
+        strategies: "",
+        provisionSummary: "",
+        responsibleLead: "",
         reviewDate: "",
         assessSummary: "",
-        planGoal: "",
-        doStrategy: "",
         reviewOutcome: "",
       });
       showToast("success", "APDR cycle saved.");
     } catch (err) {
       console.error("APDR save failed:", err);
-      showToast("error", friendlyErrorMessage(err));
+      showToast("error", formatError(err));
     } finally {
       setApdrBusy(false);
     }
@@ -1233,19 +1401,39 @@ export default function App() {
       showToast("success", "Two-year progress check saved.");
     } catch (err) {
       console.error("Two-year check save failed:", err);
-      showToast("error", friendlyErrorMessage(err));
+      showToast("error", formatError(err));
     } finally {
       setTycBusy(false);
     }
   };
 
-  // DSL Safeguarding Vault Save
+  // DSL Safeguarding Vault Save (Priority 1.1 — matches live NOT NULL + new workflow columns)
   const handleSaveSafeguarding = async (e) => {
     e.preventDefault();
     if (!sgForm.childId || !sgForm.summary.trim()) {
-      showToast("error", "Please select a child and enter a summary.");
+      showToast("error", "Please select a child and enter a summary of the concern.");
       return;
     }
+    const child = childrenRoster.find((c) => c.id === sgForm.childId);
+    const initials = child
+      ? `${(child.first_name || "")[0] || ""}.${(child.last_name || "")[0] || ""}.`.toUpperCase()
+      : "N/A";
+    const nowIso = new Date().toISOString();
+    const referralsPayload = {
+      children_social_care: sgForm.refSocialCare,
+      police: sgForm.refPolice,
+      lado: sgForm.refLado,
+      ofsted: sgForm.refOfsted,
+      notes: sgForm.referralNotes.trim() || null,
+    };
+    const initialChronology = [
+      {
+        at: nowIso,
+        by: profile.full_name || session?.email || "DSL",
+        note: sgForm.summary.trim(),
+        action_taken: sgForm.actionTaken.trim() || null,
+      },
+    ];
     setSgBusy(true);
     try {
       const created = await supabaseFetch("/rest/v1/safeguarding_records", {
@@ -1254,29 +1442,52 @@ export default function App() {
         body: JSON.stringify({
           setting_id: profile.setting_id,
           child_id: sgForm.childId,
-          date: sgForm.date,
+          child_initials: initials,
+          anatomical_zone: sgForm.anatomicalZone.trim() || "None / Not applicable",
+          chronology_note: sgForm.summary.trim(),
+          recorded_by: profile.id,
+          incident_date: sgForm.incidentDate || ukTodayISO(),
           category: sgForm.category,
-          summary: sgForm.summary.trim(),
           action_taken: sgForm.actionTaken.trim() || null,
-          dsl_name: profile.full_name || "DSL",
+          referrals: referralsPayload,
+          outcome: sgForm.outcome.trim() || null,
           status: "Open",
+          chronology: initialChronology,
         }),
       });
       if (Array.isArray(created) && created[0]) setSafeguardingRecords((prev) => [created[0], ...prev]);
-      setSgForm({ childId: "", date: ukTodayISO(), category: "Observation / Concern", summary: "", actionTaken: "" });
-      showToast("success", "Safeguarding record logged.");
+      await appendAudit("Safeguarding", `Logged ${sgForm.category} concern for ${initials}`);
+      setSgForm({
+        childId: "",
+        incidentDate: ukTodayISO(),
+        category: SAFEGUARDING_CATEGORIES[0],
+        anatomicalZone: "None / Not applicable",
+        summary: "",
+        actionTaken: "",
+        refSocialCare: false,
+        refPolice: false,
+        refLado: false,
+        refOfsted: false,
+        referralNotes: "",
+        outcome: "",
+      });
+      showToast("success", "Safeguarding concern logged in DSL vault.");
     } catch (err) {
       console.error("Safeguarding save failed:", err);
-      showToast("error", friendlyErrorMessage(err));
+      showToast("error", formatError(err));
     } finally {
       setSgBusy(false);
     }
   };
 
-  // Send Family Message
+  // Send Family Message (Priority 1.4 — real columns: sender_id, sender_name, sender_role, message_text, created_at timestamptz)
   const handleSendMessage = async (e) => {
     e.preventDefault();
-    if (!msgForm.childId || !msgForm.text.trim()) return;
+    if (!msgForm.childId || !msgForm.text.trim()) {
+      showToast("error", "Please select a child and enter a message.");
+      return;
+    }
+    setMsgBusy(true);
     try {
       const created = await supabaseFetch("/rest/v1/messages", {
         method: "POST",
@@ -1284,9 +1495,11 @@ export default function App() {
         body: JSON.stringify({
           setting_id: profile.setting_id,
           child_id: msgForm.childId,
-          sender: profile.full_name || "Setting Staff",
-          text: msgForm.text.trim(),
-          timestamp: ukTimeNow(),
+          sender_id: profile.id,
+          sender_name: profile.full_name || session?.email || "Setting Staff",
+          sender_role: profile.role || "staff",
+          message_text: msgForm.text.trim(),
+          created_at: new Date().toISOString(),
         }),
       });
       if (Array.isArray(created) && created[0]) setMessages((prev) => [created[0], ...prev]);
@@ -1294,7 +1507,9 @@ export default function App() {
       showToast("success", "Message sent.");
     } catch (err) {
       console.error("Message failed:", err);
-      showToast("error", friendlyErrorMessage(err));
+      showToast("error", formatError(err));
+    } finally {
+      setMsgBusy(false);
     }
   };
 
@@ -1316,7 +1531,52 @@ export default function App() {
       showToast("success", "Collection PIN updated.");
     } catch (err) {
       console.error("Portal PIN update failed:", err);
-      showToast("error", friendlyErrorMessage(err));
+      showToast("error", formatError(err));
+    }
+  };
+
+  // Parent Portal: Share Home Voice Note (Priority 1.5 — saves to child_observations)
+  const handleShareHomeVoice = async (e) => {
+    e.preventDefault();
+    if (!portalChildId) {
+      showToast("error", "Please select a child first.");
+      return;
+    }
+    if (!portalVoice.trim()) {
+      showToast("error", "Please enter a Home Voice note before sharing.");
+      return;
+    }
+    setPortalVoiceBusy(true);
+    try {
+      const noteText = portalVoice.trim();
+      const created = await supabaseFetch("/rest/v1/child_observations", {
+        method: "POST",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({
+          setting_id: profile.setting_id,
+          child_id: portalChildId,
+          framework_used: "EYFS 2026",
+          developmental_area: EYFS_AREAS[0],
+          what_child_can_do: noteText,
+          next_steps: "Acknowledge parent Home Voice note with key person",
+          notice: noteText,
+          parent_carer_contribution: noteText,
+          parent_voice_category: "Home Voice",
+          source_type: "parent",
+          approval_status: "approved",
+          observation_date: ukTodayISO(),
+          created_by: profile.id,
+          practitioner: profile.full_name || "Parent / Carer",
+        }),
+      });
+      if (Array.isArray(created) && created[0]) setObservations((prev) => [created[0], ...prev]);
+      setPortalVoice("");
+      showToast("success", "Home Voice note shared and linked to child observations.");
+    } catch (err) {
+      console.error("Home Voice save failed:", err);
+      showToast("error", formatError(err));
+    } finally {
+      setPortalVoiceBusy(false);
     }
   };
 
@@ -1702,18 +1962,34 @@ export default function App() {
                       sleepLogs
                         .filter((s) => s.is_active !== false && !s.ended_at)
                         .map((sl) => (
-                          <div key={sl.id} className="rounded-xl border border-amber-200 bg-amber-50 p-3 flex items-center justify-between gap-2">
+                          <div key={sl.id} className="rounded-xl border border-amber-200 bg-amber-50 p-3 flex flex-wrap items-center justify-between gap-2">
                             <div>
                               <p className="text-sm font-medium">{sl.child_label || "Child"}</p>
-                              <p className="text-xs text-stone-600">{sl.cot_identifier || "Cot"} · Started {sl.started_at || "—"}</p>
+                              <p className="text-xs text-stone-600">
+                                {sl.cot_identifier || "Cot"} · Started {formatDateTimeUK(sl.started_at)}
+                              </p>
+                              {sl.last_check_at && (
+                                <p className="text-xs text-stone-500">
+                                  Last check: {formatDateTimeUK(sl.last_check_at)}
+                                </p>
+                              )}
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => setSleepCheckTarget(sl)}
-                              className="min-h-[44px] px-3 rounded-lg bg-[#B54708] text-white text-xs font-medium"
-                            >
-                              Log check
-                            </button>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setSleepCheckTarget(sl)}
+                                className="min-h-[44px] px-3 rounded-lg bg-[#B54708] text-white text-xs font-medium"
+                              >
+                                Log check
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleEndSleep(sl)}
+                                className="min-h-[44px] px-3 rounded-lg border border-stone-300 bg-white text-stone-800 text-xs font-medium hover:bg-stone-50"
+                              >
+                                Woke up
+                              </button>
+                            </div>
                           </div>
                         ))
                     )}
@@ -1731,7 +2007,7 @@ export default function App() {
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label htmlFor="itmp-child" className="block text-xs font-medium mb-1">Child *</label>
-                        <select id="itmp-child" required value={itmpForm.childId} onChange={(e) => setItmpForm({ ...itmpForm, childId: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white">
+                        <select id="itmp-child" required value={itmpForm.childId} onChange={(e) => setItmpForm({ ...itmpForm, childId: e.target.value, linkedIlpId: "" })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white">
                           <option value="">Select child...</option>
                           {childrenRoster.map((c) => <option key={c.id} value={c.id}>{c.first_name} {c.last_name}</option>)}
                         </select>
@@ -1739,13 +2015,9 @@ export default function App() {
                       <div>
                         <label htmlFor="itmp-area" className="block text-xs font-medium mb-1">EYFS Area</label>
                         <select id="itmp-area" value={itmpForm.developmentalArea} onChange={(e) => setItmpForm({ ...itmpForm, developmentalArea: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white">
-                          <option>Communication & Language</option>
-                          <option>Personal, Social & Emotional Development</option>
-                          <option>Physical Development</option>
-                          <option>Literacy</option>
-                          <option>Mathematics</option>
-                          <option>Understanding the World</option>
-                          <option>Expressive Arts & Design</option>
+                          {EYFS_AREAS.map((area) => (
+                            <option key={area} value={area}>{area}</option>
+                          ))}
                         </select>
                       </div>
                     </div>
@@ -1769,12 +2041,18 @@ export default function App() {
                       <input id="itmp-flag" type="checkbox" checked={itmpForm.flagForDiscussion} onChange={(e) => setItmpForm({ ...itmpForm, flagForDiscussion: e.target.checked })} />
                       <label htmlFor="itmp-flag" className="text-sm">Flag for discussion (SENCO / Parents)</label>
                     </div>
-                    {ilpPlans.length > 0 && (
+                    {itmpForm.childId && ilpPlans.filter((p) => p.child_id === itmpForm.childId).length > 0 && (
                       <div>
-                        <label htmlFor="itmp-ilp" className="block text-xs font-medium mb-1">One-click link to active ILP target</label>
+                        <label htmlFor="itmp-ilp" className="block text-xs font-medium mb-1">One-click link to this child's active ILP target</label>
                         <select id="itmp-ilp" value={itmpForm.linkedIlpId} onChange={(e) => setItmpForm({ ...itmpForm, linkedIlpId: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white">
                           <option value="">None</option>
-                          {ilpPlans.map((p) => <option key={p.id} value={p.id}>{p.area_of_need} ({p.apdr_stage})</option>)}
+                          {ilpPlans
+                            .filter((p) => p.child_id === itmpForm.childId)
+                            .map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.area_of_need} ({p.apdr_stage})
+                              </option>
+                            ))}
                         </select>
                       </div>
                     )}
@@ -1788,16 +2066,19 @@ export default function App() {
                   {observations.length === 0 ? (
                     <p className="text-sm text-stone-500">No ITMP observations recorded yet.</p>
                   ) : (
-                    observations.slice(0, 12).map((o) => {
+                    observations.slice(0, 15).map((o) => {
                       const c = childrenRoster.find((x) => x.id === o.child_id);
                       return (
                         <div key={o.id} className="rounded-xl border border-stone-200 p-3 space-y-1">
                           <div className="flex items-center justify-between gap-2">
                             <p className="text-sm font-semibold">{c ? `${c.first_name} ${c.last_name}` : "Child"} · {o.developmental_area}</p>
-                            {o.flag_for_discussion && <span className="text-xs bg-amber-100 text-amber-900 px-2 py-0.5 rounded-full">Flagged</span>}
+                            <div className="flex items-center gap-1.5">
+                              {o.source_type === "parent" && <span className="text-xs bg-emerald-100 text-emerald-900 px-2 py-0.5 rounded-full">Home Voice</span>}
+                              {o.flag_for_discussion && <span className="text-xs bg-amber-100 text-amber-900 px-2 py-0.5 rounded-full">Flagged</span>}
+                            </div>
                           </div>
-                          <p className="text-xs text-stone-700"><strong>Notice:</strong> {o.notice}</p>
-                          {o.respond && <p className="text-xs text-stone-700"><strong>Respond:</strong> {o.respond}</p>}
+                          <p className="text-xs text-stone-700"><strong>Notice:</strong> {o.notice || o.what_child_can_do}</p>
+                          {(o.respond || o.next_steps) && <p className="text-xs text-stone-700"><strong>Respond / Next steps:</strong> {o.respond || o.next_steps}</p>}
                         </div>
                       );
                     })
@@ -1819,33 +2100,49 @@ export default function App() {
                         {childrenRoster.map((c) => <option key={c.id} value={c.id}>{c.first_name} {c.last_name}</option>)}
                       </select>
                     </div>
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label htmlFor="apdr-area" className="block text-xs font-medium mb-1">Area of need</label>
                         <select id="apdr-area" value={apdrForm.areaOfNeed} onChange={(e) => setApdrForm({ ...apdrForm, areaOfNeed: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white">
-                          <option>Communication & Interaction</option>
-                          <option>Cognition & Learning</option>
-                          <option>Social, Emotional & Mental Health</option>
-                          <option>Sensory & Physical</option>
+                          {SEND_AREAS.map((area) => (
+                            <option key={area} value={area}>{area}</option>
+                          ))}
                         </select>
                       </div>
                       <div>
                         <label htmlFor="apdr-stage" className="block text-xs font-medium mb-1">Stage</label>
                         <select id="apdr-stage" value={apdrForm.apdrStage} onChange={(e) => setApdrForm({ ...apdrForm, apdrStage: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white">
-                          <option>Assess</option>
-                          <option>Plan</option>
-                          <option>Do</option>
-                          <option>Review</option>
+                          {APDR_STAGES.map((st) => (
+                            <option key={st} value={st}>{st}</option>
+                          ))}
                         </select>
                       </div>
                     </div>
                     <div>
-                      <label htmlFor="apdr-assess" className="block text-xs font-medium mb-1">Assess summary</label>
-                      <textarea id="apdr-assess" rows={2} value={apdrForm.assessSummary} onChange={(e) => setApdrForm({ ...apdrForm, assessSummary: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
+                      <label htmlFor="apdr-strengths" className="block text-xs font-medium mb-1">Child's strengths & interests *</label>
+                      <textarea id="apdr-strengths" rows={2} required value={apdrForm.strengths} onChange={(e) => setApdrForm({ ...apdrForm, strengths: e.target.value })} placeholder="What the child enjoys and does well..." className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
                     </div>
                     <div>
-                      <label htmlFor="apdr-plan" className="block text-xs font-medium mb-1">Plan / Target</label>
-                      <textarea id="apdr-plan" rows={2} value={apdrForm.planGoal} onChange={(e) => setApdrForm({ ...apdrForm, planGoal: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
+                      <label htmlFor="apdr-targets" className="block text-xs font-medium mb-1">Targets / desired outcomes *</label>
+                      <textarea id="apdr-targets" rows={2} required value={apdrForm.targets} onChange={(e) => setApdrForm({ ...apdrForm, targets: e.target.value })} placeholder="SMART targets for this cycle..." className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
+                    </div>
+                    <div>
+                      <label htmlFor="apdr-strategies" className="block text-xs font-medium mb-1">Strategies & adjustments *</label>
+                      <textarea id="apdr-strategies" rows={2} required value={apdrForm.strategies} onChange={(e) => setApdrForm({ ...apdrForm, strategies: e.target.value })} placeholder="Everyday strategies, visual supports, adult interactions..." className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
+                    </div>
+                    <div>
+                      <label htmlFor="apdr-provision" className="block text-xs font-medium mb-1">Provision summary</label>
+                      <textarea id="apdr-provision" rows={2} value={apdrForm.provisionSummary} onChange={(e) => setApdrForm({ ...apdrForm, provisionSummary: e.target.value })} placeholder="Frequency, staffing, resources..." className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label htmlFor="apdr-lead" className="block text-xs font-medium mb-1">Responsible lead</label>
+                        <input id="apdr-lead" value={apdrForm.responsibleLead} onChange={(e) => setApdrForm({ ...apdrForm, responsibleLead: e.target.value })} placeholder={profile?.full_name || "SENCO"} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
+                      </div>
+                      <div>
+                        <label htmlFor="apdr-review-date" className="block text-xs font-medium mb-1">Review date</label>
+                        <input id="apdr-review-date" type="date" value={apdrForm.reviewDate} onChange={(e) => setApdrForm({ ...apdrForm, reviewDate: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
+                      </div>
                     </div>
                     <button type="submit" disabled={apdrBusy} className="min-h-[44px] px-4 rounded-lg bg-[#0B5D44] text-white text-sm font-medium">
                       {apdrBusy ? "Saving..." : "Save APDR cycle"}
@@ -1860,9 +2157,16 @@ export default function App() {
                     ilpPlans.map((p) => {
                       const c = childrenRoster.find((x) => x.id === p.child_id);
                       return (
-                        <div key={p.id} className="rounded-xl border border-stone-200 p-3">
-                          <p className="text-sm font-semibold">{c ? `${c.first_name} ${c.last_name}` : "Child"} · {p.area_of_need}</p>
-                          <p className="text-xs text-stone-500">Stage: {p.apdr_stage}</p>
+                        <div key={p.id} className="rounded-xl border border-stone-200 p-3 space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-sm font-semibold">{c ? `${c.first_name} ${c.last_name}` : "Child"} · {p.area_of_need}</p>
+                            <span className="text-xs bg-emerald-100 text-emerald-900 px-2 py-0.5 rounded-full">{p.apdr_stage}</span>
+                          </div>
+                          {p.strengths && <p className="text-xs text-stone-700"><strong>Strengths:</strong> {p.strengths}</p>}
+                          {p.targets && <p className="text-xs text-stone-700"><strong>Targets:</strong> {p.targets}</p>}
+                          <p className="text-xs text-stone-500">
+                            Lead: {p.responsible_lead || "—"} {p.review_date ? `· Review: ${p.review_date}` : ""}
+                          </p>
                         </div>
                       );
                     })
@@ -2183,19 +2487,99 @@ export default function App() {
                 )}
               </section>
               {isManagerOrDsl && (
-                <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
+                <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-4">
                   <h2 className="text-base font-semibold">DSL Safeguarding Vault ({safeguardingRecords.length})</h2>
                   <form onSubmit={handleSaveSafeguarding} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <select required value={sgForm.childId} onChange={(e) => setSgForm({ ...sgForm, childId: e.target.value })} className="min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white">
-                      <option value="">Select child...</option>
-                      {childrenRoster.map((c) => <option key={c.id} value={c.id}>{c.first_name} {c.last_name}</option>)}
-                    </select>
-                    <input type="date" value={sgForm.date} onChange={(e) => setSgForm({ ...sgForm, date: e.target.value })} className="min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
-                    <textarea rows={2} required placeholder="Summary of concern..." value={sgForm.summary} onChange={(e) => setSgForm({ ...sgForm, summary: e.target.value })} className="sm:col-span-2 rounded-lg border border-stone-300 p-2 text-sm" />
-                    <button type="submit" disabled={sgBusy} className="min-h-[44px] px-4 rounded-lg bg-[#0B5D44] text-white text-sm font-medium w-fit">
-                      {sgBusy ? "Saving..." : "Log concern"}
-                    </button>
+                    <div>
+                      <label htmlFor="sg-child" className="block text-xs font-medium mb-1">Child *</label>
+                      <select id="sg-child" required value={sgForm.childId} onChange={(e) => setSgForm({ ...sgForm, childId: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white">
+                        <option value="">Select child...</option>
+                        {childrenRoster.map((c) => <option key={c.id} value={c.id}>{c.first_name} {c.last_name}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="sg-date" className="block text-xs font-medium mb-1">Incident / concern date</label>
+                      <input id="sg-date" type="date" value={sgForm.incidentDate} onChange={(e) => setSgForm({ ...sgForm, incidentDate: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
+                    </div>
+                    <div>
+                      <label htmlFor="sg-cat" className="block text-xs font-medium mb-1">Category *</label>
+                      <select id="sg-cat" value={sgForm.category} onChange={(e) => setSgForm({ ...sgForm, category: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white">
+                        {SAFEGUARDING_CATEGORIES.map((cat) => (
+                          <option key={cat} value={cat}>{cat}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="sg-zone" className="block text-xs font-medium mb-1">Body map / anatomical zone</label>
+                      <input id="sg-zone" value={sgForm.anatomicalZone} onChange={(e) => setSgForm({ ...sgForm, anatomicalZone: e.target.value })} placeholder="None / Not applicable" className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label htmlFor="sg-summary" className="block text-xs font-medium mb-1">Summary of concern / chronology note *</label>
+                      <textarea id="sg-summary" rows={2} required placeholder="Factual account of what was seen, heard, or disclosed..." value={sgForm.summary} onChange={(e) => setSgForm({ ...sgForm, summary: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label htmlFor="sg-action" className="block text-xs font-medium mb-1">Immediate action taken</label>
+                      <textarea id="sg-action" rows={2} placeholder="Steps taken by DSL / key person..." value={sgForm.actionTaken} onChange={(e) => setSgForm({ ...sgForm, actionTaken: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
+                    </div>
+                    <div className="sm:col-span-2 rounded-xl border border-stone-200 p-3 space-y-2">
+                      <p className="text-xs font-semibold text-stone-700">External referrals made (EYFS 2026 para 3.4, 3.9, 3.10)</p>
+                      <div className="flex flex-wrap gap-4 text-sm">
+                        <label className="flex items-center gap-1.5"><input type="checkbox" checked={sgForm.refSocialCare} onChange={(e) => setSgForm({ ...sgForm, refSocialCare: e.target.checked })} /> Children's Social Care</label>
+                        <label className="flex items-center gap-1.5"><input type="checkbox" checked={sgForm.refPolice} onChange={(e) => setSgForm({ ...sgForm, refPolice: e.target.checked })} /> Police</label>
+                        <label className="flex items-center gap-1.5"><input type="checkbox" checked={sgForm.refLado} onChange={(e) => setSgForm({ ...sgForm, refLado: e.target.checked })} /> LADO</label>
+                        <label className="flex items-center gap-1.5"><input type="checkbox" checked={sgForm.refOfsted} onChange={(e) => setSgForm({ ...sgForm, refOfsted: e.target.checked })} /> Ofsted</label>
+                      </div>
+                      <input value={sgForm.referralNotes} onChange={(e) => setSgForm({ ...sgForm, referralNotes: e.target.value })} placeholder="Referral reference numbers / agency advice..." className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label htmlFor="sg-outcome" className="block text-xs font-medium mb-1">Outcome / current status notes</label>
+                      <input id="sg-outcome" value={sgForm.outcome} onChange={(e) => setSgForm({ ...sgForm, outcome: e.target.value })} placeholder="e.g. Monitoring in setting, Early Help initiated..." className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <button type="submit" disabled={sgBusy} className="min-h-[44px] px-4 rounded-lg bg-[#0B5D44] text-white text-sm font-medium">
+                        {sgBusy ? "Saving..." : "Log safeguarding concern"}
+                      </button>
+                    </div>
                   </form>
+
+                  {/* DSL Vault List */}
+                  <div className="border-t border-stone-200 pt-4 space-y-2">
+                    <h3 className="text-sm font-semibold">Logged Concerns ({safeguardingRecords.length})</h3>
+                    {safeguardingRecords.length === 0 ? (
+                      <p className="text-sm text-stone-500">No safeguarding records logged.</p>
+                    ) : (
+                      safeguardingRecords.map((rec) => {
+                        const refs = rec.referrals || {};
+                        const activeRefs = [
+                          refs.children_social_care && "Social Care",
+                          refs.police && "Police",
+                          refs.lado && "LADO",
+                          refs.ofsted && "Ofsted",
+                        ].filter(Boolean);
+                        return (
+                          <div key={rec.id} className="rounded-xl border border-stone-200 p-3 space-y-1">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <p className="text-sm font-semibold">
+                                {rec.child_initials} · {rec.category || "Concern"}
+                              </p>
+                              <span className="text-xs bg-stone-100 text-stone-700 px-2 py-0.5 rounded-full">
+                                {rec.status || "Open"} · {rec.incident_date || formatDateTimeUK(rec.created_at)}
+                              </span>
+                            </div>
+                            <p className="text-xs text-stone-800">{rec.chronology_note}</p>
+                            {rec.action_taken && <p className="text-xs text-stone-700"><strong>Action taken:</strong> {rec.action_taken}</p>}
+                            {activeRefs.length > 0 && (
+                              <p className="text-xs text-red-800">
+                                <strong>Referrals:</strong> {activeRefs.join(", ")} {refs.notes ? `— ${refs.notes}` : ""}
+                              </p>
+                            )}
+                            {rec.outcome && <p className="text-xs text-stone-700"><strong>Outcome:</strong> {rec.outcome}</p>}
+                            <p className="text-[11px] text-stone-400">Logged {formatDateTimeUK(rec.created_at)}</p>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
                 </section>
               )}
               </div>
@@ -2204,16 +2588,45 @@ export default function App() {
             {/* FAMILIES & BILLING TAB */}
             {activeTab === "families" && (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
-                  <h2 className="text-base font-semibold">Family Messages</h2>
+                <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-4">
+                  <h2 className="text-base font-semibold">Family Messages ({messages.length})</h2>
                   <form onSubmit={handleSendMessage} className="space-y-3">
-                    <select required value={msgForm.childId} onChange={(e) => setMsgForm({ ...msgForm, childId: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white">
-                      <option value="">Select child...</option>
-                      {childrenRoster.map((c) => <option key={c.id} value={c.id}>{c.first_name} {c.last_name}</option>)}
-                    </select>
-                    <textarea rows={2} required placeholder="Write a message to parents..." value={msgForm.text} onChange={(e) => setMsgForm({ ...msgForm, text: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
-                    <button type="submit" className="min-h-[44px] px-4 rounded-lg bg-[#0B5D44] text-white text-sm font-medium">Send message</button>
+                    <div>
+                      <label htmlFor="msg-child" className="block text-xs font-medium mb-1">Child *</label>
+                      <select id="msg-child" required value={msgForm.childId} onChange={(e) => setMsgForm({ ...msgForm, childId: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white">
+                        <option value="">Select child...</option>
+                        {childrenRoster.map((c) => <option key={c.id} value={c.id}>{c.first_name} {c.last_name}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="msg-text" className="block text-xs font-medium mb-1">Message *</label>
+                      <textarea id="msg-text" rows={2} required placeholder="Write a message to parents..." value={msgForm.text} onChange={(e) => setMsgForm({ ...msgForm, text: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
+                    </div>
+                    <button type="submit" disabled={msgBusy} className="min-h-[44px] px-4 rounded-lg bg-[#0B5D44] text-white text-sm font-medium">
+                      {msgBusy ? "Sending..." : "Send message"}
+                    </button>
                   </form>
+                  <div className="border-t border-stone-200 pt-3 space-y-2">
+                    <h3 className="text-sm font-semibold">Message History</h3>
+                    {messages.length === 0 ? (
+                      <p className="text-sm text-stone-500">No messages sent yet.</p>
+                    ) : (
+                      messages.slice(0, 15).map((m) => {
+                        const c = childrenRoster.find((x) => x.id === m.child_id);
+                        return (
+                          <div key={m.id} className="rounded-xl border border-stone-200 p-3 space-y-1">
+                            <div className="flex items-center justify-between gap-2 text-xs text-stone-500">
+                              <span className="font-medium text-stone-800">
+                                {m.sender_name || "Staff"} {c ? `→ ${c.first_name} ${c.last_name}` : ""}
+                              </span>
+                              <span>{formatDateTimeUK(m.created_at)}</span>
+                            </div>
+                            <p className="text-sm text-stone-800">{m.message_text}</p>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
                 </section>
                 <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
                   <h2 className="text-base font-semibold">Invoices ({invoices.length})</h2>
@@ -2221,9 +2634,22 @@ export default function App() {
                     <p className="text-sm text-stone-500">No invoices issued yet.</p>
                   ) : (
                     invoices.map((inv) => (
-                      <div key={inv.id} className="rounded-xl border border-stone-200 p-3 text-sm flex justify-between">
-                        <span>{inv.period}</span>
-                        <span className="font-medium">{inv.status}</span>
+                      <div key={inv.id} className="rounded-xl border border-stone-200 p-3 text-sm space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <p className="font-semibold">{inv.invoice_number || "Invoice"} · {inv.family_label || "Family"}</p>
+                            <p className="text-xs text-stone-500">Issued {formatDateTimeUK(inv.created_at)}</p>
+                          </div>
+                          <span className="text-xs font-medium bg-stone-100 text-stone-800 px-2.5 py-1 rounded-full">
+                            {inv.status}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 border-t border-stone-100 text-xs">
+                          <div><span className="text-stone-500 block">Gross fee</span>{formatMoneyGBP(inv.gross_fee)}</div>
+                          <div><span className="text-stone-500 block">Funded</span>-{formatMoneyGBP(inv.funded_deduction)}</div>
+                          <div><span className="text-stone-500 block">TFC payment</span>-{formatMoneyGBP(inv.tfc_credit)}</div>
+                          <div><span className="text-stone-500 block font-semibold text-stone-800">Net due</span><span className="font-semibold">{formatMoneyGBP(inv.net_due)}</span></div>
+                        </div>
                       </div>
                     ))
                   )}
@@ -2249,10 +2675,31 @@ export default function App() {
                     Update PIN
                   </button>
                 </form>
-                <div className="border-t border-stone-200 pt-4 space-y-2">
+                <form onSubmit={handleShareHomeVoice} className="border-t border-stone-200 pt-4 space-y-3">
                   <label htmlFor="portal-voice" className="block text-sm font-semibold">Share Home Voice note</label>
-                  <textarea id="portal-voice" rows={2} value={portalVoice} onChange={(e) => setPortalVoice(e.target.value)} placeholder="New words, interests, or anything from home..." className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
-                </div>
+                  <textarea id="portal-voice" rows={2} required value={portalVoice} onChange={(e) => setPortalVoice(e.target.value)} placeholder="New words, interests, or anything from home..." className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
+                  <button type="submit" disabled={!portalChildId || portalVoiceBusy} className="min-h-[44px] px-4 rounded-lg bg-[#0B5D44] text-white text-sm font-medium disabled:opacity-50">
+                    {portalVoiceBusy ? "Sharing..." : "Share Home Voice note"}
+                  </button>
+                </form>
+                {portalChildId && (
+                  <div className="border-t border-stone-200 pt-4 space-y-2">
+                    <h3 className="text-sm font-semibold">Shared Home Voice Notes</h3>
+                    {observations.filter((o) => o.child_id === portalChildId && o.source_type === "parent").length === 0 ? (
+                      <p className="text-xs text-stone-500">No Home Voice notes shared yet for this child.</p>
+                    ) : (
+                      observations
+                        .filter((o) => o.child_id === portalChildId && o.source_type === "parent")
+                        .slice(0, 5)
+                        .map((o) => (
+                          <div key={o.id} className="rounded-xl border border-stone-200 p-2.5 text-xs space-y-0.5">
+                            <p className="text-stone-800">{o.parent_carer_contribution || o.notice}</p>
+                            <p className="text-stone-400">{formatDateTimeUK(o.created_at)}</p>
+                          </div>
+                        ))
+                    )}
+                  </div>
+                )}
               </section>
             )}
           </>
