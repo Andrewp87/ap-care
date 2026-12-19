@@ -434,7 +434,7 @@ export default function App() {
     e.preventDefault();
     setAuthError("");
     if (!HAS_LIVE_ENV) {
-      setAuthError("Live Supabase environment variables are not set in this Preview.");
+      setAuthError("Live Supabase environment variables (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY) are not configured for this environment.");
       return;
     }
     setAuthLoading(true);
