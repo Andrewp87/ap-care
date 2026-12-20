@@ -3546,46 +3546,7 @@ export default function App() {
                     </div>
                   )}
                 </section>
-
-                {/* Single Central Record (SCR) Table */}
-                <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
-                  <h2 className="text-base font-semibold">Single Central Record (SCR) ({staffList.length})</h2>
-                  {staffList.length === 0 ? (
-                    <p className="text-sm text-stone-500">No SCR entries recorded.</p>
-                  ) : (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left text-xs border-collapse">
-                        <thead>
-                          <tr className="border-b border-stone-200 text-stone-500">
-                            <th className="py-2 pr-3 font-medium">Staff Name</th>
-                            <th className="py-2 pr-3 font-medium">Role</th>
-                            <th className="py-2 pr-3 font-medium">DBS Reference</th>
-                            <th className="py-2 pr-3 font-medium">PFA Expiry</th>
-                            <th className="py-2 pr-3 font-medium">Safeguarding Expiry</th>
-                            <th className="py-2 pr-3 font-medium">Qualification</th>
-                            <th className="py-2 pr-3 font-medium">Start Date</th>
-                            <th className="py-2 font-medium">Verified By</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-stone-100">
-                          {staffList.map((st) => (
-                            <tr key={st.id}>
-                              <td className="py-2 pr-3 font-medium text-stone-900">{st.staff_name}</td>
-                              <td className="py-2 pr-3 text-stone-700">{st.staff_role}</td>
-                              <td className="py-2 pr-3 font-mono text-stone-700">{st.vetting_ref}</td>
-                              <td className={`py-2 pr-3 ${isPfaValid(st.pfa_expiry) ? "text-emerald-700" : "text-red-700 font-semibold"}`}>{st.pfa_expiry}</td>
-                              <td className="py-2 pr-3 text-stone-700">{st.sg_expiry}</td>
-                              <td className="py-2 pr-3 text-stone-700">{st.qualification_level || "—"}{st.has_qts_eyps_eyts ? " (QTS/EYPS/EYTS)" : ""}</td>
-                              <td className="py-2 pr-3 text-stone-700">{st.start_date || "—"}</td>
-                              <td className="py-2 text-stone-700">{st.verified_by}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </section>
-
+                
                 {/* Staff Attendance Register */}
                 <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
                   <h2 className="text-base font-semibold">Staff Attendance Register ({staffAttendance.length})</h2>
