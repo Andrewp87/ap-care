@@ -3474,7 +3474,74 @@ export default function App() {
             {/* TAB 7: STAFF & SCR + DSL SAFEGUARDING VAULT + AUDIT LOG */}
             {activeTab === "staff" && (
               <div className="space-y-6">
-                {/* Staff on the Floor */}
+                {/* Staff on the Floor (Sign In / Sign Out) */}
+                <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
+                  <h2 className="text-base font-semibold">Staff on the Floor</h2>
+                  {staffLoadError ? (
+                    <p className="text-sm text-red-700">Unable to load staff list ({staffLoadError}).</p>
+                  ) : staffList.length === 0 ? (
+                    <p className="text-sm text-stone-500">No staff found in the Single Central Record yet.</p>
+                  ) : (
+                    <div className="divide-y divide-stone-100">
+                      {staffList.map((st) => {
+                        const openAtt = openStaffAttList.find((r) => r.staff_id === st.id);
+                        const activeRoom = openAtt ? rooms.find((r) => r.id === openAtt.room_id) : null;
+                        const selectedRoomId = staffRoomChoice[st.id] || st.room_id || rooms[0]?.id || "";
+                        return (
+                          <div key={st.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                              <p className="text-sm font-medium text-stone-900">
+                                {st.staff_name}{" "}
+                                <span className="text-xs font-normal text-stone-500">· {st.staff_role}</span>
+                              </p>
+                              <p className="text-xs text-stone-500">
+                                {openAtt
+                                  ? `Signed in to ${activeRoom?.name || "room"} since ${formatDateTimeUK(openAtt.signed_in_at)}`
+                                  : "Not signed in"}
+                                {st.supervised_only ? " · Supervised only (does not count alone in ratios)" : ""}
+                              </p>
+                            </div>
+                            {openAtt ? (
+                              <button
+                                type="button"
+                                onClick={() => handleStaffSignOut(openAtt, st.staff_name)}
+                                className="min-h-[44px] px-3 rounded-lg border border-stone-300 text-sm font-medium hover:bg-stone-50"
+                              >
+                                Sign out
+                              </button>
+                            ) : (
+                              <div className="flex items-center gap-2">
+                                <select
+                                  aria-label={`Room for ${st.staff_name}`}
+                                  value={selectedRoomId}
+                                  onChange={(e) =>
+                                    setStaffRoomChoice((prev) => ({ ...prev, [st.id]: e.target.value }))
+                                  }
+                                  className="min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white"
+                                >
+                                  {rooms.map((r) => (
+                                    <option key={r.id} value={r.id}>
+                                      {r.name}
+                                    </option>
+                                  ))}
+                                </select>
+                                <button
+                                  type="button"
+                                  disabled={!selectedRoomId}
+                                  onClick={() => handleStaffSignIn(st, selectedRoomId)}
+                                  className="min-h-[44px] px-3 rounded-lg bg-[#0B5D44] text-white text-sm font-medium hover:bg-[#094a36] disabled:opacity-50"
+                                >
+                                  Sign in
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+{/* Staff on the Floor */}
                 <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-4">
                   <h2 className="text-base font-semibold">Staff on the Floor</h2>
                   {staffLoadError ? (
