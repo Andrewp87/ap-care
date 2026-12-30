@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import StaffPinLock from "./components/StaffPinLock";
 import useFloorRealtime, { applyRealtimeRow } from "./hooks/useFloorRealtime";
+import GroupedNav from "./components/GroupedNav";
 const SESSION_STORAGE_KEY = "apcare_session_v1";
 const IDLE_LOCK_MS = 5 * 60 * 1000; // 5 minutes
 
@@ -2419,29 +2420,8 @@ export default function App() {
           </div>
         </div>
 
-        {/* Navigation Tabs */}
-        <nav aria-label="Primary sections" className="max-w-[1360px] mx-auto px-4 overflow-x-auto">
-          <div className="flex items-center gap-1 min-w-max">
-            {NAV_TABS.map((tab) => {
-              const isCurrent = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  aria-current={isCurrent ? "page" : undefined}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`min-h-[44px] px-3 text-sm font-medium whitespace-nowrap border-b-2 transition-colors ${
-                    isCurrent
-                      ? "border-[#0B5D44] text-[#0B5D44]"
-                      : "border-transparent text-stone-600 hover:text-stone-900"
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
-        </nav>
+        {/* Grouped Navigation Tabs */}
+        <GroupedNav activeTab={activeTab} onSelectTab={setActiveTab} />
       </header>
 
       <main className="max-w-[1360px] mx-auto px-4 py-6 space-y-6">
