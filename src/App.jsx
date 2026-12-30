@@ -1,4 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import StaffPinLock from "./components/StaffPinLock";
+import useFloorRealtime, { applyRealtimeRow } from "./hooks/useFloorRealtime";
+import GroupedNav from "./components/GroupedNav";
+import ChildProfileModal from "./components/ChildProfileModal";
+const SESSION_STORAGE_KEY = "apcare_session_v1";
+const IDLE_LOCK_MS = 5 * 60 * 1000; // 5 minutes
 
 // ============================================================================
 // AP Care — Complete Single-File Production Build (Priority 1 & 2 Complete)
@@ -260,7 +266,8 @@ export default function App() {
   const [authPassword, setAuthPassword] = useState("");
   const [authError, setAuthError] = useState("");
   const [authLoading, setAuthLoading] = useState(false);
-
+  const [isLocked, setIsLocked] = useState(false);
+  
   // Navigation & Global UI
   const [activeTab, setActiveTab] = useState("floor");
   const [searchQuery, setSearchQuery] = useState("");
@@ -501,7 +508,79 @@ export default function App() {
     roleLower === "site_owner" || roleLower === "setting_manager_dsl";
 
   const formatError = (err) => friendlyErrorMessage(err, profile?.role);
+// Restore & refresh persisted Supabase session on page reload
+  useEffect(() => {
+    if (!hasLiveEnv || typeof window === "undefined") return;
+    const raw = window.localStorage.getItem(SESSION_STORAGE_KEY);
+    if (!raw) return;
 
+    let cancelled = false;
+    (async () => {
+      try {
+        let saved = JSON.parse(raw);
+        if (!saved?.accessToken || !saved?.userId) return;
+
+        // Refresh token if expired or within 5 minutes of expiry
+        const nowSec = Math.floor(Date.now() / 1000);
+        if (saved.refreshToken && (!saved.expiresAt || saved.expiresAt - nowSec < 300)) {
+          const r = await fetch(`${supabaseUrl}/auth/v1/token?grant_type=refresh_token`, {
+            method: "POST",
+            headers: { apikey: supabaseAnonKey, "Content-Type": "application/json" },
+            body: JSON.stringify({ refresh_token: saved.refreshToken }),
+          });
+          if (!r.ok) {
+            window.localStorage.removeItem(SESSION_STORAGE_KEY);
+            return;
+          }
+          const refreshed = await r.json();
+          saved = {
+            accessToken: refreshed.access_token,
+            refreshToken: refreshed.refresh_token || saved.refreshToken,
+            expiresAt: Math.floor(Date.now() / 1000) + Number(refreshed.expires_in || 3600),
+            userId: refreshed.user?.id || saved.userId,
+            email: refreshed.user?.email || saved.email,
+          };
+          window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(saved));
+        }
+
+        const profileRows = await supabaseFetch(
+          `/rest/v1/profiles?id=eq.${saved.userId}&select=id,setting_id,full_name,role`,
+          {},
+          saved.accessToken
+        );
+        const nextProfile = Array.isArray(profileRows) ? profileRows[0] : null;
+        if (!cancelled && nextProfile?.setting_id) {
+          setSession(saved);
+          setProfile(nextProfile);
+          setInitialLoading(true);
+          await loadTenantData(saved, nextProfile);
+        }
+      } catch {
+        window.localStorage.removeItem(SESSION_STORAGE_KEY);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [hasLiveEnv]);
+
+  // Auto-lock shared tablet after 5 minutes of inactivity
+  useEffect(() => {
+    if (!session || isLocked) return;
+    let timer = setTimeout(() => setIsLocked(true), IDLE_LOCK_MS);
+    const resetTimer = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => setIsLocked(true), IDLE_LOCK_MS);
+    };
+    const events = ["pointerdown", "keydown", "touchstart", "scroll"];
+    events.forEach((ev) => window.addEventListener(ev, resetTimer, { passive: true }));
+    return () => {
+      clearTimeout(timer);
+      events.forEach((ev) => window.removeEventListener(ev, resetTimer));
+    };
+  }, [session, isLocked]);
+  
   // Authenticated Supabase Fetch Helper
   const supabaseFetch = async (path, options = {}, tokenOverride = null) => {
     const token = tokenOverride || session?.accessToken;
@@ -548,7 +627,45 @@ export default function App() {
       console.error("Audit log failed:", e);
     }
   };
-
+// Live Multi-Tablet Sync (Supabase Realtime)
+  const realtimeStatus = useFloorRealtime({
+    enabled: Boolean(hasLiveEnv && session?.accessToken && profile?.setting_id && !isLocked),
+    supabaseUrl,
+    supabaseAnonKey,
+    accessToken: session?.accessToken,
+    settingId: profile?.setting_id,
+    onTableChange: (table, eventType, record, oldRecord) => {
+      if (table === "child_attendance") {
+        setChildAttendance((prev) => applyRealtimeRow(prev, eventType, record, oldRecord));
+      } else if (table === "staff_attendance") {
+        setStaffAttendance((prev) => applyRealtimeRow(prev, eventType, record, oldRecord));
+      } else if (table === "sleep_logs") {
+        setSleepLogs((prev) => applyRealtimeRow(prev, eventType, record, oldRecord));
+      } else if (table === "sleep_checks") {
+        setSleepChecks((prev) => applyRealtimeRow(prev, eventType, record, oldRecord));
+      } else if (table === "medication_logs") {
+        setMedLogs((prev) => applyRealtimeRow(prev, eventType, record, oldRecord));
+      } else if (table === "roll_calls") {
+        if (record && !record.ended_at) {
+          setActiveRollCall(record);
+        } else if (record && record.ended_at) {
+          setActiveRollCall((curr) => (curr && curr.id === record.id ? null : curr));
+        }
+      } else if (table === "roll_call_entries") {
+        setRollCallEntries((prev) => {
+          if (!record || (activeRollCall && record.roll_call_id !== activeRollCall.id)) {
+            return prev;
+          }
+          const exists = prev.some((e) => e.child_id === record.child_id);
+          if (exists) {
+            return prev.map((e) => (e.child_id === record.child_id ? { ...e, ...record } : e));
+          }
+          return [...prev, record];
+        });
+      }
+    },
+    onFallbackPoll: () => loadTenantData(),
+  });
   // Keep sleep overdue timers fresh every 30s
   useEffect(() => {
     const id = setInterval(() => setNowTick(Date.now()), 30000);
@@ -701,11 +818,14 @@ export default function App() {
         setAuthError(data.error_description || data.msg || "Invalid email or password.");
         return;
       }
-      const nextSession = {
-        accessToken: data.access_token,
-        userId: data.user?.id,
-        email: data.user?.email,
-      };
+    const nextSession = {
+     accessToken: data.access_token,
+     refreshToken: data.refresh_token || null,
+     expiresAt: Math.floor(Date.now() / 1000) + Number(data.expires_in || 3600),
+     userId: data.user?.id,
+     email: data.user?.email,
+   };
+   window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(nextSession));
       const profileRows = await supabaseFetch(
         `/rest/v1/profiles?id=eq.${nextSession.userId}&select=id,setting_id,full_name,role`,
         {},
@@ -729,7 +849,11 @@ export default function App() {
   };
 
   // Sign Out / Lock
-  const handleLock = async () => {
+   const handleQuickLock = () => {
+    setIsLocked(true);
+  };
+
+  const handleFullLogout = async (reasonMsg = "") => {
     try {
       if (session?.accessToken && hasLiveEnv) {
         await fetch(`${supabaseUrl}/auth/v1/logout`, {
@@ -743,6 +867,8 @@ export default function App() {
     } catch (e) {
       console.error("Logout failed:", e);
     } finally {
+      window.localStorage.removeItem(SESSION_STORAGE_KEY);
+      setIsLocked(false);
       setSession(null);
       setProfile(null);
       setSettingInfo(null);
@@ -752,6 +878,7 @@ export default function App() {
       setChildAttendance([]);
       setStaffAttendance([]);
       setAuthPassword("");
+      if (reasonMsg) setAuthError(reasonMsg);
     }
   };
 
@@ -2186,7 +2313,17 @@ export default function App() {
       </div>
     );
   }
-
+ if (isLocked) {
+    return (
+      <StaffPinLock
+        userId={session.userId}
+        staffName={profile?.full_name || session.email}
+        settingName={settingInfo?.name}
+        onUnlock={() => setIsLocked(false)}
+        onFullLogout={handleFullLogout}
+      />
+    );
+  }
   // Main Authenticated Shell
   return (
     <div className="min-h-screen bg-[#F5F4F0] text-stone-900 font-sans pb-16">
@@ -2232,6 +2369,33 @@ export default function App() {
             >
               {activeRollCall ? "End roll call" : "Fire roll call"}
             </button>
+            <span
+              title="Multi-tablet live sync status"
+              className={
+                "inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-lg border text-xs font-medium " +
+                (realtimeStatus === "live"
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                  : realtimeStatus === "connecting"
+                  ? "border-amber-200 bg-amber-50 text-amber-800"
+                  : "border-stone-200 bg-stone-100 text-stone-600")
+              }
+            >
+              <span
+                className={
+                  "h-2 w-2 rounded-full " +
+                  (realtimeStatus === "live"
+                    ? "bg-emerald-600"
+                    : realtimeStatus === "connecting"
+                    ? "bg-amber-500 animate-pulse"
+                    : "bg-stone-400")
+                }
+              />
+              {realtimeStatus === "live"
+                ? "Live"
+                : realtimeStatus === "connecting"
+                ? "Connecting..."
+                : "Offline"}
+            </span>
             <button
               type="button"
               onClick={() => loadTenantData()}
@@ -2240,39 +2404,25 @@ export default function App() {
             >
               {syncing ? "Syncing..." : "Sync"}
             </button>
-            <button
+               <button
               type="button"
-              onClick={handleLock}
+              onClick={handleQuickLock}
               className="min-h-[44px] px-3 rounded-lg border border-stone-300 bg-white text-stone-700 text-sm font-medium hover:bg-stone-50"
             >
               Lock
             </button>
+            <button
+              type="button"
+              onClick={() => handleFullLogout()}
+              className="min-h-[44px] px-3 rounded-lg border border-stone-300 bg-white text-stone-600 text-sm font-medium hover:bg-stone-50"
+            >
+              Sign out
+            </button>
           </div>
         </div>
 
-        {/* Navigation Tabs */}
-        <nav aria-label="Primary sections" className="max-w-[1360px] mx-auto px-4 overflow-x-auto">
-          <div className="flex items-center gap-1 min-w-max">
-            {NAV_TABS.map((tab) => {
-              const isCurrent = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  aria-current={isCurrent ? "page" : undefined}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`min-h-[44px] px-3 text-sm font-medium whitespace-nowrap border-b-2 transition-colors ${
-                    isCurrent
-                      ? "border-[#0B5D44] text-[#0B5D44]"
-                      : "border-transparent text-stone-600 hover:text-stone-900"
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
-        </nav>
+        {/* Grouped Navigation Tabs */}
+        <GroupedNav activeTab={activeTab} onSelectTab={setActiveTab} />
       </header>
 
       <main className="max-w-[1360px] mx-auto px-4 py-6 space-y-6">
@@ -3554,78 +3704,6 @@ export default function App() {
                     </div>
                   )}
                 </section>
-{/* Staff on the Floor */}
-                <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-4">
-                  <h2 className="text-base font-semibold">Staff on the Floor</h2>
-                  {staffLoadError ? (
-                    <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-                      {staffLoadError}
-                    </div>
-                  ) : staffList.length === 0 ? (
-                    <p className="text-sm text-stone-500">No staff records found in the Single Central Record.</p>
-                  ) : (
-                    <div className="divide-y divide-stone-100">
-                      {staffList.map((st) => {
-                        const openRow = openStaffAttList.find((r) => r.staff_id === st.id);
-                        const currentRoom = openRow ? rooms.find((r) => r.id === openRow.room_id) : null;
-                        const selectedRoomId = staffRoomChoice[st.id] || st.room_id || rooms[0]?.id || "";
-                        const pfaOk = isPfaValid(st.pfa_expiry);
-                        return (
-                          <div key={st.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
-                            <div>
-                              <p className="text-sm font-semibold">{st.staff_name}</p>
-                              <p className="text-xs text-stone-500">
-                                {st.staff_role} · Qual: {st.qualification_level || "—"}
-                                {st.has_qts_eyps_eyts ? " · QTS/EYPS/EYTS" : ""}
-                                {" · "}
-                                <span className={pfaOk ? "text-emerald-700" : "text-red-700 font-medium"}>
-                                  PFA: {st.pfa_expiry || "None"}
-                                </span>
-                              </p>
-                            </div>
-                            <div className="flex flex-wrap items-center gap-2">
-                              {openRow ? (
-                                <>
-                                  <span className="text-xs bg-emerald-100 text-emerald-900 px-2.5 py-1 rounded-full">
-                                    In {currentRoom?.name || "setting"}
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleStaffSignOut(openRow, st.staff_name, false)}
-                                    className="min-h-[44px] px-3 rounded-lg border border-stone-300 text-sm font-medium hover:bg-stone-50"
-                                  >
-                                    Sign out
-                                  </button>
-                                </>
-                              ) : (
-                                <>
-                                  <select
-                                    value={selectedRoomId}
-                                    onChange={(e) =>
-                                      setStaffRoomChoice((prev) => ({ ...prev, [st.id]: e.target.value }))
-                                    }
-                                    className="min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white"
-                                  >
-                                    {rooms.map((r) => (
-                                      <option key={r.id} value={r.id}>{r.name}</option>
-                                    ))}
-                                  </select>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleStaffSignIn(st, selectedRoomId)}
-                                    className="min-h-[44px] px-3 rounded-lg bg-[#0B5D44] text-white text-sm font-medium hover:bg-[#094a36]"
-                                  >
-                                    Sign in
-                                  </button>
-                                </>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </section>
                 
                 {/* Staff Attendance Register */}
                 <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
@@ -4109,116 +4187,38 @@ export default function App() {
         </div>
       )}
 
-      {/* CHILD PROFILE, EDIT/ARCHIVE & MANAGER PIN RESET MODAL */}
+        {/* UNIFIED CHILD PROFILE MODAL */}
       {profileChild && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50 overflow-y-auto">
-          <div className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-xl space-y-4 my-8 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-start justify-between">
-              <div>
-                <h2 className="text-base font-semibold">
-                  {profileChild.first_name} {profileChild.last_name}
-                </h2>
-                <p className="text-xs text-stone-500">
-                  DOB: {profileChild.date_of_birth} · {calculateAgeInMonths(profileChild.date_of_birth) ?? "—"} months
-                </p>
-              </div>
-              <button type="button" onClick={() => setProfileChild(null)} className="text-sm text-stone-500 px-2 py-1">
-                Close
-              </button>
-            </div>
-
-            {editChildForm && (
-              <form onSubmit={handleUpdateChild} className="border-t border-stone-200 pt-4 space-y-3">
-                <h3 className="text-sm font-semibold">Edit child details</h3>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-medium mb-1">First name *</label>
-                    <input required value={editChildForm.firstName} onChange={(e) => setEditChildForm({ ...editChildForm, firstName: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium mb-1">Last name *</label>
-                    <input required value={editChildForm.lastName} onChange={(e) => setEditChildForm({ ...editChildForm, lastName: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-medium mb-1">Date of birth *</label>
-                    <input type="date" max={ukTodayISO()} required value={editChildForm.dob} onChange={(e) => setEditChildForm({ ...editChildForm, dob: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium mb-1">Room</label>
-                    <select value={editChildForm.roomId} onChange={(e) => setEditChildForm({ ...editChildForm, roomId: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white">
-                      <option value="">Unassigned</option>
-                      {rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-                    </select>
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium mb-1">Allergies</label>
-                  <input value={editChildForm.allergies} onChange={(e) => setEditChildForm({ ...editChildForm, allergies: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium mb-1">Authorised collectors (comma separated)</label>
-                  <input value={editChildForm.authorisedCollectorsText} onChange={(e) => setEditChildForm({ ...editChildForm, authorisedCollectorsText: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
-                </div>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <button type="submit" disabled={editChildBusy} className="min-h-[44px] px-4 rounded-lg bg-[#0B5D44] text-white text-sm font-medium">
-                    {editChildBusy ? "Saving..." : "Save child details"}
-                  </button>
-                  {isManagerOrDsl && (
-                    <button type="button" disabled={editChildBusy} onClick={handleArchiveChild} className="min-h-[44px] px-4 rounded-lg border border-red-300 text-red-800 text-sm font-medium hover:bg-red-50">
-                      Archive child
-                    </button>
-                  )}
-                </div>
-              </form>
-            )}
-
-            {isManagerOrDsl && (
-              <form onSubmit={handleResetPin} className="border-t border-stone-200 pt-4 space-y-3">
-                <h3 className="text-sm font-semibold">Set / reset collection PIN</h3>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label htmlFor="rp-1" className="block text-xs font-medium mb-1">New 4-digit PIN</label>
-                    <input
-                      id="rp-1"
-                      name="collection-pin"
-                      type="text"
-                      inputMode="numeric"
-                      pattern="[0-9]{4}"
-                      maxLength={4}
-                      autoComplete="one-time-code"
-                      value={newPin1}
-                      onChange={(e) => setNewPin1(e.target.value.replace(/\D/g, "").slice(0, 4))}
-                      className="pin-masked w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="rp-2" className="block text-xs font-medium mb-1">Confirm PIN</label>
-                    <input
-                      id="rp-2"
-                      name="collection-pin"
-                      type="text"
-                      inputMode="numeric"
-                      pattern="[0-9]{4}"
-                      maxLength={4}
-                      autoComplete="one-time-code"
-                      value={newPin2}
-                      onChange={(e) => setNewPin2(e.target.value.replace(/\D/g, "").slice(0, 4))}
-                      className="pin-masked w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm"
-                    />
-                  </div>
-                </div>
-                {pinError && <p className="text-sm text-red-700">{pinError}</p>}
-                <button type="submit" disabled={pinBusy} className="min-h-[44px] px-4 rounded-lg bg-[#0B5D44] text-white text-sm font-medium">
-                  {pinBusy ? "Saving..." : "Save new PIN"}
-                </button>
-              </form>
-            )}
-          </div>
-        </div>
+        <ChildProfileModal
+          child={profileChild}
+          rooms={rooms}
+          isSignedIn={Boolean(openChildAttMap[profileChild.id])}
+          childAttendance={childAttendance}
+          medConsents={medConsents}
+          medLogs={medLogs}
+          accidentReports={accidentReports}
+          sleepLogs={sleepLogs}
+          observations={observations}
+          ilpPlans={ilpPlans}
+          twoYearChecks={twoYearChecks}
+          safeguardingRecords={safeguardingRecords}
+          isManagerOrDsl={isManagerOrDsl}
+          isSiteOwnerOrDsl={isSiteOwnerOrDsl}
+          editChildForm={editChildForm}
+          setEditChildForm={setEditChildForm}
+          editChildBusy={editChildBusy}
+          onUpdateChild={handleUpdateChild}
+          onArchiveChild={handleArchiveChild}
+          newPin1={newPin1}
+          setNewPin1={setNewPin1}
+          newPin2={newPin2}
+          setNewPin2={setNewPin2}
+          pinError={pinError}
+          pinBusy={pinBusy}
+          onResetPin={handleResetPin}
+          onClose={() => setProfileChild(null)}
+        />
       )}
-
       {/* APDR DETAIL, EDIT & STAGE PROGRESSION MODAL */}
       {selectedApdr && apdrEditForm && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50 overflow-y-auto">
