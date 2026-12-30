@@ -4,6 +4,7 @@ import useFloorRealtime, { applyRealtimeRow } from "./hooks/useFloorRealtime";
 import GroupedNav from "./components/GroupedNav";
 import ChildProfileModal from "./components/ChildProfileModal";
 import FloorRiskBadges from "./components/FloorRiskBadges";
+import SettingsTab from "./components/SettingsTab";
 const SESSION_STORAGE_KEY = "apcare_session_v1";
 const IDLE_LOCK_MS = 5 * 60 * 1000; // 5 minutes
 
@@ -4023,10 +4024,24 @@ export default function App() {
                 </section>
               </div>
             )}
-          </>
+           {/* TAB 10: SETTINGS */}
+            {activeTab === "settings" && (
+              <SettingsTab
+                settingInfo={settingInfo}
+                setSettingInfo={setSettingInfo}
+                rooms={rooms}
+                setRooms={setRooms}
+                profile={profile}
+                isManagerOrDsl={isManagerOrDsl}
+                supabaseFetch={supabaseFetch}
+                appendAudit={appendAudit}
+                showToast={showToast}
+                formatError={formatError}
+              />
+            )}
+</>
         )}
       </main>
-
       {/* SAFER SLEEP CHECK MODAL */}
       {sleepCheckTarget && (() => {
         const scChild = childrenRoster.find((c) => c.id === sleepCheckTarget.child_id);
