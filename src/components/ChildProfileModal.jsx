@@ -1,10 +1,759 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 
 // ============================================================================
-// AP Care — Unified Child Profile Modal (Task 4.4)
-// Brings together Contacts, Health & Sleep, Learning & SEND, Safeguarding
-// (DSL/Owner only), and Edit/PIN management in one accessible tabbed view.
+// AP Care — Unified Child Profile Modal (Task 4.4 + Phase 1.2 EYFS para 3.99)
+// - Displays parents/carers, others with PR, who child lives with,
+//   priority-ordered emergency contacts, expected days, and structured collectors
+// - Shows a prominent "Missing emergency contact" warning when none exist
+// - Edit & PIN tab lets staff add, edit, reorder, and remove every contact entry
+// - Dates formatted in UK English (Europe/London): "30 Dec 2026" / "30 Dec 2026, 10:34"
+// - Self-contained: contact helpers and editor are included directly in this file
+//   so it compiles and previews cleanly without external relative imports.
 // ============================================================================
+
+const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri"];
+
+function makeKey(prefix) {
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function sortEmergencyContacts(list) {
+  const arr = Array.isArray(list) ? list : [];
+  return [...arr].sort((a, b) => {
+    const pa = Number.isFinite(Number(a?.priority)) ? Number(a.priority) : 999;
+    const pb = Number.isFinite(Number(b?.priority)) ? Number(b.priority) : 999;
+    return pa - pb;
+  });
+}
+
+function hasValidEmergencyContact(list) {
+  if (!Array.isArray(list) || list.length === 0) return false;
+  return list.some(
+    (ec) => Boolean(String(ec?.name || "").trim()) && Boolean(String(ec?.phone || "").trim())
+  );
+}
+
+/**
+ * Normalises a child database row into structured editor state.
+ * Preserves legacy guardian_name/guardian_phone and string authorised_collectors
+ * when newer JSONB columns are empty.
+ */
+function normalizeChildContacts(child) {
+  if (!child) {
+    return {
+      parents: [],
+      otherPr: [],
+      livesWith: "",
+      emergencyContacts: [],
+      expectedDays: [],
+      collectors: [],
+    };
+  }
+
+  const rawParents = Array.isArray(child.parents_details) ? child.parents_details : [];
+  let parents = rawParents.map((p) => ({
+    _key: makeKey("par"),
+    name: String(p?.name || ""),
+    phone: String(p?.phone || ""),
+    address: String(p?.address || ""),
+    parental_responsibility: p?.parental_responsibility !== false,
+  }));
+
+  if (parents.length === 0 && String(child.guardian_name || "").trim()) {
+    parents = [
+      {
+        _key: makeKey("par"),
+        name: String(child.guardian_name || ""),
+        phone: String(child.guardian_phone || ""),
+        address: "",
+        parental_responsibility: true,
+      },
+    ];
+  }
+
+  const rawOtherPr = Array.isArray(child.other_pr_contacts) ? child.other_pr_contacts : [];
+  const otherPr = rawOtherPr.map((p) => ({
+    _key: makeKey("opr"),
+    name: String(p?.name || ""),
+    relationship: String(p?.relationship || ""),
+    phone: String(p?.phone || ""),
+    address: String(p?.address || ""),
+  }));
+
+  const rawEc = sortEmergencyContacts(child.emergency_contacts);
+  const emergencyContacts = rawEc.map((ec, idx) => ({
+    _key: makeKey("ec"),
+    name: String(ec?.name || ""),
+    relationship: String(ec?.relationship || ""),
+    phone: String(ec?.phone || ""),
+    priority:
+      Number.isFinite(Number(ec?.priority)) && Number(ec.priority) > 0
+        ? Number(ec.priority)
+        : idx + 1,
+  }));
+
+  const rawStructuredCollectors = Array.isArray(child.authorised_collectors_structured)
+    ? child.authorised_collectors_structured
+    : [];
+  let collectors = rawStructuredCollectors.map((col) => ({
+    _key: makeKey("col"),
+    name: String(col?.name || ""),
+    relationship: String(col?.relationship || ""),
+    phone: String(col?.phone || ""),
+  }));
+
+  if (collectors.length === 0 && Array.isArray(child.authorised_collectors)) {
+    collectors = child.authorised_collectors
+      .map((name) => String(name || "").trim())
+      .filter(Boolean)
+      .map((name) => ({
+        _key: makeKey("col"),
+        name,
+        relationship: "",
+        phone: "",
+      }));
+  }
+
+  const expectedDays = Array.isArray(child.expected_days)
+    ? child.expected_days.filter((d) => WEEKDAYS.includes(d))
+    : [];
+
+  return {
+    parents,
+    otherPr,
+    livesWith: String(child.lives_with || ""),
+    emergencyContacts,
+    expectedDays,
+    collectors,
+  };
+}
+
+/**
+ * Produces a clean Supabase payload for public.children.
+ * Keeps legacy guardian_name, guardian_phone, and authorised_collectors string array
+ * in sync so sign_out_child_safe() continues to work without any breaking changes.
+ */
+function buildContactsPayload(state) {
+  const parents_details = (state?.parents || [])
+    .map((p) => ({
+      name: String(p.name || "").trim(),
+      phone: String(p.phone || "").trim(),
+      address: String(p.address || "").trim(),
+      parental_responsibility: Boolean(p.parental_responsibility),
+    }))
+    .filter((p) => p.name || p.phone || p.address);
+
+  const other_pr_contacts = (state?.otherPr || [])
+    .map((p) => ({
+      name: String(p.name || "").trim(),
+      relationship: String(p.relationship || "").trim(),
+      phone: String(p.phone || "").trim(),
+      address: String(p.address || "").trim(),
+    }))
+    .filter((p) => p.name || p.relationship || p.phone || p.address);
+
+  const emergency_contacts = (state?.emergencyContacts || [])
+    .map((ec) => ({
+      name: String(ec.name || "").trim(),
+      relationship: String(ec.relationship || "").trim(),
+      phone: String(ec.phone || "").trim(),
+    }))
+    .filter((ec) => ec.name || ec.relationship || ec.phone)
+    .map((ec, idx) => ({
+      ...ec,
+      priority: idx + 1,
+    }));
+
+  const authorised_collectors_structured = (state?.collectors || [])
+    .map((col) => ({
+      name: String(col.name || "").trim(),
+      relationship: String(col.relationship || "").trim(),
+      phone: String(col.phone || "").trim(),
+    }))
+    .filter((col) => col.name || col.relationship || col.phone);
+
+  const authorised_collectors = authorised_collectors_structured
+    .map((col) => col.name)
+    .filter((v, i, arr) => Boolean(v) && arr.indexOf(v) === i);
+
+  const expected_days = WEEKDAYS.filter((d) =>
+    Array.isArray(state?.expectedDays) ? state.expectedDays.includes(d) : false
+  );
+
+  const primaryParent = parents_details[0] || null;
+
+  return {
+    parents_details,
+    other_pr_contacts,
+    lives_with: String(state?.livesWith || "").trim() || null,
+    emergency_contacts,
+    expected_days,
+    authorised_collectors_structured,
+    authorised_collectors,
+    guardian_name: primaryParent ? primaryParent.name : null,
+    guardian_phone: primaryParent ? primaryParent.phone || null : null,
+  };
+}
+
+/**
+ * Inlined structured editor for EYFS para 3.99 child contacts & household details.
+ */
+function ChildContactsFields({
+  value,
+  onChange,
+  requireMinimums = false,
+  idPrefix = "cc",
+}) {
+  const state = value || {
+    parents: [],
+    otherPr: [],
+    livesWith: "",
+    emergencyContacts: [],
+    expectedDays: [],
+    collectors: [],
+  };
+
+  const update = (updater) => {
+    if (typeof onChange !== "function") return;
+    const next = typeof updater === "function" ? updater(state) : updater;
+    onChange(next);
+  };
+
+  const addParent = () => {
+    update((prev) => ({
+      ...prev,
+      parents: [
+        ...(prev.parents || []),
+        { _key: makeKey("par"), name: "", phone: "", address: "", parental_responsibility: true },
+      ],
+    }));
+  };
+
+  const updateParent = (idx, field, val) => {
+    update((prev) => ({
+      ...prev,
+      parents: (prev.parents || []).map((row, i) => (i === idx ? { ...row, [field]: val } : row)),
+    }));
+  };
+
+  const removeParent = (idx) => {
+    update((prev) => ({
+      ...prev,
+      parents: (prev.parents || []).filter((_, i) => i !== idx),
+    }));
+  };
+
+  const addOtherPr = () => {
+    update((prev) => ({
+      ...prev,
+      otherPr: [
+        ...(prev.otherPr || []),
+        { _key: makeKey("opr"), name: "", relationship: "", phone: "", address: "" },
+      ],
+    }));
+  };
+
+  const updateOtherPr = (idx, field, val) => {
+    update((prev) => ({
+      ...prev,
+      otherPr: (prev.otherPr || []).map((row, i) => (i === idx ? { ...row, [field]: val } : row)),
+    }));
+  };
+
+  const removeOtherPr = (idx) => {
+    update((prev) => ({
+      ...prev,
+      otherPr: (prev.otherPr || []).filter((_, i) => i !== idx),
+    }));
+  };
+
+  const addEmergencyContact = () => {
+    update((prev) => ({
+      ...prev,
+      emergencyContacts: [
+        ...(prev.emergencyContacts || []),
+        {
+          _key: makeKey("ec"),
+          name: "",
+          relationship: "",
+          phone: "",
+          priority: (prev.emergencyContacts || []).length + 1,
+        },
+      ],
+    }));
+  };
+
+  const updateEmergencyContact = (idx, field, val) => {
+    update((prev) => ({
+      ...prev,
+      emergencyContacts: (prev.emergencyContacts || []).map((row, i) =>
+        i === idx ? { ...row, [field]: val } : row
+      ),
+    }));
+  };
+
+  const moveEmergencyContact = (idx, direction) => {
+    update((prev) => {
+      const list = [...(prev.emergencyContacts || [])];
+      const target = idx + direction;
+      if (target < 0 || target >= list.length) return prev;
+      const tmp = list[idx];
+      list[idx] = list[target];
+      list[target] = tmp;
+      return {
+        ...prev,
+        emergencyContacts: list.map((ec, i) => ({ ...ec, priority: i + 1 })),
+      };
+    });
+  };
+
+  const removeEmergencyContact = (idx) => {
+    update((prev) => ({
+      ...prev,
+      emergencyContacts: (prev.emergencyContacts || [])
+        .filter((_, i) => i !== idx)
+        .map((ec, i) => ({ ...ec, priority: i + 1 })),
+    }));
+  };
+
+  const addCollector = () => {
+    update((prev) => ({
+      ...prev,
+      collectors: [
+        ...(prev.collectors || []),
+        { _key: makeKey("col"), name: "", relationship: "", phone: "" },
+      ],
+    }));
+  };
+
+  const updateCollector = (idx, field, val) => {
+    update((prev) => ({
+      ...prev,
+      collectors: (prev.collectors || []).map((row, i) =>
+        i === idx ? { ...row, [field]: val } : row
+      ),
+    }));
+  };
+
+  const removeCollector = (idx) => {
+    update((prev) => ({
+      ...prev,
+      collectors: (prev.collectors || []).filter((_, i) => i !== idx),
+    }));
+  };
+
+  const toggleDay = (day) => {
+    update((prev) => {
+      const current = Array.isArray(prev.expectedDays) ? prev.expectedDays : [];
+      const next = current.includes(day)
+        ? current.filter((d) => d !== day)
+        : WEEKDAYS.filter((d) => d === day || current.includes(d));
+      return { ...prev, expectedDays: next };
+    });
+  };
+
+  const hasAnyEmergency = hasValidEmergencyContact(state.emergencyContacts);
+
+  return (
+    <div className="space-y-4">
+      {/* 1. Expected Attendance Days */}
+      <div className="rounded-xl border border-stone-200 bg-white p-3.5 space-y-2">
+        <span className="block text-sm font-semibold text-stone-900">
+          Expected attendance days
+        </span>
+        <div className="flex flex-wrap gap-2">
+          {WEEKDAYS.map((day) => {
+            const active = (state.expectedDays || []).includes(day);
+            return (
+              <button
+                key={day}
+                type="button"
+                aria-pressed={active}
+                onClick={() => toggleDay(day)}
+                className={
+                  "min-h-[44px] px-4 rounded-lg text-sm font-medium border transition-colors " +
+                  (active
+                    ? "bg-[#0B5D44] text-white border-[#0B5D44]"
+                    : "bg-stone-50 text-stone-700 border-stone-300 hover:bg-stone-100")
+                }
+              >
+                {day}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 2. Parents / Carers & Household */}
+      <div className="rounded-xl border border-stone-200 bg-white p-3.5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-stone-900">
+              Parents / Carers (EYFS para 3.99)
+            </h3>
+            <p className="text-xs text-stone-500">
+              Add every parent or carer with their address, phone, and parental responsibility status.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={addParent}
+            className="min-h-[44px] px-3 rounded-lg border border-[#0B5D44] text-[#0B5D44] text-xs font-semibold hover:bg-emerald-50"
+          >
+            + Add parent / carer
+          </button>
+        </div>
+
+        {(state.parents || []).length === 0 ? (
+          <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2.5">
+            No parent or carer added yet.
+          </p>
+        ) : (
+          <div className="space-y-3">
+            {(state.parents || []).map((p, idx) => (
+              <div
+                key={p._key || idx}
+                className="rounded-lg border border-stone-200 bg-stone-50 p-3 space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-stone-700">
+                    Parent / Carer {idx + 1}
+                    {idx === 0 && requireMinimums ? " (Primary *)" : ""}
+                  </span>
+                  {(!requireMinimums || (state.parents || []).length > 1) && (
+                    <button
+                      type="button"
+                      onClick={() => removeParent(idx)}
+                      className="min-h-[44px] px-2.5 rounded-lg text-xs font-medium text-red-700 hover:bg-red-50"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label
+                      htmlFor={`${idPrefix}-par-name-${idx}`}
+                      className="block text-xs font-medium text-stone-700 mb-1"
+                    >
+                      Full name {idx === 0 && requireMinimums ? "*" : ""}
+                    </label>
+                    <input
+                      id={`${idPrefix}-par-name-${idx}`}
+                      required={requireMinimums && idx === 0}
+                      value={p.name}
+                      onChange={(e) => updateParent(idx, "name", e.target.value)}
+                      placeholder="e.g. Sarah Pendleton"
+                      className="w-full min-h-[44px] rounded-lg border border-stone-300 bg-white px-3 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor={`${idPrefix}-par-phone-${idx}`}
+                      className="block text-xs font-medium text-stone-700 mb-1"
+                    >
+                      Phone number {idx === 0 && requireMinimums ? "*" : ""}
+                    </label>
+                    <input
+                      id={`${idPrefix}-par-phone-${idx}`}
+                      type="tel"
+                      required={requireMinimums && idx === 0}
+                      value={p.phone}
+                      onChange={(e) => updateParent(idx, "phone", e.target.value)}
+                      placeholder="e.g. 07700 900123"
+                      className="w-full min-h-[44px] rounded-lg border border-stone-300 bg-white px-3 text-sm"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label
+                    htmlFor={`${idPrefix}-par-addr-${idx}`}
+                    className="block text-xs font-medium text-stone-700 mb-1"
+                  >
+                    Home address {idx === 0 && requireMinimums ? "*" : ""}
+                  </label>
+                  <input
+                    id={`${idPrefix}-par-addr-${idx}`}
+                    required={requireMinimums && idx === 0}
+                    value={p.address}
+                    onChange={(e) => updateParent(idx, "address", e.target.value)}
+                    placeholder="Street, town, postcode"
+                    className="w-full min-h-[44px] rounded-lg border border-stone-300 bg-white px-3 text-sm"
+                  />
+                </div>
+                <label className="flex items-center gap-2 min-h-[36px] text-xs font-medium text-stone-800">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(p.parental_responsibility)}
+                    onChange={(e) =>
+                      updateParent(idx, "parental_responsibility", e.target.checked)
+                    }
+                  />
+                  Holds Parental Responsibility (PR)
+                </label>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="pt-1">
+          <label
+            htmlFor={`${idPrefix}-lives-with`}
+            className="block text-xs font-medium text-stone-700 mb-1"
+          >
+            Who the child normally lives with {requireMinimums ? "*" : ""}
+          </label>
+          <input
+            id={`${idPrefix}-lives-with`}
+            required={requireMinimums}
+            value={state.livesWith}
+            onChange={(e) => update((prev) => ({ ...prev, livesWith: e.target.value }))}
+            placeholder="e.g. Both parents / Mother / Shared care"
+            className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm"
+          />
+        </div>
+      </div>
+
+      {/* 3. Anyone Else with Parental Responsibility */}
+      <div className="rounded-xl border border-stone-200 bg-white p-3.5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-stone-900">
+              Anyone else with parental responsibility
+            </h3>
+            <p className="text-xs text-stone-500">
+              Optional — e.g. special guardian, non-resident parent, or local authority contact.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={addOtherPr}
+            className="min-h-[44px] px-3 rounded-lg border border-stone-300 text-stone-800 text-xs font-semibold hover:bg-stone-50"
+          >
+            + Add person with PR
+          </button>
+        </div>
+
+        {(state.otherPr || []).length === 0 ? (
+          <p className="text-xs text-stone-500">No other person with parental responsibility recorded.</p>
+        ) : (
+          <div className="space-y-3">
+            {(state.otherPr || []).map((p, idx) => (
+              <div
+                key={p._key || idx}
+                className="rounded-lg border border-stone-200 bg-stone-50 p-3 space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-stone-700">
+                    Other PR Holder {idx + 1}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => removeOtherPr(idx)}
+                    className="min-h-[44px] px-2.5 rounded-lg text-xs font-medium text-red-700 hover:bg-red-50"
+                  >
+                    Remove
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <input
+                    placeholder="Full name"
+                    value={p.name}
+                    onChange={(e) => updateOtherPr(idx, "name", e.target.value)}
+                    className="min-h-[44px] rounded-lg border border-stone-300 bg-white px-3 text-sm"
+                  />
+                  <input
+                    placeholder="Relationship"
+                    value={p.relationship}
+                    onChange={(e) => updateOtherPr(idx, "relationship", e.target.value)}
+                    className="min-h-[44px] rounded-lg border border-stone-300 bg-white px-3 text-sm"
+                  />
+                  <input
+                    type="tel"
+                    placeholder="Phone"
+                    value={p.phone}
+                    onChange={(e) => updateOtherPr(idx, "phone", e.target.value)}
+                    className="min-h-[44px] rounded-lg border border-stone-300 bg-white px-3 text-sm"
+                  />
+                </div>
+                <input
+                  placeholder="Address (optional)"
+                  value={p.address}
+                  onChange={(e) => updateOtherPr(idx, "address", e.target.value)}
+                  className="w-full min-h-[44px] rounded-lg border border-stone-300 bg-white px-3 text-sm"
+                />
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* 4. Emergency Contacts (Priority Order) */}
+      <div className="rounded-xl border border-stone-200 bg-white p-3.5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-stone-900">
+              Emergency Contacts — Priority Order {requireMinimums ? "(min 2 required)" : ""}
+            </h3>
+            <p className="text-xs text-stone-500">
+              Use Up / Down to set who staff should call first in an emergency.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={addEmergencyContact}
+            className="min-h-[44px] px-3 rounded-lg border border-[#0B5D44] text-[#0B5D44] text-xs font-semibold hover:bg-emerald-50"
+          >
+            + Add emergency contact
+          </button>
+        </div>
+
+        {!hasAnyEmergency && (
+          <div className="rounded-lg border-2 border-[#B42318] bg-red-50 p-2.5 text-xs font-semibold text-red-900">
+            Missing emergency contact — add at least one emergency contact with a name and phone number.
+          </div>
+        )}
+
+        {(state.emergencyContacts || []).length === 0 ? (
+          <p className="text-xs text-stone-500">No emergency contacts recorded.</p>
+        ) : (
+          <div className="space-y-2.5">
+            {(state.emergencyContacts || []).map((ec, idx) => (
+              <div
+                key={ec._key || idx}
+                className="rounded-lg border border-stone-200 bg-stone-50 p-3 space-y-2"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-stone-200 text-stone-800">
+                    Priority {idx + 1}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      onClick={() => moveEmergencyContact(idx, -1)}
+                      aria-label={`Move emergency contact ${idx + 1} up`}
+                      className="min-h-[44px] px-2.5 rounded-lg border border-stone-300 bg-white text-xs font-medium disabled:opacity-40"
+                    >
+                      Up
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === (state.emergencyContacts || []).length - 1}
+                      onClick={() => moveEmergencyContact(idx, 1)}
+                      aria-label={`Move emergency contact ${idx + 1} down`}
+                      className="min-h-[44px] px-2.5 rounded-lg border border-stone-300 bg-white text-xs font-medium disabled:opacity-40"
+                    >
+                      Down
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => removeEmergencyContact(idx)}
+                      className="min-h-[44px] px-2.5 rounded-lg text-xs font-medium text-red-700 hover:bg-red-50"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <input
+                    required={requireMinimums && idx < 2}
+                    placeholder={`Contact ${idx + 1} name${requireMinimums && idx < 2 ? " *" : ""}`}
+                    value={ec.name}
+                    onChange={(e) => updateEmergencyContact(idx, "name", e.target.value)}
+                    className="min-h-[44px] rounded-lg border border-stone-300 bg-white px-3 text-sm"
+                  />
+                  <input
+                    placeholder="Relationship"
+                    value={ec.relationship}
+                    onChange={(e) => updateEmergencyContact(idx, "relationship", e.target.value)}
+                    className="min-h-[44px] rounded-lg border border-stone-300 bg-white px-3 text-sm"
+                  />
+                  <input
+                    type="tel"
+                    required={requireMinimums && idx < 2}
+                    placeholder={`Phone${requireMinimums && idx < 2 ? " *" : ""}`}
+                    value={ec.phone}
+                    onChange={(e) => updateEmergencyContact(idx, "phone", e.target.value)}
+                    className="min-h-[44px] rounded-lg border border-stone-300 bg-white px-3 text-sm"
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* 5. Authorised Collectors (Separate Entries) */}
+      <div className="rounded-xl border border-stone-200 bg-white p-3.5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-stone-900">
+              Authorised Collectors
+            </h3>
+            <p className="text-xs text-stone-500">
+              People permitted to collect this child (used for sign-out checks).
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={addCollector}
+            className="min-h-[44px] px-3 rounded-lg border border-[#0B5D44] text-[#0B5D44] text-xs font-semibold hover:bg-emerald-50"
+          >
+            + Add collector
+          </button>
+        </div>
+
+        {(state.collectors || []).length === 0 ? (
+          <p className="text-xs text-stone-500">No authorised collectors listed.</p>
+        ) : (
+          <div className="space-y-2.5">
+            {(state.collectors || []).map((col, idx) => (
+              <div
+                key={col._key || idx}
+                className="rounded-lg border border-stone-200 bg-stone-50 p-3 space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-stone-700">
+                    Collector {idx + 1}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => removeCollector(idx)}
+                    className="min-h-[44px] px-2.5 rounded-lg text-xs font-medium text-red-700 hover:bg-red-50"
+                  >
+                    Remove
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <input
+                    placeholder="Full name"
+                    value={col.name}
+                    onChange={(e) => updateCollector(idx, "name", e.target.value)}
+                    className="min-h-[44px] rounded-lg border border-stone-300 bg-white px-3 text-sm"
+                  />
+                  <input
+                    placeholder="Relationship"
+                    value={col.relationship}
+                    onChange={(e) => updateCollector(idx, "relationship", e.target.value)}
+                    className="min-h-[44px] rounded-lg border border-stone-300 bg-white px-3 text-sm"
+                  />
+                  <input
+                    type="tel"
+                    placeholder="Phone"
+                    value={col.phone}
+                    onChange={(e) => updateCollector(idx, "phone", e.target.value)}
+                    className="min-h-[44px] rounded-lg border border-stone-300 bg-white px-3 text-sm"
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
 
 function ukTodayISO() {
   try {
@@ -31,26 +780,50 @@ function calculateAgeInMonths(dob) {
   return months;
 }
 
+function formatDateUK(value) {
+  if (!value) return "—";
+  const str = String(value).trim();
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(str) ? new Date(`${str}T12:00:00Z`) : new Date(str);
+  if (Number.isNaN(d.getTime())) return str;
+  try {
+    return new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Europe/London",
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    }).format(d);
+  } catch {
+    return str;
+  }
+}
+
 function formatDateTimeUK(value) {
   if (!value) return "—";
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return String(value);
   try {
-    return new Intl.DateTimeFormat("en-GB", {
+    const datePart = new Intl.DateTimeFormat("en-GB", {
       timeZone: "Europe/London",
-      day: "2-digit",
+      day: "numeric",
       month: "short",
       year: "numeric",
+    }).format(d);
+    const timePart = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Europe/London",
       hour: "2-digit",
       minute: "2-digit",
       hour12: false,
     }).format(d);
+    return `${datePart}, ${timePart}`;
   } catch {
     return d.toISOString();
   }
 }
 
-// Safe sample data used ONLY when previewed standalone outside src/App.jsx
+function cleanTel(phone) {
+  return String(phone || "").replace(/[^\d+]/g, "");
+}
+
 const PREVIEW_SAMPLE_CHILD = {
   id: "preview-child-1",
   first_name: "Arthur",
@@ -60,22 +833,14 @@ const PREVIEW_SAMPLE_CHILD = {
   allergies: "Dairy (mild rash)",
   weaning_stage: "Family foods (choking-safe prep)",
   expected_days: ["Mon", "Tue", "Wed"],
-  guardian_name: "Claire Pendleton",
+  guardian_name: "Test Guardian Sarah",
   guardian_phone: "07700 900123",
   lives_with: "Both parents",
-  parents_details: [
-    {
-      name: "Claire Pendleton",
-      address: "14 Oakwood Lane, Durham, DH1 2AB",
-      phone: "07700 900123",
-      parental_responsibility: true,
-    },
-  ],
-  emergency_contacts: [
-    { name: "David Pendleton", phone: "07700 900456", relationship: "Father" },
-    { name: "Margaret Smith", phone: "07700 900789", relationship: "Grandmother" },
-  ],
-  authorised_collectors: ["Claire Pendleton", "David Pendleton", "Margaret Smith"],
+  parents_details: [],
+  other_pr_contacts: [],
+  emergency_contacts: [],
+  authorised_collectors: ["Test Guardian Sarah"],
+  authorised_collectors_structured: [],
 };
 
 const PREVIEW_SAMPLE_ROOMS = [
@@ -124,10 +889,27 @@ export default function ChildProfileModal({
     dob: activeChild.date_of_birth || "",
     roomId: activeChild.room_id || "",
     allergies: activeChild.allergies || "",
-    authorisedCollectorsText: Array.isArray(activeChild.authorised_collectors)
-      ? activeChild.authorised_collectors.join(", ")
-      : "",
   }));
+
+  const [editContacts, setEditContacts] = useState(() =>
+    normalizeChildContacts(activeChild)
+  );
+
+  // Keep structured contacts form synced when switching children or after saving
+  useEffect(() => {
+    setEditContacts(normalizeChildContacts(activeChild));
+  }, [
+    activeChild.id,
+    activeChild.parents_details,
+    activeChild.other_pr_contacts,
+    activeChild.lives_with,
+    activeChild.emergency_contacts,
+    activeChild.expected_days,
+    activeChild.authorised_collectors_structured,
+    activeChild.authorised_collectors,
+    activeChild.guardian_name,
+    activeChild.guardian_phone,
+  ]);
 
   const currentEditForm = editChildForm || localEditForm;
   const updateEditForm = setEditChildForm || setLocalEditForm;
@@ -152,7 +934,18 @@ export default function ChildProfileModal({
       "."
     ).toUpperCase();
 
-  // Filter all records for this specific child
+  // Normalised display data for Overview (preserves legacy fields seamlessly)
+  const displayContacts = useMemo(
+    () => normalizeChildContacts(activeChild),
+    [activeChild]
+  );
+  const parentsList = displayContacts.parents;
+  const otherPrList = displayContacts.otherPr;
+  const emergencyList = sortEmergencyContacts(displayContacts.emergencyContacts);
+  const collectorsList = displayContacts.collectors;
+  const expectedDaysList = displayContacts.expectedDays;
+  const missingEmergencyContact = !hasValidEmergencyContact(emergencyList);
+
   const recentAttendance = useMemo(
     () =>
       (childAttendance || [])
@@ -217,19 +1010,6 @@ export default function ChildProfileModal({
     );
   }, [safeguardingRecords, childIdStr, childInitials, isSiteOwnerOrDsl]);
 
-  const parentsList = Array.isArray(activeChild.parents_details)
-    ? activeChild.parents_details
-    : [];
-  const emergencyList = Array.isArray(activeChild.emergency_contacts)
-    ? activeChild.emergency_contacts
-    : [];
-  const collectorsList = Array.isArray(activeChild.authorised_collectors)
-    ? activeChild.authorised_collectors
-    : [];
-  const expectedDaysList = Array.isArray(activeChild.expected_days)
-    ? activeChild.expected_days
-    : [];
-
   const tabs = [
     { id: "overview", label: "Overview & Contacts" },
     {
@@ -262,8 +1042,9 @@ export default function ChildProfileModal({
   };
 
   const handleFormSubmit = (e) => {
+    const contactPayload = buildContactsPayload(editContacts);
     if (typeof onUpdateChild === "function") {
-      onUpdateChild(e);
+      onUpdateChild(e, contactPayload);
     } else {
       e.preventDefault();
     }
@@ -302,7 +1083,7 @@ export default function ChildProfileModal({
                 {activeChild.first_name} {activeChild.last_name}
               </h2>
               <p className="text-xs text-stone-500 mt-0.5">
-                DOB: {activeChild.date_of_birth || "—"} ·{" "}
+                DOB: {formatDateUK(activeChild.date_of_birth)} ·{" "}
                 {ageMonths !== null ? ageMonths + " months" : "Age unknown"} ·{" "}
                 {roomObj ? roomObj.name : "Unassigned room"}
               </p>
@@ -337,6 +1118,15 @@ export default function ChildProfileModal({
                 No known allergies
               </span>
             )}
+            {missingEmergencyContact && (
+              <button
+                type="button"
+                onClick={() => setActiveSubTab("edit")}
+                className="min-h-[32px] text-xs font-semibold px-2.5 py-1 rounded-full bg-[#B42318] text-white hover:bg-red-800"
+              >
+                Missing emergency contact
+              </button>
+            )}
             {activeChild.weaning_stage && (
               <span className="text-xs px-2.5 py-1 rounded-full bg-sky-100 text-sky-900">
                 Eating: {activeChild.weaning_stage}
@@ -357,7 +1147,7 @@ export default function ChildProfileModal({
                     aria-current={isCurrent ? "page" : undefined}
                     onClick={() => setActiveSubTab(tab.id)}
                     className={
-                      "min-h-[40px] px-3 rounded-lg text-xs font-semibold whitespace-nowrap border transition-colors " +
+                      "min-h-[44px] px-3 rounded-lg text-xs font-semibold whitespace-nowrap border transition-colors " +
                       (isCurrent
                         ? isSg
                           ? "bg-[#B42318] text-white border-[#B42318]"
@@ -435,20 +1225,25 @@ export default function ChildProfileModal({
                   <strong>Normally lives with:</strong>{" "}
                   {activeChild.lives_with || "Not recorded"}
                 </p>
+
                 {parentsList.length > 0 ? (
                   <div className="space-y-2">
                     {parentsList.map((p, idx) => (
                       <div
-                        key={idx}
+                        key={p._key || idx}
                         className="rounded-lg bg-stone-50 border border-stone-200 p-3 text-xs space-y-1"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="font-semibold text-stone-900">
-                            {p.name || "Parent / Carer"}
+                            {p.name || "Parent / Carer " + (idx + 1)}
                           </span>
-                          {p.parental_responsibility && (
+                          {p.parental_responsibility ? (
                             <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 font-medium">
                               Parental Responsibility
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-full bg-stone-200 text-stone-700 font-medium">
+                              No PR recorded
                             </span>
                           )}
                         </div>
@@ -458,8 +1253,8 @@ export default function ChildProfileModal({
                         {p.phone && (
                           <p>
                             <a
-                              href={"tel:" + String(p.phone).replace(/\s+/g, "")}
-                              className="text-[#0B5D44] font-semibold underline"
+                              href={"tel:" + cleanTel(p.phone)}
+                              className="inline-flex items-center min-h-[36px] text-[#0B5D44] font-semibold underline"
                             >
                               Call {p.phone}
                             </a>
@@ -469,54 +1264,102 @@ export default function ChildProfileModal({
                     ))}
                   </div>
                 ) : (
-                  <div className="rounded-lg bg-stone-50 border border-stone-200 p-3 text-xs space-y-1">
-                    <p className="font-semibold text-stone-900">
-                      {activeChild.guardian_name || "No primary guardian listed"}
-                    </p>
-                    {activeChild.guardian_phone && (
-                      <p>
-                        <a
-                          href={
-                            "tel:" +
-                            String(activeChild.guardian_phone).replace(/\s+/g, "")
-                          }
-                          className="text-[#0B5D44] font-semibold underline"
-                        >
-                          Call {activeChild.guardian_phone}
-                        </a>
-                      </p>
-                    )}
+                  <p className="text-xs text-stone-500">
+                    No parent or carer recorded yet.
+                  </p>
+                )}
+
+                {otherPrList.length > 0 && (
+                  <div className="border-t border-stone-100 pt-2.5 space-y-2">
+                    <h4 className="text-xs font-semibold text-stone-700">
+                      Others with Parental Responsibility ({otherPrList.length})
+                    </h4>
+                    {otherPrList.map((p, idx) => (
+                      <div
+                        key={p._key || idx}
+                        className="rounded-lg bg-stone-50 border border-stone-200 p-3 text-xs space-y-1"
+                      >
+                        <p className="font-semibold text-stone-900">
+                          {p.name || "PR Holder " + (idx + 1)}
+                          {p.relationship ? (
+                            <span className="font-normal text-stone-500">
+                              {" · " + p.relationship}
+                            </span>
+                          ) : null}
+                        </p>
+                        {p.address && <p className="text-stone-600">{p.address}</p>}
+                        {p.phone && (
+                          <p>
+                            <a
+                              href={"tel:" + cleanTel(p.phone)}
+                              className="inline-flex items-center min-h-[36px] text-[#0B5D44] font-semibold underline"
+                            >
+                              Call {p.phone}
+                            </a>
+                          </p>
+                        )}
+                      </div>
+                    ))}
                   </div>
                 )}
               </section>
 
               {/* Emergency Contacts */}
-              <section className="rounded-xl bg-white border border-stone-200 p-4 space-y-2.5">
-                <h3 className="text-sm font-semibold text-stone-900">
-                  Emergency Contacts ({emergencyList.length})
-                </h3>
-                {emergencyList.length === 0 ? (
-                  <p className="text-xs text-stone-500">
-                    No emergency contacts recorded yet.
-                  </p>
+              <section
+                className={
+                  "rounded-xl bg-white p-4 space-y-2.5 " +
+                  (missingEmergencyContact
+                    ? "border-2 border-[#B42318]"
+                    : "border border-stone-200")
+                }
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-stone-900">
+                    Emergency Contacts ({emergencyList.length})
+                  </h3>
+                  {missingEmergencyContact && (
+                    <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-red-100 text-red-900">
+                      Missing emergency contact
+                    </span>
+                  )}
+                </div>
+
+                {missingEmergencyContact ? (
+                  <div className="rounded-lg bg-red-50 border border-red-200 p-3 text-xs text-red-900 flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      <strong>Missing emergency contact.</strong> Please add at least one emergency contact with a phone number.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setActiveSubTab("edit")}
+                      className="min-h-[44px] px-3 rounded-lg bg-[#B42318] text-white font-semibold"
+                    >
+                      Add in Edit &amp; PIN
+                    </button>
+                  </div>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     {emergencyList.map((ec, idx) => (
                       <div
-                        key={idx}
+                        key={ec._key || idx}
                         className="rounded-lg bg-stone-50 border border-stone-200 p-3 text-xs space-y-1"
                       >
-                        <p className="font-semibold text-stone-900">
-                          {ec.name || "Contact " + (idx + 1)}
-                        </p>
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="font-semibold text-stone-900">
+                            {ec.name || "Contact " + (idx + 1)}
+                          </p>
+                          <span className="px-2 py-0.5 rounded-full bg-stone-200 text-stone-800 font-medium">
+                            Priority {idx + 1}
+                          </span>
+                        </div>
                         {ec.relationship && (
                           <p className="text-stone-500">{ec.relationship}</p>
                         )}
                         {ec.phone && (
                           <p>
                             <a
-                              href={"tel:" + String(ec.phone).replace(/\s+/g, "")}
-                              className="text-[#0B5D44] font-semibold underline"
+                              href={"tel:" + cleanTel(ec.phone)}
+                              className="inline-flex items-center min-h-[36px] text-[#0B5D44] font-semibold underline"
                             >
                               Call {ec.phone}
                             </a>
@@ -529,7 +1372,7 @@ export default function ChildProfileModal({
               </section>
 
               {/* Authorised Collectors */}
-              <section className="rounded-xl bg-white border border-stone-200 p-4 space-y-2">
+              <section className="rounded-xl bg-white border border-stone-200 p-4 space-y-2.5">
                 <h3 className="text-sm font-semibold text-stone-900">
                   Authorised Collectors ({collectorsList.length})
                 </h3>
@@ -538,14 +1381,29 @@ export default function ChildProfileModal({
                     No authorised collectors listed.
                   </p>
                 ) : (
-                  <div className="flex flex-wrap gap-1.5">
-                    {collectorsList.map((name, idx) => (
-                      <span
-                        key={idx}
-                        className="text-xs px-2.5 py-1 rounded-full bg-stone-100 text-stone-800 font-medium"
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {collectorsList.map((col, idx) => (
+                      <div
+                        key={col._key || idx}
+                        className="rounded-lg bg-stone-50 border border-stone-200 p-3 text-xs space-y-1"
                       >
-                        {name}
-                      </span>
+                        <p className="font-semibold text-stone-900">
+                          {col.name || "Collector " + (idx + 1)}
+                        </p>
+                        {col.relationship && (
+                          <p className="text-stone-500">{col.relationship}</p>
+                        )}
+                        {col.phone && (
+                          <p>
+                            <a
+                              href={"tel:" + cleanTel(col.phone)}
+                              className="inline-flex items-center min-h-[36px] text-[#0B5D44] font-semibold underline"
+                            >
+                              Call {col.phone}
+                            </a>
+                          </p>
+                        )}
+                      </div>
                     ))}
                   </div>
                 )}
@@ -556,7 +1414,6 @@ export default function ChildProfileModal({
           {/* TAB 2: HEALTH & SLEEP */}
           {activeSubTab === "health" && (
             <div className="space-y-4">
-              {/* Medication Consents */}
               <section className="rounded-xl bg-white border border-stone-200 p-4 space-y-2.5">
                 <h3 className="text-sm font-semibold text-stone-900">
                   Medication Consents ({childConsents.length})
@@ -577,7 +1434,7 @@ export default function ChildProfileModal({
                         </p>
                         <p className="text-stone-600">
                           Signed by: {c.signed_by_parent || "—"}
-                          {c.valid_to ? " · Valid to " + c.valid_to : ""}
+                          {c.valid_to ? " · Valid to " + formatDateUK(c.valid_to) : ""}
                           {c.min_interval_hours
                             ? " · Min interval " + c.min_interval_hours + "h"
                             : ""}
@@ -591,7 +1448,6 @@ export default function ChildProfileModal({
                 )}
               </section>
 
-              {/* Medication Doses */}
               <section className="rounded-xl bg-white border border-stone-200 p-4 space-y-2.5">
                 <h3 className="text-sm font-semibold text-stone-900">
                   Recent Medication Doses ({childDoses.length})
@@ -622,7 +1478,6 @@ export default function ChildProfileModal({
                 )}
               </section>
 
-              {/* Accidents & Incidents */}
               <section className="rounded-xl bg-white border border-stone-200 p-4 space-y-2.5">
                 <h3 className="text-sm font-semibold text-stone-900">
                   Accident &amp; Incident Reports ({childAccidents.length})
@@ -643,8 +1498,9 @@ export default function ChildProfileModal({
                             {a.incident_type || "Accident / Injury"}
                           </span>
                           <span className="text-stone-500">
-                            {a.accident_date || formatDateTimeUK(a.created_at)}
-                            {a.accident_time ? " " + a.accident_time : ""}
+                            {a.accident_date
+                              ? formatDateUK(a.accident_date) + (a.accident_time ? ", " + a.accident_time : "")
+                              : formatDateTimeUK(a.created_at)}
                           </span>
                         </div>
                         <p className="text-stone-700">
@@ -656,9 +1512,9 @@ export default function ChildProfileModal({
                         {a.serious_ofsted && (
                           <p className="text-red-800 font-semibold">
                             Serious Ofsted notification — Deadline:{" "}
-                            {a.ofsted_deadline || "14 days"}
+                            {a.ofsted_deadline ? formatDateUK(a.ofsted_deadline) : "14 days"}
                             {a.ofsted_notified_at
-                              ? " (Notified " + a.ofsted_notified_at + ")"
+                              ? " (Notified " + formatDateUK(a.ofsted_notified_at) + ")"
                               : " (Pending)"}
                           </p>
                         )}
@@ -668,7 +1524,6 @@ export default function ChildProfileModal({
                 )}
               </section>
 
-              {/* Recent Safer Sleep */}
               <section className="rounded-xl bg-white border border-stone-200 p-4 space-y-2.5">
                 <h3 className="text-sm font-semibold text-stone-900">
                   Recent Safer Sleep Sessions ({childSleeps.length})
@@ -712,7 +1567,6 @@ export default function ChildProfileModal({
           {/* TAB 3: LEARNING & SEND */}
           {activeSubTab === "learning" && (
             <div className="space-y-4">
-              {/* SEND & APDR Cycles */}
               <section className="rounded-xl bg-white border border-stone-200 p-4 space-y-2.5">
                 <h3 className="text-sm font-semibold text-stone-900">
                   SEND &amp; APDR Cycles ({childApdr.length})
@@ -748,7 +1602,7 @@ export default function ChildProfileModal({
                         )}
                         <p className="text-stone-500">
                           Lead: {p.responsible_lead || "—"}
-                          {p.review_date ? " · Review: " + p.review_date : ""}
+                          {p.review_date ? " · Review: " + formatDateUK(p.review_date) : ""}
                         </p>
                       </div>
                     ))}
@@ -756,7 +1610,6 @@ export default function ChildProfileModal({
                 )}
               </section>
 
-              {/* Two-Year Progress Checks */}
               <section className="rounded-xl bg-white border border-stone-200 p-4 space-y-2.5">
                 <h3 className="text-sm font-semibold text-stone-900">
                   Two-Year Progress Checks ({childTwoYear.length})
@@ -775,9 +1628,12 @@ export default function ChildProfileModal({
                           className="rounded-lg bg-stone-50 border border-stone-200 p-3 text-xs space-y-1"
                         >
                           <p className="font-semibold text-stone-900">
-                            Completed: {t.completed_date || formatDateTimeUK(t.created_at)}
+                            Completed:{" "}
+                            {t.completed_date
+                              ? formatDateUK(t.completed_date)
+                              : formatDateTimeUK(t.created_at)}
                             {t.health_visitor_date
-                              ? " · Health Visitor: " + t.health_visitor_date
+                              ? " · Health Visitor: " + formatDateUK(t.health_visitor_date)
                               : ""}
                           </p>
                           {(pa.communication_language || pa.communication) && (
@@ -798,7 +1654,6 @@ export default function ChildProfileModal({
                 )}
               </section>
 
-              {/* ITMP Observations & Home Voice */}
               <section className="rounded-xl bg-white border border-stone-200 p-4 space-y-2.5">
                 <h3 className="text-sm font-semibold text-stone-900">
                   Recent ITMP Observations &amp; Home Voice ({childObservations.length})
@@ -875,7 +1730,9 @@ export default function ChildProfileModal({
                           {rec.category || "Concern"} ({rec.status || "Open"})
                         </span>
                         <span className="text-stone-500">
-                          {rec.incident_date || formatDateTimeUK(rec.created_at)}
+                          {rec.incident_date
+                            ? formatDateUK(rec.incident_date)
+                            : formatDateTimeUK(rec.created_at)}
                         </span>
                       </div>
                       <p className="text-stone-800">{rec.chronology_note}</p>
@@ -900,124 +1757,117 @@ export default function ChildProfileModal({
           {activeSubTab === "edit" && (
             <div className="space-y-4">
               {currentEditForm && (
-                <form
-                  onSubmit={handleFormSubmit}
-                  className="rounded-xl bg-white border border-stone-200 p-4 space-y-3"
-                >
-                  <h3 className="text-sm font-semibold text-stone-900">
-                    Edit child details
-                  </h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <form onSubmit={handleFormSubmit} className="space-y-4">
+                  <div className="rounded-xl bg-white border border-stone-200 p-4 space-y-3">
+                    <h3 className="text-sm font-semibold text-stone-900">
+                      Core Child Details
+                    </h3>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-medium mb-1">
+                          First name *
+                        </label>
+                        <input
+                          required
+                          value={currentEditForm.firstName}
+                          onChange={(e) =>
+                            updateEditForm({
+                              ...currentEditForm,
+                              firstName: e.target.value,
+                            })
+                          }
+                          className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium mb-1">
+                          Last name *
+                        </label>
+                        <input
+                          required
+                          value={currentEditForm.lastName}
+                          onChange={(e) =>
+                            updateEditForm({
+                              ...currentEditForm,
+                              lastName: e.target.value,
+                            })
+                          }
+                          className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm"
+                        />
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-medium mb-1">
+                          Date of birth *
+                        </label>
+                        <input
+                          type="date"
+                          max={ukTodayISO()}
+                          required
+                          value={currentEditForm.dob}
+                          onChange={(e) =>
+                            updateEditForm({
+                              ...currentEditForm,
+                              dob: e.target.value,
+                            })
+                          }
+                          className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium mb-1">
+                          Room
+                        </label>
+                        <select
+                          value={currentEditForm.roomId}
+                          onChange={(e) =>
+                            updateEditForm({
+                              ...currentEditForm,
+                              roomId: e.target.value,
+                            })
+                          }
+                          className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white"
+                        >
+                          <option value="">Unassigned</option>
+                          {activeRooms.map((r) => (
+                            <option key={r.id} value={r.id}>
+                              {r.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
                     <div>
                       <label className="block text-xs font-medium mb-1">
-                        First name *
+                        Allergies
                       </label>
                       <input
-                        required
-                        value={currentEditForm.firstName}
+                        value={currentEditForm.allergies}
                         onChange={(e) =>
                           updateEditForm({
                             ...currentEditForm,
-                            firstName: e.target.value,
+                            allergies: e.target.value,
                           })
                         }
                         className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm"
                       />
                     </div>
-                    <div>
-                      <label className="block text-xs font-medium mb-1">
-                        Last name *
-                      </label>
-                      <input
-                        required
-                        value={currentEditForm.lastName}
-                        onChange={(e) =>
-                          updateEditForm({
-                            ...currentEditForm,
-                            lastName: e.target.value,
-                          })
-                        }
-                        className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm"
-                      />
-                    </div>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-medium mb-1">
-                        Date of birth *
-                      </label>
-                      <input
-                        type="date"
-                        max={ukTodayISO()}
-                        required
-                        value={currentEditForm.dob}
-                        onChange={(e) =>
-                          updateEditForm({
-                            ...currentEditForm,
-                            dob: e.target.value,
-                          })
-                        }
-                        className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium mb-1">
-                        Room
-                      </label>
-                      <select
-                        value={currentEditForm.roomId}
-                        onChange={(e) =>
-                          updateEditForm({
-                            ...currentEditForm,
-                            roomId: e.target.value,
-                          })
-                        }
-                        className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white"
-                      >
-                        <option value="">Unassigned</option>
-                        {activeRooms.map((r) => (
-                          <option key={r.id} value={r.id}>
-                            {r.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium mb-1">
-                      Allergies
-                    </label>
-                    <input
-                      value={currentEditForm.allergies}
-                      onChange={(e) =>
-                        updateEditForm({
-                          ...currentEditForm,
-                          allergies: e.target.value,
-                        })
-                      }
-                      className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium mb-1">
-                      Authorised collectors (comma separated)
-                    </label>
-                    <input
-                      value={currentEditForm.authorisedCollectorsText}
-                      onChange={(e) =>
-                        updateEditForm({
-                          ...currentEditForm,
-                          authorisedCollectorsText: e.target.value,
-                        })
-                      }
-                      className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm"
-                    />
-                  </div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+
+                  {/* Structured EYFS para 3.99 Contacts & Household Editor */}
+                  <ChildContactsFields
+                    value={editContacts}
+                    onChange={setEditContacts}
+                    requireMinimums={false}
+                    idPrefix="edit"
+                  />
+
+                  <div className="rounded-xl bg-white border border-stone-200 p-4 flex flex-wrap items-center justify-between gap-2">
                     <button
                       type="submit"
                       disabled={editChildBusy}
-                      className="min-h-[44px] px-4 rounded-lg bg-[#0B5D44] text-white text-sm font-medium"
+                      className="min-h-[44px] px-5 rounded-lg bg-[#0B5D44] text-white text-sm font-medium hover:bg-[#094a36] disabled:opacity-50"
                     >
                       {editChildBusy ? "Saving..." : "Save child details"}
                     </button>
@@ -1039,7 +1889,7 @@ export default function ChildProfileModal({
                         <button
                           type="button"
                           onClick={() => setConfirmArchive(false)}
-                          className="min-h-[38px] px-3 rounded-lg border border-stone-300 text-xs"
+                          className="min-h-[44px] px-3 rounded-lg border border-stone-300 text-xs"
                         >
                           Cancel
                         </button>
@@ -1051,7 +1901,7 @@ export default function ChildProfileModal({
                               onArchiveChild();
                             }
                           }}
-                          className="min-h-[38px] px-3 rounded-lg bg-[#B42318] text-white text-xs font-medium"
+                          className="min-h-[44px] px-3 rounded-lg bg-[#B42318] text-white text-xs font-medium"
                         >
                           Confirm archive
                         </button>
