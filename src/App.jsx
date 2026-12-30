@@ -4039,7 +4039,9 @@ export default function App() {
                 formatError={formatError}
               />
             )}
-
+</>
+        )}
+      </main>
       {/* SAFER SLEEP CHECK MODAL */}
       {sleepCheckTarget && (() => {
         const scChild = childrenRoster.find((c) => c.id === sleepCheckTarget.child_id);
