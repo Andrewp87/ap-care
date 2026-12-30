@@ -5,6 +5,8 @@ import GroupedNav from "./components/GroupedNav";
 import ChildProfileModal from "./components/ChildProfileModal";
 import FloorRiskBadges from "./components/FloorRiskBadges";
 import SettingsTab from "./components/SettingsTab";
+import ParentPortalShell from "./components/ParentPortalShell";
+import ScrManagerSection from "./components/ScrManagerSection";
 const SESSION_STORAGE_KEY = "apcare_session_v1";
 const IDLE_LOCK_MS = 5 * 60 * 1000; // 5 minutes
 
@@ -281,6 +283,7 @@ export default function App() {
   const [rooms, setRooms] = useState([]);
   const [childrenRoster, setChildrenRoster] = useState([]);
   const [staffList, setStaffList] = useState([]);
+  const [floorPfaList, setFloorPfaList] = useState([]);
   const [staffLoadError, setStaffLoadError] = useState("");
   const [childAttendance, setChildAttendance] = useState([]);
   const [staffAttendance, setStaffAttendance] = useState([]);
@@ -741,18 +744,36 @@ export default function App() {
         supabaseFetch(`/rest/v1/messages?setting_id=eq.${settingId}&order=created_at.desc&limit=100`, {}, tok).catch(() => []),
       ]);
 
-      try {
-        const scrRows = await supabaseFetch(
-          `/rest/v1/scr_entries?setting_id=eq.${settingId}&order=staff_name.asc`,
-          {},
+       try {
+        const activeRoleLower = String(activeProfile.role || "").toLowerCase();
+        const canReadScr =
+          activeRoleLower === "site_owner" ||
+          activeRoleLower === "setting_manager_dsl" ||
+          activeRoleLower === "manager";
+        if (canReadScr) {
+          const scrRows = await supabaseFetch(
+            "/rest/v1/scr_entries?setting_id=eq." +
+              settingId +
+              "&order=archived.asc,staff_name.asc",
+            {},
+            tok
+          );
+          setStaffList(Array.isArray(scrRows) ? scrRows : []);
+        } else {
+          setStaffList([]);
+        }
+        const pfaRows = await supabaseFetch(
+          "/rest/v1/rpc/get_floor_pfa_status",
+          { method: "POST" },
           tok
-        );
-        setStaffList(Array.isArray(scrRows) ? scrRows : []);
+        ).catch(() => []);
+        setFloorPfaList(Array.isArray(pfaRows) ? pfaRows : []);
         setStaffLoadError("");
       } catch (e) {
         console.error("Failed to load scr_entries:", e);
         setStaffList([]);
-        setStaffLoadError("Couldn't load staff – tap Sync to retry.");
+        setFloorPfaList([]);
+        setStaffLoadError("SCR unavailable");
       }
 
       if (Array.isArray(settingsRows) && settingsRows[0]) setSettingInfo(settingsRows[0]);
@@ -794,6 +815,16 @@ export default function App() {
     } finally {
       setSyncing(false);
       setInitialLoading(false);
+    }
+  };
+const refreshFloorPfaStatus = async () => {
+    try {
+      const pfaRows = await supabaseFetch("/rest/v1/rpc/get_floor_pfa_status", {
+        method: "POST",
+      });
+      setFloorPfaList(Array.isArray(pfaRows) ? pfaRows : []);
+    } catch (e) {
+      console.error("Failed to refresh floor PFA status:", e);
     }
   };
 
@@ -910,10 +941,19 @@ export default function App() {
     [openStaffAttList]
   );
 
-  const hasSignedInPfaHolder = useMemo(() => {
+   const hasSignedInPfaHolder = useMemo(() => {
     const signedInIds = new Set(openStaffAttList.map((r) => r.staff_id));
-    return staffList.some((st) => signedInIds.has(st.id) && isPfaValid(st.pfa_expiry));
-  }, [openStaffAttList, staffList]);
+    if (floorPfaList.length > 0) {
+      return floorPfaList.some(
+        (st) =>
+          signedInIds.has(st.id) &&
+          (st.pfa_status === "valid" || st.pfa_status === "expiring_soon")
+      );
+    }
+    return staffList.some(
+      (st) => !st.archived && signedInIds.has(st.id) && isPfaValid(st.pfa_expiry)
+    );
+  }, [openStaffAttList, staffList, floorPfaList]);
 
   const sleepCheckIntervalMin = Number(settingInfo?.sleep_check_interval_minutes || 10);
 
@@ -2326,6 +2366,19 @@ export default function App() {
       />
     );
   }
+  if (roleLower === "parent") {
+    return (
+      <ParentPortalShell
+        session={session}
+        profile={profile}
+        settingInfo={settingInfo}
+        supabaseFetch={supabaseFetch}
+        onSignOut={() => handleFullLogout()}
+        showToast={showToast}
+        formatError={formatError}
+      />
+    );
+  }
   // Main Authenticated Shell
   return (
     <div className="min-h-screen bg-[#F5F4F0] text-stone-900 font-sans pb-16">
@@ -3644,73 +3697,24 @@ export default function App() {
             {/* TAB 7: STAFF & SCR + DSL SAFEGUARDING VAULT + AUDIT LOG */}
             {activeTab === "staff" && (
               <div className="space-y-6">
-                {/* Staff on the Floor (Sign In / Sign Out) */}
-                <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
-                  <h2 className="text-base font-semibold">Staff on the Floor</h2>
-                  {staffLoadError ? (
-                    <p className="text-sm text-red-700">Unable to load staff list ({staffLoadError}).</p>
-                  ) : staffList.length === 0 ? (
-                    <p className="text-sm text-stone-500">No staff found in the Single Central Record yet.</p>
-                  ) : (
-                    <div className="divide-y divide-stone-100">
-                      {staffList.map((st) => {
-                        const openAtt = openStaffAttList.find((r) => r.staff_id === st.id);
-                        const activeRoom = openAtt ? rooms.find((r) => r.id === openAtt.room_id) : null;
-                        const selectedRoomId = staffRoomChoice[st.id] || st.room_id || rooms[0]?.id || "";
-                        return (
-                          <div key={st.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
-                            <div>
-                              <p className="text-sm font-medium text-stone-900">
-                                {st.staff_name}{" "}
-                                <span className="text-xs font-normal text-stone-500">· {st.staff_role}</span>
-                              </p>
-                              <p className="text-xs text-stone-500">
-                                {openAtt
-                                  ? `Signed in to ${activeRoom?.name || "room"} since ${formatDateTimeUK(openAtt.signed_in_at)}`
-                                  : "Not signed in"}
-                                {st.supervised_only ? " · Supervised only (does not count alone in ratios)" : ""}
-                              </p>
-                            </div>
-                            {openAtt ? (
-                              <button
-                                type="button"
-                                onClick={() => handleStaffSignOut(openAtt, st.staff_name)}
-                                className="min-h-[44px] px-3 rounded-lg border border-stone-300 text-sm font-medium hover:bg-stone-50"
-                              >
-                                Sign out
-                              </button>
-                            ) : (
-                              <div className="flex items-center gap-2">
-                                <select
-                                  aria-label={`Room for ${st.staff_name}`}
-                                  value={selectedRoomId}
-                                  onChange={(e) =>
-                                    setStaffRoomChoice((prev) => ({ ...prev, [st.id]: e.target.value }))
-                                  }
-                                  className="min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white"
-                                >
-                                  {rooms.map((r) => (
-                                    <option key={r.id} value={r.id}>
-                                      {r.name}
-                                    </option>
-                                  ))}
-                                </select>
-                                <button
-                                  type="button"
-                                  disabled={!selectedRoomId}
-                                  onClick={() => handleStaffSignIn(st, selectedRoomId)}
-                                  className="min-h-[44px] px-3 rounded-lg bg-[#0B5D44] text-white text-sm font-medium hover:bg-[#094a36] disabled:opacity-50"
-                                >
-                                  Sign in
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </section>
+                <ScrManagerSection
+                  staffList={staffList}
+                  setStaffList={setStaffList}
+                  floorPfaList={floorPfaList}
+                  onRefreshFloorPfa={refreshFloorPfaStatus}
+                  rooms={rooms}
+                  openStaffAttList={openStaffAttList}
+                  staffRoomChoice={staffRoomChoice}
+                  setStaffRoomChoice={setStaffRoomChoice}
+                  onStaffSignIn={handleStaffSignIn}
+                  onStaffSignOut={handleStaffSignOut}
+                  profile={profile}
+                  isManagerOrDsl={isManagerOrDsl}
+                  supabaseFetch={supabaseFetch}
+                  appendAudit={appendAudit}
+                  showToast={showToast}
+                  formatError={formatError}
+                />
                 
                 {/* Staff Attendance Register */}
                 <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
