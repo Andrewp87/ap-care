@@ -2367,7 +2367,8 @@ export default function App() {
               className="min-h-[44px] px-3 rounded-lg border-2 border-[#B42318] bg-white text-[#B42318] text-sm font-semibold hover:bg-red-50"
             >
               {activeRollCall ? "End roll call" : "Fire roll call"}
-           <span
+            </button>
+            <span
               title="Multi-tablet live sync status"
               className={
                 "inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-lg border text-xs font-medium " +
