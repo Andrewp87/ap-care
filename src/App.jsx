@@ -6,6 +6,7 @@ import ChildProfileModal from "./components/ChildProfileModal";
 import FloorRiskBadges from "./components/FloorRiskBadges";
 import SettingsTab from "./components/SettingsTab";
 import ParentPortalShell from "./components/ParentPortalShell";
+import ScrManagerSection from "./components/ScrManagerSection";
 const SESSION_STORAGE_KEY = "apcare_session_v1";
 const IDLE_LOCK_MS = 5 * 60 * 1000; // 5 minutes
 
@@ -282,6 +283,7 @@ export default function App() {
   const [rooms, setRooms] = useState([]);
   const [childrenRoster, setChildrenRoster] = useState([]);
   const [staffList, setStaffList] = useState([]);
+  const [floorPfaList, setFloorPfaList] = useState([]);
   const [staffLoadError, setStaffLoadError] = useState("");
   const [childAttendance, setChildAttendance] = useState([]);
   const [staffAttendance, setStaffAttendance] = useState([]);
