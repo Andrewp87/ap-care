@@ -2403,7 +2403,6 @@ export default function App() {
             >
               {syncing ? "Syncing..." : "Sync"}
             </button>
-            </button>
                <button
               type="button"
               onClick={handleQuickLock}
