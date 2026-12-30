@@ -3,6 +3,7 @@ import StaffPinLock from "./components/StaffPinLock";
 import useFloorRealtime, { applyRealtimeRow } from "./hooks/useFloorRealtime";
 import GroupedNav from "./components/GroupedNav";
 import ChildProfileModal from "./components/ChildProfileModal";
+import FloorRiskBadges from "./components/FloorRiskBadges";
 const SESSION_STORAGE_KEY = "apcare_session_v1";
 const IDLE_LOCK_MS = 5 * 60 * 1000; // 5 minutes
 
