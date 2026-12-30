@@ -7,6 +7,10 @@ import FloorRiskBadges from "./components/FloorRiskBadges";
 import SettingsTab from "./components/SettingsTab";
 import ParentPortalShell from "./components/ParentPortalShell";
 import ScrManagerSection from "./components/ScrManagerSection";
+import ChildContactsFields, {
+  buildContactsPayload,
+  createEmptyContactsState,
+} from "./components/ChildContactsFields";
 const SESSION_STORAGE_KEY = "apcare_session_v1";
 const IDLE_LOCK_MS = 5 * 60 * 1000; // 5 minutes
 
@@ -47,6 +51,13 @@ const CHILDREN_SAFE_SELECT = [
   "authorised_collectors",
   "guardian_name",
   "guardian_phone",
+  "parents_details",
+  "lives_with",
+  "emergency_contacts",
+  "expected_days",
+  "weaning_stage",
+  "other_pr_contacts",
+  "authorised_collectors_structured",
   "archived",
   "created_at",
 ].join(",");
@@ -453,7 +464,8 @@ export default function App() {
   });
   const [enrolError, setEnrolError] = useState("");
   const [enrolBusy, setEnrolBusy] = useState(false);
-
+const [enrolContacts, setEnrolContacts] = useState(() => createEmptyContactsState(true));
+  
   // Medication Consent Form
   const [marConsentForm, setMarConsentForm] = useState({
     childId: "",
@@ -1135,7 +1147,7 @@ const refreshFloorPfaStatus = async () => {
   };
 
   // Enrol Child
-  const handleEnrolChild = async (e) => {
+   const handleEnrolChild = async (e) => {
     e.preventDefault();
     setEnrolError("");
     if (!enrolForm.firstName.trim() || !enrolForm.lastName.trim() || !enrolForm.dob || !enrolForm.roomId) {
@@ -1156,6 +1168,21 @@ const refreshFloorPfaStatus = async () => {
       setEnrolError("Please either tick 'No known allergies' or enter allergy / medical details.");
       return;
     }
+    const contactsPayload = buildContactsPayload(enrolContacts);
+    const primaryParent = contactsPayload.parents_details[0];
+    if (!primaryParent || !primaryParent.name || !primaryParent.phone || !primaryParent.address) {
+      setEnrolError("EYFS 2026 para 3.99 requires at least one parent/carer with name, phone, and address.");
+      return;
+    }
+    if (!contactsPayload.lives_with) {
+      setEnrolError("EYFS 2026 para 3.99 requires who the child normally lives with.");
+      return;
+    }
+    const validEmergencyCount = contactsPayload.emergency_contacts.filter((ec) => ec.name && ec.phone).length;
+    if (validEmergencyCount < 2) {
+      setEnrolError("EYFS 2026 para 3.99 requires at least two emergency contacts (name and phone for each).");
+      return;
+    }
     if (enrolForm.initialPin && !/^\d{4}$/.test(enrolForm.initialPin)) {
       setEnrolError("Initial PIN must be exactly 4 digits.");
       return;
@@ -1173,9 +1200,8 @@ const refreshFloorPfaStatus = async () => {
           date_of_birth: enrolForm.dob,
           room_id: enrolForm.roomId,
           allergies: allergyValue,
-          guardian_name: enrolForm.guardianName.trim() || null,
-          guardian_phone: enrolForm.guardianPhone.trim() || null,
-          authorised_collectors: enrolForm.guardianName.trim() ? [enrolForm.guardianName.trim()] : [],
+          ...(enrolForm.weaningStage ? { weaning_stage: enrolForm.weaningStage } : {}),
+          ...contactsPayload,
         }),
       });
       const childRow = Array.isArray(created) ? created[0] : null;
@@ -1188,19 +1214,22 @@ const refreshFloorPfaStatus = async () => {
       if (childRow) {
         setChildrenRoster((prev) => [...prev, childRow]);
       }
-      await appendAudit("Enrolment", `Enrolled ${enrolForm.firstName.trim()} ${enrolForm.lastName.trim()} (DOB ${enrolForm.dob})`);
-      setEnrolForm({
+      await appendAudit(
+        "Enrolment",
+        `Enrolled ${enrolForm.firstName.trim()} ${enrolForm.lastName.trim()} (DOB ${enrolForm.dob}, ${contactsPayload.emergency_contacts.length} emergency contacts)`
+      );
+      setEnrolForm((prev) => ({
+        ...prev,
         firstName: "",
         lastName: "",
         dob: "",
         roomId: "",
         noKnownAllergies: false,
         allergies: "",
-        guardianName: "",
-        guardianPhone: "",
         initialPin: "",
-      });
-      showToast("success", "Child enrolled.");
+      }));
+      setEnrolContacts(createEmptyContactsState(true));
+      showToast("success", "Child enrolled (EYFS 2026 para 3.99 compliant).");
     } catch (err) {
       console.error("Enrol failed:", err);
       setEnrolError(formatError(err));
@@ -1208,6 +1237,7 @@ const refreshFloorPfaStatus = async () => {
       setEnrolBusy(false);
     }
   };
+
 
   // Child Profile, Edit, Archive & PIN Reset
   const openChildProfile = (child) => {
@@ -1229,17 +1259,35 @@ const refreshFloorPfaStatus = async () => {
     setPinError("");
   };
 
-  const handleUpdateChild = async (e) => {
+  const handleUpdateChild = async (e, contactPayload = null) => {
     e.preventDefault();
     if (!profileChild || !editChildForm) return;
-    if (!editChildForm.firstName.trim() || !editChildForm.lastName.trim() || !editChildForm.dob) {
-      showToast("error", "First name, last name, and date of birth are required.");
-      return;
+    setEditChildBusy(true);
+    try {
+      const payload = {
+        first_name: editChildForm.firstName.trim(),
+        last_name: editChildForm.lastName.trim(),
+        date_of_birth: editChildForm.dob,
+        room_id: editChildForm.roomId || null,
+        allergies: editChildForm.allergies.trim() || "No known allergies",
+        ...(contactPayload || {}),
+      };
+      await supabaseFetch(`/rest/v1/children?id=eq.${profileChild.id}`, {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      });
+      const updated = { ...profileChild, ...payload };
+      setChildrenRoster((prev) => prev.map((c) => (c.id === profileChild.id ? updated : c)));
+      setProfileChild(updated);
+      await appendAudit("Enrolment", `Updated child record for ${payload.first_name} ${payload.last_name}`);
+      showToast("success", "Child details updated.");
+    } catch (err) {
+      console.error("Update child failed:", err);
+      showToast("error", formatError(err));
+    } finally {
+      setEditChildBusy(false);
     }
-    if (editChildForm.dob > ukTodayISO()) {
-      showToast("error", "Date of birth cannot be in the future.");
-      return;
-    }
+  };
     const collectors = editChildForm.authorisedCollectorsText
       .split(",")
       .map((s) => s.trim())
