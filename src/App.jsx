@@ -1,4 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import StaffPinLock from "./components/StaffPinLock";
+
+const SESSION_STORAGE_KEY = "apcare_session_v1";
+const IDLE_LOCK_MS = 5 * 60 * 1000; // 5 minutes
 
 // ============================================================================
 // AP Care — Complete Single-File Production Build (Priority 1 & 2 Complete)
@@ -260,7 +264,8 @@ export default function App() {
   const [authPassword, setAuthPassword] = useState("");
   const [authError, setAuthError] = useState("");
   const [authLoading, setAuthLoading] = useState(false);
-
+  const [isLocked, setIsLocked] = useState(false);
+  
   // Navigation & Global UI
   const [activeTab, setActiveTab] = useState("floor");
   const [searchQuery, setSearchQuery] = useState("");
@@ -501,7 +506,79 @@ export default function App() {
     roleLower === "site_owner" || roleLower === "setting_manager_dsl";
 
   const formatError = (err) => friendlyErrorMessage(err, profile?.role);
+// Restore & refresh persisted Supabase session on page reload
+  useEffect(() => {
+    if (!hasLiveEnv || typeof window === "undefined") return;
+    const raw = window.localStorage.getItem(SESSION_STORAGE_KEY);
+    if (!raw) return;
 
+    let cancelled = false;
+    (async () => {
+      try {
+        let saved = JSON.parse(raw);
+        if (!saved?.accessToken || !saved?.userId) return;
+
+        // Refresh token if expired or within 5 minutes of expiry
+        const nowSec = Math.floor(Date.now() / 1000);
+        if (saved.refreshToken && (!saved.expiresAt || saved.expiresAt - nowSec < 300)) {
+          const r = await fetch(`${supabaseUrl}/auth/v1/token?grant_type=refresh_token`, {
+            method: "POST",
+            headers: { apikey: supabaseAnonKey, "Content-Type": "application/json" },
+            body: JSON.stringify({ refresh_token: saved.refreshToken }),
+          });
+          if (!r.ok) {
+            window.localStorage.removeItem(SESSION_STORAGE_KEY);
+            return;
+          }
+          const refreshed = await r.json();
+          saved = {
+            accessToken: refreshed.access_token,
+            refreshToken: refreshed.refresh_token || saved.refreshToken,
+            expiresAt: Math.floor(Date.now() / 1000) + Number(refreshed.expires_in || 3600),
+            userId: refreshed.user?.id || saved.userId,
+            email: refreshed.user?.email || saved.email,
+          };
+          window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(saved));
+        }
+
+        const profileRows = await supabaseFetch(
+          `/rest/v1/profiles?id=eq.${saved.userId}&select=id,setting_id,full_name,role`,
+          {},
+          saved.accessToken
+        );
+        const nextProfile = Array.isArray(profileRows) ? profileRows[0] : null;
+        if (!cancelled && nextProfile?.setting_id) {
+          setSession(saved);
+          setProfile(nextProfile);
+          setInitialLoading(true);
+          await loadTenantData(saved, nextProfile);
+        }
+      } catch {
+        window.localStorage.removeItem(SESSION_STORAGE_KEY);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [hasLiveEnv]);
+
+  // Auto-lock shared tablet after 5 minutes of inactivity
+  useEffect(() => {
+    if (!session || isLocked) return;
+    let timer = setTimeout(() => setIsLocked(true), IDLE_LOCK_MS);
+    const resetTimer = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => setIsLocked(true), IDLE_LOCK_MS);
+    };
+    const events = ["pointerdown", "keydown", "touchstart", "scroll"];
+    events.forEach((ev) => window.addEventListener(ev, resetTimer, { passive: true }));
+    return () => {
+      clearTimeout(timer);
+      events.forEach((ev) => window.removeEventListener(ev, resetTimer));
+    };
+  }, [session, isLocked]);
+  
   // Authenticated Supabase Fetch Helper
   const supabaseFetch = async (path, options = {}, tokenOverride = null) => {
     const token = tokenOverride || session?.accessToken;
@@ -701,11 +778,14 @@ export default function App() {
         setAuthError(data.error_description || data.msg || "Invalid email or password.");
         return;
       }
-      const nextSession = {
-        accessToken: data.access_token,
-        userId: data.user?.id,
-        email: data.user?.email,
-      };
+    const nextSession = {
+     accessToken: data.access_token,
+     refreshToken: data.refresh_token || null,
+     expiresAt: Math.floor(Date.now() / 1000) + Number(data.expires_in || 3600),
+     userId: data.user?.id,
+     email: data.user?.email,
+   };
+   window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(nextSession));
       const profileRows = await supabaseFetch(
         `/rest/v1/profiles?id=eq.${nextSession.userId}&select=id,setting_id,full_name,role`,
         {},
@@ -729,7 +809,11 @@ export default function App() {
   };
 
   // Sign Out / Lock
-  const handleLock = async () => {
+   const handleQuickLock = () => {
+    setIsLocked(true);
+  };
+
+  const handleFullLogout = async (reasonMsg = "") => {
     try {
       if (session?.accessToken && hasLiveEnv) {
         await fetch(`${supabaseUrl}/auth/v1/logout`, {
@@ -743,6 +827,8 @@ export default function App() {
     } catch (e) {
       console.error("Logout failed:", e);
     } finally {
+      window.localStorage.removeItem(SESSION_STORAGE_KEY);
+      setIsLocked(false);
       setSession(null);
       setProfile(null);
       setSettingInfo(null);
@@ -752,6 +838,7 @@ export default function App() {
       setChildAttendance([]);
       setStaffAttendance([]);
       setAuthPassword("");
+      if (reasonMsg) setAuthError(reasonMsg);
     }
   };
 
@@ -2186,7 +2273,17 @@ export default function App() {
       </div>
     );
   }
-
+ if (isLocked) {
+    return (
+      <StaffPinLock
+        userId={session.userId}
+        staffName={profile?.full_name || session.email}
+        settingName={settingInfo?.name}
+        onUnlock={() => setIsLocked(false)}
+        onFullLogout={handleFullLogout}
+      />
+    );
+  }
   // Main Authenticated Shell
   return (
     <div className="min-h-screen bg-[#F5F4F0] text-stone-900 font-sans pb-16">
@@ -2232,20 +2329,19 @@ export default function App() {
             >
               {activeRollCall ? "End roll call" : "Fire roll call"}
             </button>
-            <button
+               <button
               type="button"
-              onClick={() => loadTenantData()}
-              disabled={syncing}
-              className="min-h-[44px] px-3 rounded-lg border border-stone-300 bg-white text-stone-700 text-sm font-medium hover:bg-stone-50"
-            >
-              {syncing ? "Syncing..." : "Sync"}
-            </button>
-            <button
-              type="button"
-              onClick={handleLock}
+              onClick={handleQuickLock}
               className="min-h-[44px] px-3 rounded-lg border border-stone-300 bg-white text-stone-700 text-sm font-medium hover:bg-stone-50"
             >
               Lock
+            </button>
+            <button
+              type="button"
+              onClick={() => handleFullLogout()}
+              className="min-h-[44px] px-3 rounded-lg border border-stone-300 bg-white text-stone-600 text-sm font-medium hover:bg-stone-50"
+            >
+              Sign out
             </button>
           </div>
         </div>
