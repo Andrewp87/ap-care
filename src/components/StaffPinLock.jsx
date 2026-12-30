@@ -13,12 +13,12 @@ return Array.from(new Uint8Array(hashBuffer))
 
 export function hasStaffPin(userId) {
 if (!userId || typeof window === "undefined") return false;
-return Boolean(window.localStorage.getItem(${PIN_STORAGE_PREFIX}${userId}));
+return Boolean(window.localStorage.getItem(PIN_STORAGE_PREFIX + userId));
 }
 
 export function clearStaffPin(userId) {
 if (!userId || typeof window === "undefined") return;
-window.localStorage.removeItem(${PIN_STORAGE_PREFIX}${userId});
+window.localStorage.removeItem(PIN_STORAGE_PREFIX + userId);
 }
 
 export default function StaffPinLock({
@@ -49,8 +49,8 @@ return;
 }
 setBusy(true);
 try {
-const hash = await sha256Hex(${userId}:${pin1});
-window.localStorage.setItem(${PIN_STORAGE_PREFIX}${userId}, hash);
+const hash = await sha256Hex(userId + ":" + pin1);
+window.localStorage.setItem(PIN_STORAGE_PREFIX + userId, hash);
 setPin1("");
 setPin2("");
 setMode("unlock");
@@ -70,8 +70,8 @@ return;
 }
 setBusy(true);
 try {
-const storedHash = window.localStorage.getItem(${PIN_STORAGE_PREFIX}${userId});
-const enteredHash = await sha256Hex(${userId}:${pin1});
+const storedHash = window.localStorage.getItem(PIN_STORAGE_PREFIX + userId);
+const enteredHash = await sha256Hex(userId + ":" + pin1);
 if (storedHash && enteredHash === storedHash) {
 setPin1("");
 setAttempts(0);
@@ -87,7 +87,11 @@ onFullLogout("Too many incorrect PIN attempts. Signed out for safety.");
 return;
 }
 setError(
-Incorrect PIN (${nextAttempts}/${MAX_PIN_ATTEMPTS} attempts before full sign-out).
+"Incorrect PIN (" +
+nextAttempts +
+"/" +
+MAX_PIN_ATTEMPTS +
+" attempts before full sign-out)."
 );
 } finally {
 setBusy(false);
@@ -96,7 +100,7 @@ setBusy(false);
 
 return (
 
-{.pin-masked { -webkit-text-security: disc; }}
+{".pin-masked { -webkit-text-security: disc; }"}
 
 
 
