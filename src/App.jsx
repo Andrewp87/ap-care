@@ -744,18 +744,36 @@ export default function App() {
         supabaseFetch(`/rest/v1/messages?setting_id=eq.${settingId}&order=created_at.desc&limit=100`, {}, tok).catch(() => []),
       ]);
 
-      try {
-        const scrRows = await supabaseFetch(
-          `/rest/v1/scr_entries?setting_id=eq.${settingId}&order=staff_name.asc`,
-          {},
+       try {
+        const activeRoleLower = String(activeProfile.role || "").toLowerCase();
+        const canReadScr =
+          activeRoleLower === "site_owner" ||
+          activeRoleLower === "setting_manager_dsl" ||
+          activeRoleLower === "manager";
+        if (canReadScr) {
+          const scrRows = await supabaseFetch(
+            "/rest/v1/scr_entries?setting_id=eq." +
+              settingId +
+              "&order=archived.asc,staff_name.asc",
+            {},
+            tok
+          );
+          setStaffList(Array.isArray(scrRows) ? scrRows : []);
+        } else {
+          setStaffList([]);
+        }
+        const pfaRows = await supabaseFetch(
+          "/rest/v1/rpc/get_floor_pfa_status",
+          { method: "POST" },
           tok
-        );
-        setStaffList(Array.isArray(scrRows) ? scrRows : []);
+        ).catch(() => []);
+        setFloorPfaList(Array.isArray(pfaRows) ? pfaRows : []);
         setStaffLoadError("");
       } catch (e) {
         console.error("Failed to load scr_entries:", e);
         setStaffList([]);
-        setStaffLoadError("Couldn't load staff – tap Sync to retry.");
+        setFloorPfaList([]);
+        setStaffLoadError("SCR unavailable");
       }
 
       if (Array.isArray(settingsRows) && settingsRows[0]) setSettingInfo(settingsRows[0]);
@@ -797,6 +815,16 @@ export default function App() {
     } finally {
       setSyncing(false);
       setInitialLoading(false);
+    }
+  };
+const refreshFloorPfaStatus = async () => {
+    try {
+      const pfaRows = await supabaseFetch("/rest/v1/rpc/get_floor_pfa_status", {
+        method: "POST",
+      });
+      setFloorPfaList(Array.isArray(pfaRows) ? pfaRows : []);
+    } catch (e) {
+      console.error("Failed to refresh floor PFA status:", e);
     }
   };
 
@@ -913,10 +941,19 @@ export default function App() {
     [openStaffAttList]
   );
 
-  const hasSignedInPfaHolder = useMemo(() => {
+   const hasSignedInPfaHolder = useMemo(() => {
     const signedInIds = new Set(openStaffAttList.map((r) => r.staff_id));
-    return staffList.some((st) => signedInIds.has(st.id) && isPfaValid(st.pfa_expiry));
-  }, [openStaffAttList, staffList]);
+    if (floorPfaList.length > 0) {
+      return floorPfaList.some(
+        (st) =>
+          signedInIds.has(st.id) &&
+          (st.pfa_status === "valid" || st.pfa_status === "expiring_soon")
+      );
+    }
+    return staffList.some(
+      (st) => !st.archived && signedInIds.has(st.id) && isPfaValid(st.pfa_expiry)
+    );
+  }, [openStaffAttList, staffList, floorPfaList]);
 
   const sleepCheckIntervalMin = Number(settingInfo?.sleep_check_interval_minutes || 10);
 
