@@ -1,7 +1,9 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
+import './index.css';
 import App from './App.jsx';
 
+window.__VITE_ENV__ = import.meta.env;
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <App />
