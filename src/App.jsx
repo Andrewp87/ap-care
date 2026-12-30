@@ -5,6 +5,7 @@ import GroupedNav from "./components/GroupedNav";
 import ChildProfileModal from "./components/ChildProfileModal";
 import FloorRiskBadges from "./components/FloorRiskBadges";
 import SettingsTab from "./components/SettingsTab";
+import ParentPortalShell from "./components/ParentPortalShell";
 const SESSION_STORAGE_KEY = "apcare_session_v1";
 const IDLE_LOCK_MS = 5 * 60 * 1000; // 5 minutes
 
@@ -2323,6 +2324,19 @@ export default function App() {
         settingName={settingInfo?.name}
         onUnlock={() => setIsLocked(false)}
         onFullLogout={handleFullLogout}
+      />
+    );
+  }
+  if (roleLower === "parent") {
+    return (
+      <ParentPortalShell
+        session={session}
+        profile={profile}
+        settingInfo={settingInfo}
+        supabaseFetch={supabaseFetch}
+        onSignOut={() => handleFullLogout()}
+        showToast={showToast}
+        formatError={formatError}
       />
     );
   }
