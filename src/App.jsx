@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import StaffPinLock from "./components/StaffPinLock";
 import useFloorRealtime, { applyRealtimeRow } from "./hooks/useFloorRealtime";
 import GroupedNav from "./components/GroupedNav";
+import ChildProfileModal from "./components/ChildProfileModal";
 const SESSION_STORAGE_KEY = "apcare_session_v1";
 const IDLE_LOCK_MS = 5 * 60 * 1000; // 5 minutes
 
@@ -4186,116 +4187,38 @@ export default function App() {
         </div>
       )}
 
-      {/* CHILD PROFILE, EDIT/ARCHIVE & MANAGER PIN RESET MODAL */}
+        {/* UNIFIED CHILD PROFILE MODAL */}
       {profileChild && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50 overflow-y-auto">
-          <div className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-xl space-y-4 my-8 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-start justify-between">
-              <div>
-                <h2 className="text-base font-semibold">
-                  {profileChild.first_name} {profileChild.last_name}
-                </h2>
-                <p className="text-xs text-stone-500">
-                  DOB: {profileChild.date_of_birth} · {calculateAgeInMonths(profileChild.date_of_birth) ?? "—"} months
-                </p>
-              </div>
-              <button type="button" onClick={() => setProfileChild(null)} className="text-sm text-stone-500 px-2 py-1">
-                Close
-              </button>
-            </div>
-
-            {editChildForm && (
-              <form onSubmit={handleUpdateChild} className="border-t border-stone-200 pt-4 space-y-3">
-                <h3 className="text-sm font-semibold">Edit child details</h3>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-medium mb-1">First name *</label>
-                    <input required value={editChildForm.firstName} onChange={(e) => setEditChildForm({ ...editChildForm, firstName: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium mb-1">Last name *</label>
-                    <input required value={editChildForm.lastName} onChange={(e) => setEditChildForm({ ...editChildForm, lastName: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-medium mb-1">Date of birth *</label>
-                    <input type="date" max={ukTodayISO()} required value={editChildForm.dob} onChange={(e) => setEditChildForm({ ...editChildForm, dob: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium mb-1">Room</label>
-                    <select value={editChildForm.roomId} onChange={(e) => setEditChildForm({ ...editChildForm, roomId: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white">
-                      <option value="">Unassigned</option>
-                      {rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-                    </select>
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium mb-1">Allergies</label>
-                  <input value={editChildForm.allergies} onChange={(e) => setEditChildForm({ ...editChildForm, allergies: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium mb-1">Authorised collectors (comma separated)</label>
-                  <input value={editChildForm.authorisedCollectorsText} onChange={(e) => setEditChildForm({ ...editChildForm, authorisedCollectorsText: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
-                </div>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <button type="submit" disabled={editChildBusy} className="min-h-[44px] px-4 rounded-lg bg-[#0B5D44] text-white text-sm font-medium">
-                    {editChildBusy ? "Saving..." : "Save child details"}
-                  </button>
-                  {isManagerOrDsl && (
-                    <button type="button" disabled={editChildBusy} onClick={handleArchiveChild} className="min-h-[44px] px-4 rounded-lg border border-red-300 text-red-800 text-sm font-medium hover:bg-red-50">
-                      Archive child
-                    </button>
-                  )}
-                </div>
-              </form>
-            )}
-
-            {isManagerOrDsl && (
-              <form onSubmit={handleResetPin} className="border-t border-stone-200 pt-4 space-y-3">
-                <h3 className="text-sm font-semibold">Set / reset collection PIN</h3>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label htmlFor="rp-1" className="block text-xs font-medium mb-1">New 4-digit PIN</label>
-                    <input
-                      id="rp-1"
-                      name="collection-pin"
-                      type="text"
-                      inputMode="numeric"
-                      pattern="[0-9]{4}"
-                      maxLength={4}
-                      autoComplete="one-time-code"
-                      value={newPin1}
-                      onChange={(e) => setNewPin1(e.target.value.replace(/\D/g, "").slice(0, 4))}
-                      className="pin-masked w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="rp-2" className="block text-xs font-medium mb-1">Confirm PIN</label>
-                    <input
-                      id="rp-2"
-                      name="collection-pin"
-                      type="text"
-                      inputMode="numeric"
-                      pattern="[0-9]{4}"
-                      maxLength={4}
-                      autoComplete="one-time-code"
-                      value={newPin2}
-                      onChange={(e) => setNewPin2(e.target.value.replace(/\D/g, "").slice(0, 4))}
-                      className="pin-masked w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm"
-                    />
-                  </div>
-                </div>
-                {pinError && <p className="text-sm text-red-700">{pinError}</p>}
-                <button type="submit" disabled={pinBusy} className="min-h-[44px] px-4 rounded-lg bg-[#0B5D44] text-white text-sm font-medium">
-                  {pinBusy ? "Saving..." : "Save new PIN"}
-                </button>
-              </form>
-            )}
-          </div>
-        </div>
+        <ChildProfileModal
+          child={profileChild}
+          rooms={rooms}
+          isSignedIn={Boolean(openChildAttMap[profileChild.id])}
+          childAttendance={childAttendance}
+          medConsents={medConsents}
+          medLogs={medLogs}
+          accidentReports={accidentReports}
+          sleepLogs={sleepLogs}
+          observations={observations}
+          ilpPlans={ilpPlans}
+          twoYearChecks={twoYearChecks}
+          safeguardingRecords={safeguardingRecords}
+          isManagerOrDsl={isManagerOrDsl}
+          isSiteOwnerOrDsl={isSiteOwnerOrDsl}
+          editChildForm={editChildForm}
+          setEditChildForm={setEditChildForm}
+          editChildBusy={editChildBusy}
+          onUpdateChild={handleUpdateChild}
+          onArchiveChild={handleArchiveChild}
+          newPin1={newPin1}
+          setNewPin1={setNewPin1}
+          newPin2={newPin2}
+          setNewPin2={setNewPin2}
+          pinError={pinError}
+          pinBusy={pinBusy}
+          onResetPin={handleResetPin}
+          onClose={() => setProfileChild(null)}
+        />
       )}
-
       {/* APDR DETAIL, EDIT & STAGE PROGRESSION MODAL */}
       {selectedApdr && apdrEditForm && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50 overflow-y-auto">
