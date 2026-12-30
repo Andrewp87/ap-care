@@ -217,6 +217,19 @@ function friendlyErrorMessage(err, userRole = "") {
   if (/failed to fetch|networkerror|load failed/i.test(msg)) {
     return "No connection – not saved. Check Wi-Fi and try again.";
   }
+
+  // Always surface intentional safety blocks raised by our Postgres RPCs (SQLSTATE P0001)
+  if (err?.body) {
+    try {
+      const parsed = JSON.parse(err.body);
+      if (parsed.code === "P0001" && parsed.message) {
+        return parsed.message;
+      }
+    } catch {
+      // fall through
+    }
+  }
+
   // Ground Rule #4: Show real DB/PostgREST error for site_owner & manager/DSL roles
   const role = String(userRole || "").toLowerCase();
   if (role === "site_owner" || role === "setting_manager_dsl" || role === "manager") {
