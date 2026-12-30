@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import StaffPinLock from "./components/StaffPinLock";
-
+import useFloorRealtime, { applyRealtimeRow } from "./hooks/useFloorRealtime";
 const SESSION_STORAGE_KEY = "apcare_session_v1";
 const IDLE_LOCK_MS = 5 * 60 * 1000; // 5 minutes
 
@@ -625,7 +625,45 @@ export default function App() {
       console.error("Audit log failed:", e);
     }
   };
-
+// Live Multi-Tablet Sync (Supabase Realtime)
+  const realtimeStatus = useFloorRealtime({
+    enabled: Boolean(hasLiveEnv && session?.accessToken && profile?.setting_id && !isLocked),
+    supabaseUrl,
+    supabaseAnonKey,
+    accessToken: session?.accessToken,
+    settingId: profile?.setting_id,
+    onTableChange: (table, eventType, record, oldRecord) => {
+      if (table === "child_attendance") {
+        setChildAttendance((prev) => applyRealtimeRow(prev, eventType, record, oldRecord));
+      } else if (table === "staff_attendance") {
+        setStaffAttendance((prev) => applyRealtimeRow(prev, eventType, record, oldRecord));
+      } else if (table === "sleep_logs") {
+        setSleepLogs((prev) => applyRealtimeRow(prev, eventType, record, oldRecord));
+      } else if (table === "sleep_checks") {
+        setSleepChecks((prev) => applyRealtimeRow(prev, eventType, record, oldRecord));
+      } else if (table === "medication_logs") {
+        setMedLogs((prev) => applyRealtimeRow(prev, eventType, record, oldRecord));
+      } else if (table === "roll_calls") {
+        if (record && !record.ended_at) {
+          setActiveRollCall(record);
+        } else if (record && record.ended_at) {
+          setActiveRollCall((curr) => (curr && curr.id === record.id ? null : curr));
+        }
+      } else if (table === "roll_call_entries") {
+        setRollCallEntries((prev) => {
+          if (!record || (activeRollCall && record.roll_call_id !== activeRollCall.id)) {
+            return prev;
+          }
+          const exists = prev.some((e) => e.child_id === record.child_id);
+          if (exists) {
+            return prev.map((e) => (e.child_id === record.child_id ? { ...e, ...record } : e));
+          }
+          return [...prev, record];
+        });
+      }
+    },
+    onFallbackPoll: () => loadTenantData(),
+  });
   // Keep sleep overdue timers fresh every 30s
   useEffect(() => {
     const id = setInterval(() => setNowTick(Date.now()), 30000);
@@ -2328,6 +2366,41 @@ export default function App() {
               className="min-h-[44px] px-3 rounded-lg border-2 border-[#B42318] bg-white text-[#B42318] text-sm font-semibold hover:bg-red-50"
             >
               {activeRollCall ? "End roll call" : "Fire roll call"}
+           <span
+              title="Multi-tablet live sync status"
+              className={
+                "inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-lg border text-xs font-medium " +
+                (realtimeStatus === "live"
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                  : realtimeStatus === "connecting"
+                  ? "border-amber-200 bg-amber-50 text-amber-800"
+                  : "border-stone-200 bg-stone-100 text-stone-600")
+              }
+            >
+              <span
+                className={
+                  "h-2 w-2 rounded-full " +
+                  (realtimeStatus === "live"
+                    ? "bg-emerald-600"
+                    : realtimeStatus === "connecting"
+                    ? "bg-amber-500 animate-pulse"
+                    : "bg-stone-400")
+                }
+              />
+              {realtimeStatus === "live"
+                ? "Live"
+                : realtimeStatus === "connecting"
+                ? "Connecting..."
+                : "Offline"}
+            </span>
+            <button
+              type="button"
+              onClick={() => loadTenantData()}
+              disabled={syncing}
+              className="min-h-[44px] px-3 rounded-lg border border-stone-300 bg-white text-stone-700 text-sm font-medium hover:bg-stone-50"
+            >
+              {syncing ? "Syncing..." : "Sync"}
+            </button>
             </button>
                <button
               type="button"
