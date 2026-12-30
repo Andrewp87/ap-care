@@ -3,6 +3,7 @@ import StaffPinLock from "./components/StaffPinLock";
 import useFloorRealtime, { applyRealtimeRow } from "./hooks/useFloorRealtime";
 import GroupedNav from "./components/GroupedNav";
 import ChildProfileModal from "./components/ChildProfileModal";
+import FloorRiskBadges from "./components/FloorRiskBadges";
 const SESSION_STORAGE_KEY = "apcare_session_v1";
 const IDLE_LOCK_MS = 5 * 60 * 1000; // 5 minutes
 
@@ -2678,11 +2679,16 @@ export default function App() {
                                             {AGE_BAND_LABELS[childBand]} ratio
                                           </span>
                                         )}
-                                        {hasAllergy && (
-                                          <span className="text-xs bg-amber-100 text-amber-900 px-2 py-0.5 rounded-full">
-                                            Allergy: {allergyText}
-                                          </span>
-                                        )}
+                                         <FloorRiskBadges
+                                          child={child}
+                                          medConsents={medConsents}
+                                          medLogs={medLogs}
+                                          safeguardingRecords={safeguardingRecords}
+                                          sleepLogs={sleepLogs}
+                                          isSiteOwnerOrDsl={isSiteOwnerOrDsl}
+                                          onOpenHealth={() => setActiveTab("health")}
+                                          onOpenProfile={openChildProfile}
+                                        />
                                       </div>
                                     </div>
                                     {isIn ? (
