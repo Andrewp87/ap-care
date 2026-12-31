@@ -1444,6 +1444,16 @@ export default function ChildProfileModal({
                         {c.reason && (
                           <p className="text-stone-600">Reason: {c.reason}</p>
                         )}
+                        {c.voided_at && (
+                          <p className="text-[#B42318] font-semibold">
+                            Voided ({formatDateTimeUK(c.voided_at)}): {c.void_reason || "No reason"}
+                          </p>
+                        )}
+                        {l.voided_at && (
+                          <p className="text-[#B42318] font-semibold">
+                            Voided ({formatDateTimeUK(l.voided_at)}): {l.void_reason || "No reason"}
+                          </p>
+                        )}
                       </div>
                     ))}
                   </div>
