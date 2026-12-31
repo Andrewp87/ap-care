@@ -7,6 +7,7 @@ import FloorRiskBadges from "./components/FloorRiskBadges";
 import SettingsTab from "./components/SettingsTab";
 import ParentPortalShell from "./components/ParentPortalShell";
 import SuggestedActivities from "./components/SuggestedActivities";
+import SaferSleepPanel from "./components/SaferSleepPanel";
 import ScrManagerSection from "./components/ScrManagerSection";
 import ChildContactsFields, {
   buildContactsPayload,
@@ -2804,159 +2805,21 @@ const refreshFloorPfaStatus = async () => {
                 )}
 
                 {/* Safer Sleep Panel */}
-                <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h2 className="text-base font-semibold">Safer Sleep Checks (EYFS 2026 para 3.86)</h2>
-                      <p className="text-xs text-stone-500">Check interval: every {sleepCheckIntervalMin} minutes</p>
-                    </div>
-                    <form onSubmit={handleStartSleep} className="flex flex-wrap gap-2">
-                      <select
-                        required
-                        value={sleepStartChildId}
-                        onChange={(e) => setSleepStartChildId(e.target.value)}
-                        className="min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white"
-                      >
-                        <option value="">Start sleep for signed-in child...</option>
-                        {childrenRoster
-                          .filter(
-                            (c) =>
-                              Boolean(openChildAttMap[c.id]) &&
-                              !sleepLogs.some((sl) => sl.child_id === c.id && sl.is_active !== false && !sl.ended_at)
-                          )
-                          .map((c) => (
-                            <option key={c.id} value={c.id}>
-                              {c.first_name} {c.last_name}
-                            </option>
-                          ))}
-                      </select>
-                      <input
-                        required
-                        placeholder="Cot ID * (e.g. Cot 1)"
-                        value={sleepStartCot}
-                        onChange={(e) => setSleepStartCot(e.target.value)}
-                        className="w-40 min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm"
-                      />
-                      <button type="submit" className="min-h-[44px] px-4 rounded-lg bg-[#0B5D44] text-white text-sm font-medium">
-                        Start sleep
-                      </button>
-                    </form>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3" data-tick={nowTick}>
-                    {sleepLogs.filter((s) => s.is_active !== false && !s.ended_at).length === 0 ? (
-                      <p className="text-sm text-stone-500">No children asleep right now.</p>
-                    ) : (
-                      sleepLogs
-                        .filter((s) => s.is_active !== false && !s.ended_at)
-                        .map((sl) => {
-                          const minsAgo = minutesSince(sl.last_check_at || sl.started_at || sl.created_at, nowTick);
-                          const isOverdue = minsAgo !== null && minsAgo >= sleepCheckIntervalMin;
-                          return (
-                            <div
-                              key={sl.id}
-                              className={`rounded-xl border p-3 flex flex-wrap items-center justify-between gap-2 ${
-                                isOverdue ? "border-2 border-[#B42318] bg-red-50" : "border-amber-200 bg-amber-50"
-                              }`}
-                            >
-                              <div>
-                                <p className="text-sm font-medium">{sl.child_label || "Child"}</p>
-                                <p className="text-xs text-stone-600">
-                                  {sl.cot_identifier || "Cot"} · Started {formatDateTimeUK(sl.started_at)}
-                                </p>
-                                <p className={`text-xs font-medium ${isOverdue ? "text-[#B42318]" : "text-stone-600"}`}>
-                                  {minsAgo !== null
-                                    ? `Last checked ${minsAgo} min ago${isOverdue ? " (OVERDUE)" : ""}`
-                                    : "Awaiting first check"}
-                                </p>
-                              </div>
-                              <div className="flex items-center gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setSleepCheckTarget(sl);
-                                    setSleepCheckForm({
-                                      position: "Back",
-                                      breathingNormal: false,
-                                      adultInRoomConfirmed: false,
-                                      cotEmptyConfirmed: false,
-                                      notes: "",
-                                    });
-                                  }}
-                                  className={`min-h-[44px] px-3 rounded-lg text-white text-xs font-medium ${
-                                    isOverdue ? "bg-[#B42318]" : "bg-[#B54708]"
-                                  }`}
-                                >
-                                  Log check
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleEndSleep(sl)}
-                                  className="min-h-[44px] px-3 rounded-lg border border-stone-300 bg-white text-stone-800 text-xs font-medium hover:bg-stone-50"
-                                >
-                                  Woke up
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })
-                    )}
-                  </div>
-
-                  {/* Sleep Logs History & Individual Checks */}
-                  <div className="border-t border-stone-200 pt-4 space-y-2">
-                    <h3 className="text-sm font-semibold">Recent Sleep Sessions &amp; Checks ({sleepLogs.length})</h3>
-                    {sleepLogs.length === 0 ? (
-                      <p className="text-xs text-stone-500">No sleep sessions recorded yet.</p>
-                    ) : (
-                      <div className="space-y-2">
-                        {sleepLogs.slice(0, 10).map((sl) => {
-                          const checksForLog = sleepChecks.filter((sc) => sc.sleep_log_id === sl.id);
-                          const isExpanded = expandedSleepId === sl.id;
-                          return (
-                            <div key={sl.id} className="rounded-xl border border-stone-200 p-3 text-xs space-y-2">
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <div>
-                                  <span className="font-semibold text-stone-900">{sl.child_label || "Child"}</span>
-                                  <span className="text-stone-500"> · {sl.cot_identifier || "Cot"} · Started {formatDateTimeUK(sl.started_at || sl.created_at)}</span>
-                                  {sl.ended_at && <span className="text-stone-500"> · Ended {formatDateTimeUK(sl.ended_at)}</span>}
-                                </div>
-                                <div className="flex items-center gap-2">
-                                  <span className={`px-2 py-0.5 rounded-full ${sl.is_active && !sl.ended_at ? "bg-amber-100 text-amber-900" : "bg-stone-100 text-stone-700"}`}>
-                                    {sl.is_active && !sl.ended_at ? "Asleep" : "Completed"}
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={() => setExpandedSleepId(isExpanded ? null : sl.id)}
-                                    className="text-[#0B5D44] font-medium underline"
-                                  >
-                                    {isExpanded ? "Hide" : `Checks (${checksForLog.length})`}
-                                  </button>
-                                </div>
-                              </div>
-                              {isExpanded && (
-                                <div className="border-t border-stone-100 pt-2 space-y-1.5">
-                                  {checksForLog.length === 0 ? (
-                                    <p className="text-stone-500">No individual checks logged for this session.</p>
-                                  ) : (
-                                    checksForLog.map((chk) => (
-                                      <div key={chk.id} className="rounded-lg bg-stone-50 p-2">
-                                        <strong>{formatDateTimeUK(chk.checked_at)}</strong> · {chk.position} · Breathing {chk.breathing_normal ? "normal" : "CONCERN"}
-                                        {chk.adult_in_room_confirmed ? " · Adult in room ✓" : ""}
-                                        {chk.cot_empty_confirmed ? " · Clear cot ✓" : ""}
-                                        {chk.notes ? ` · ${chk.notes}` : ""}
-                                      </div>
-                                    ))
-                                  )}
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                </section>
+                {/* Safer Sleep Panel (Phase 1.3 Modular) */}
+                <SaferSleepPanel
+                  childrenRoster={childrenRoster}
+                  openChildAttMap={openChildAttMap}
+                  sleepLogs={sleepLogs}
+                  setSleepLogs={setSleepLogs}
+                  sleepChecks={sleepChecks}
+                  setSleepChecks={setSleepChecks}
+                  sleepCheckIntervalMin={sleepCheckIntervalMin}
+                  profile={profile}
+                  supabaseFetch={supabaseFetch}
+                  appendAudit={appendAudit}
+                  showToast={showToast}
+                  formatError={formatError}
+                />
 
                 {/* Child Attendance Register */}
                 <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
@@ -4079,50 +3942,7 @@ const refreshFloorPfaStatus = async () => {
 </>
         )}
       </main>
-      {/* SAFER SLEEP CHECK MODAL */}
-      {sleepCheckTarget && (() => {
-        const scChild = childrenRoster.find((c) => c.id === sleepCheckTarget.child_id);
-        const scAgeMonths = calculateAgeInMonths(scChild?.date_of_birth);
-        return (
-          <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
-            <form onSubmit={handleLogSleepCheck} className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl space-y-4">
-              <div>
-                <h2 className="text-base font-semibold">Log safer sleep check — {sleepCheckTarget.child_label || "Child"}</h2>
-                {scAgeMonths !== null && <p className="text-xs text-stone-500">Child age: {scAgeMonths} months</p>}
-              </div>
-              <div>
-                <label htmlFor="sc-pos" className="block text-xs font-medium mb-1">Sleep position</label>
-                <select id="sc-pos" value={sleepCheckForm.position} onChange={(e) => setSleepCheckForm({ ...sleepCheckForm, position: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white">
-                  <option>Back</option>
-                  <option>Side</option>
-                  <option>Front – repositioned</option>
-                </select>
-              </div>
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={sleepCheckForm.breathingNormal} onChange={(e) => setSleepCheckForm({ ...sleepCheckForm, breathingNormal: e.target.checked })} />
-                Breathing normal (tick to confirm visually checked)
-              </label>
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={sleepCheckForm.adultInRoomConfirmed} onChange={(e) => setSleepCheckForm({ ...sleepCheckForm, adultInRoomConfirmed: e.target.checked })} />
-                Adult in room confirmed {scAgeMonths !== null && scAgeMonths < 6 ? "(REQUIRED — under 6m)" : "(required under 6m)"}
-              </label>
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={sleepCheckForm.cotEmptyConfirmed} onChange={(e) => setSleepCheckForm({ ...sleepCheckForm, cotEmptyConfirmed: e.target.checked })} />
-                Cot empty / clear cot confirmed {scAgeMonths !== null && scAgeMonths <= 12 ? "(REQUIRED — 12m & under)" : "(required 12m and under)"}
-              </label>
-              <div>
-                <label htmlFor="sc-notes" className="block text-xs font-medium mb-1">Notes (optional)</label>
-                <input id="sc-notes" value={sleepCheckForm.notes} onChange={(e) => setSleepCheckForm({ ...sleepCheckForm, notes: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
-              </div>
-              <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setSleepCheckTarget(null)} className="min-h-[44px] px-4 rounded-lg border border-stone-300 text-sm">Cancel</button>
-                <button type="submit" className="min-h-[44px] px-4 rounded-lg bg-[#B54708] text-white text-sm font-medium">Save check</button>
-              </div>
-            </form>
-          </div>
-        );
-      })()}
-
+      
       {/* SIGN-OUT MODAL */}
       {signOutChild && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
