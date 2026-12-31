@@ -1656,7 +1656,11 @@ const refreshFloorPfaStatus = async () => {
         setRollCallVisitors(
           visitorLogs
             .filter((v) => !v.signed_out_at)
-            .map((v) => (v.organisation ? `${v.visitor_name} (${v.organisation})` : v.visitor_name))
+            .map((v) => ({
+              name: v.organisation ? `${v.visitor_name} (${v.organisation})` : v.visitor_name,
+              accounted: false,
+            }))
+        );
         );
         await appendAudit(
           "Safety",
