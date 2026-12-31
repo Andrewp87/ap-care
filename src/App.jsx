@@ -4076,6 +4076,8 @@ const refreshFloorPfaStatus = async () => {
           medLogs={medLogs}
           accidentReports={accidentReports}
           sleepLogs={sleepLogs}
+          sleepChecks={sleepChecks}
+          sleepCheckIntervalMin={sleepCheckIntervalMin}
           observations={observations}
           ilpPlans={ilpPlans}
           twoYearChecks={twoYearChecks}
