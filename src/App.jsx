@@ -1288,39 +1288,7 @@ const refreshFloorPfaStatus = async () => {
       setEditChildBusy(false);
     }
   };
-    const collectors = editChildForm.authorisedCollectorsText
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const payload = {
-      first_name: editChildForm.firstName.trim(),
-      last_name: editChildForm.lastName.trim(),
-      date_of_birth: editChildForm.dob,
-      room_id: editChildForm.roomId || null,
-      allergies: editChildForm.allergies.trim() || "No known allergies",
-      guardian_name: editChildForm.guardianName.trim() || null,
-      guardian_phone: editChildForm.guardianPhone.trim() || null,
-      authorised_collectors: collectors,
-    };
-    setEditChildBusy(true);
-    try {
-      await supabaseFetch(`/rest/v1/children?id=eq.${profileChild.id}`, {
-        method: "PATCH",
-        body: JSON.stringify(payload),
-      });
-      const updated = { ...profileChild, ...payload };
-      setChildrenRoster((prev) => prev.map((c) => (c.id === profileChild.id ? updated : c)));
-      setProfileChild(updated);
-      await appendAudit("Enrolment", `Updated child profile for ${updated.first_name} ${updated.last_name}`);
-      showToast("success", "Child details updated.");
-    } catch (err) {
-      console.error("Update child failed:", err);
-      showToast("error", formatError(err));
-    } finally {
-      setEditChildBusy(false);
-    }
-  };
-
+    
   const handleArchiveChild = async () => {
     if (!profileChild) return;
     setEditChildBusy(true);
