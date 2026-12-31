@@ -2653,7 +2653,7 @@ const refreshFloorPfaStatus = async () => {
                   type="button"
                   onClick={() => {
                     if (!rollCallVisitorInput.trim()) return;
-                    setRollCallVisitors((prev) => [...prev, rollCallVisitorInput.trim()]);
+                    setRollCallVisitors((prev) => [...prev, { name: rollCallVisitorInput.trim(), accounted: true }]);
                     setRollCallVisitorInput("");
                   }}
                   className="min-h-[44px] px-3 rounded-lg bg-stone-800 text-white text-xs font-medium"
@@ -2664,9 +2664,24 @@ const refreshFloorPfaStatus = async () => {
               {rollCallVisitors.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
                   {rollCallVisitors.map((v, i) => (
-                    <span key={i} className="text-xs bg-emerald-100 text-emerald-900 px-2.5 py-1 rounded-full">
-                      {v} ✓
-                    </span>
+                    <button
+                      key={i}
+                      type="button"
+                      onClick={() =>
+                        setRollCallVisitors((prev) =>
+                          prev.map((item, idx) =>
+                            idx === i ? { ...item, accounted: !item.accounted } : item
+                          )
+                        )
+                      }
+                      className={`min-h-[44px] px-3 rounded-xl border text-xs font-medium ${
+                        v.accounted
+                          ? "bg-emerald-700 text-white border-emerald-800"
+                          : "bg-white text-stone-900 border-red-300"
+                      }`}
+                    >
+                      {v.name} {v.accounted ? "✓ Safe" : "· Tap"}
+                    </button>
                   ))}
                 </div>
               )}
