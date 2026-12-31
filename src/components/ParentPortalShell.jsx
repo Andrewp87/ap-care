@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-
+import SuggestedActivities from "./SuggestedActivities";
 // ============================================================================
 // AP Care — Dedicated Parent Portal Shell (Task 4.6)
 // Rendered automatically when a signed-in user has profile.role === 'parent'.
@@ -78,7 +78,7 @@ export default function ParentPortalShell({
   const [pin1, setPin1] = useState("");
   const [pin2, setPin2] = useState("");
   const [pinBusy, setPinBusy] = useState(false);
-
+  const [portalView, setPortalView] = useState("child");
   const loadParentData = async () => {
     if (!session?.accessToken || !profile?.setting_id) {
       setLoading(false);
@@ -318,8 +318,42 @@ export default function ParentPortalShell({
         </div>
       </header>
 
-      <main className="max-w-4xl mx-auto px-4 py-6 space-y-6">
-        {loading ? (
+       <main className="max-w-4xl mx-auto px-4 py-6 space-y-6">
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setPortalView("child")}
+            className={
+              "min-h-[44px] px-4 rounded-xl text-sm font-semibold border transition-colors " +
+              (portalView === "child"
+                ? "bg-[#0B5D44] text-white border-[#0B5D44]"
+                : "bg-white text-stone-700 border-stone-300 hover:bg-stone-50")
+            }
+          >
+            My Child
+          </button>
+          <button
+            type="button"
+            onClick={() => setPortalView("activities")}
+            className={
+              "min-h-[44px] px-4 rounded-xl text-sm font-semibold border transition-colors " +
+              (portalView === "activities"
+                ? "bg-[#0B5D44] text-white border-[#0B5D44]"
+                : "bg-white text-stone-700 border-stone-300 hover:bg-stone-50")
+            }
+          >
+            Ideas at Home
+          </button>
+        </div>
+
+        {portalView === "activities" ? (
+          <SuggestedActivities
+            embedded={true}
+            defaultContext="home"
+            lockContext={true}
+            childName={activeChild ? activeChild.first_name : ""}
+          />
+        ) : loading ? (
           <div className="h-32 rounded-2xl bg-stone-200 animate-pulse" />
         ) : linkedChildren.length === 0 ? (
           <section className="rounded-2xl bg-white border border-stone-200 p-6 text-center space-y-2">
