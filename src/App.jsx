@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import useLocalDraft, { makeDraftKey } from "./lib/useLocalDraft";
+import DraftBanner from "./components/DraftBanner";
 import StaffPinLock from "./components/StaffPinLock";
 import useFloorRealtime, { applyRealtimeRow } from "./hooks/useFloorRealtime";
 import GroupedNav from "./components/GroupedNav";
@@ -13,23 +15,14 @@ import { fetchAllActiveRows, mergeUniqueById } from "./lib/pagedFetch";
 import PagedHistoryPanel from "./components/PagedHistoryPanel";
 import VisitorSignInPanel from "./components/VisitorSignInPanel";
 import KitchenAllergyMatrix from "./components/KitchenAllergyMatrix";
-import useLocalDraft, { makeDraftKey } from "./lib/useLocalDraft";
-import DraftBanner from "./components/DraftBanner";
 import ScrManagerSection from "./components/ScrManagerSection";
 import ChildContactsFields, {
   buildContactsPayload,
   createEmptyContactsState,
 } from "./components/ChildContactsFields";
+
 const SESSION_STORAGE_KEY = "apcare_session_v1";
 const IDLE_LOCK_MS = 5 * 60 * 1000; // 5 minutes
-
-// ============================================================================
-// AP Care — Complete Single-File Production Build (Priority 1 & 2 Complete)
-// - Real Supabase REST + Auth + Server-Side Safety RPCs
-// - Ground Rule #1–#6 aligned: live schema columns, role-aware DB error toasts,
-//   server-enforced safety RPCs, full ISO timestamptz on save
-// - All 9 tabs + all read views + all modals intact
-// ============================================================================
 
 function getSupabaseUrl() {
   return (
@@ -77,7 +70,6 @@ const AGE_BAND_LABELS = {
   age3plus: "3–4 years",
 };
 
-// Shared canonical area constants (EYFS 2026 & SEND Code of Practice, aligned to DB CHECK constraints)
 const EYFS_AREAS = [
   "Communication and Language",
   "Personal, Social and Emotional Development",
@@ -106,18 +98,6 @@ const SAFEGUARDING_CATEGORIES = [
   "Allegation Against Staff (LADO)",
   "Domestic / Family Context",
   "Other",
-];
-
-const NAV_TABS = [
-  { id: "floor", label: "Floor & Ratios" },
-  { id: "itmp", label: "Learning & ITMP" },
-  { id: "send", label: "SEND & APDR" },
-  { id: "twoyear", label: "Two-Year Check" },
-  { id: "health", label: "Medicines & Accidents" },
-  { id: "enrol", label: "Enrol Child" },
-  { id: "staff", label: "Staff & SCR" },
-  { id: "families", label: "Families & Billing" },
-  { id: "portal", label: "Parent Portal" },
 ];
 
 function formatDateTimeUK(value) {
@@ -211,13 +191,6 @@ function requiredStaffForChildren(childrenInRoom, staffInRoom) {
   return Math.ceil(ratioSum - 1e-9);
 }
 
-function minutesSince(iso, nowMs = Date.now()) {
-  if (!iso) return null;
-  const t = new Date(iso).getTime();
-  if (Number.isNaN(t)) return null;
-  return Math.max(0, Math.floor((nowMs - t) / 60000));
-}
-
 function isPreviousUkDay(iso) {
   if (!iso) return false;
   const d = new Date(iso);
@@ -248,7 +221,6 @@ function friendlyErrorMessage(err, userRole = "") {
     return "No connection – not saved. Check Wi-Fi and try again.";
   }
 
-  // Always surface intentional safety blocks raised by our Postgres RPCs (SQLSTATE P0001)
   if (err?.body) {
     try {
       const parsed = JSON.parse(err.body);
@@ -260,7 +232,6 @@ function friendlyErrorMessage(err, userRole = "") {
     }
   }
 
-  // Ground Rule #4: Show real DB/PostgREST error for site_owner & manager/DSL roles
   const role = String(userRole || "").toLowerCase();
   if (role === "site_owner" || role === "setting_manager_dsl" || role === "manager") {
     if (err?.body) {
@@ -278,12 +249,124 @@ function friendlyErrorMessage(err, userRole = "") {
   return "Couldn't save – please try again. If it keeps happening, tell your manager.";
 }
 
+const INITIAL_ITMP_FORM = {
+  childId: "",
+  developmentalArea: EYFS_AREAS[0],
+  notice: "",
+  recognise: "",
+  respond: "",
+  reflect: "",
+  flagForDiscussion: false,
+  barrierNote: "",
+  linkedIlpId: "",
+};
+
+const INITIAL_APDR_FORM = {
+  childId: "",
+  areaOfNeed: SEND_AREAS[0],
+  apdrStage: "Assess",
+  strengths: "",
+  targets: "",
+  strategies: "",
+  provisionSummary: "",
+  responsibleLead: "",
+  reviewDate: "",
+  assessSummary: "",
+  reviewOutcome: "",
+};
+
+const INITIAL_TYC_FORM = {
+  childId: "",
+  completedDate: ukTodayISO(),
+  clSummary: "",
+  pdSummary: "",
+  psedSummary: "",
+  parentVoice: "",
+  areasLessThanExpected: "",
+  delayConcerns: "",
+  plannedStrategies: "",
+  healthVisitorDate: "",
+  linkedApdrId: "",
+};
+
+const INITIAL_SG_FORM = {
+  childId: "",
+  incidentDate: ukTodayISO(),
+  category: SAFEGUARDING_CATEGORIES[0],
+  anatomicalZone: "None / Not applicable",
+  summary: "",
+  actionTaken: "",
+  refSocialCare: false,
+  refPolice: false,
+  refLado: false,
+  refOfsted: false,
+  referralNotes: "",
+  outcome: "",
+};
+
+const INITIAL_MSG_FORM = { childId: "", text: "" };
+
+const INITIAL_ENROL_FORM = {
+  firstName: "",
+  lastName: "",
+  dob: "",
+  roomId: "",
+  noKnownAllergies: false,
+  allergies: "",
+  weaningStage: "Family foods (choking-safe prep)",
+  guardianName: "",
+  guardianPhone: "",
+  initialPin: "", // Excluded from drafts
+};
+
+const INITIAL_MAR_CONSENT_FORM = {
+  childId: "",
+  medicineName: "",
+  doseAmount: "",
+  doseUnit: "ml",
+  minIntervalHours: "",
+  maxDosesPer24h: "",
+  reason: "",
+  doseTimes: "",
+  isPrescribed: false,
+  prescriberRole: "Doctor",
+  validFrom: ukTodayISO(),
+  validTo: "",
+  signedByParent: "",
+};
+
+const INITIAL_MAR_DOSE_FORM = {
+  consentId: "",
+  doseAmount: "",
+  doseUnit: "ml",
+  witnessedBy: "",
+  parentInformedNow: true,
+};
+
+function makeInitialAccForm() {
+  return {
+    childId: "",
+    date: ukTodayISO(),
+    accidentTime: ukTimeNow(),
+    location: "",
+    injurySummary: "",
+    firstAidGiven: "",
+    staffInvolved: "",
+    witnesses: "",
+    parentInformedDate: ukTodayISO(),
+    parentInformedTime: ukTimeNow(),
+    parentInformedBy: "",
+    guardianSigned: false,
+    signedByName: "",
+  };
+}
+
 export default function App() {
   const supabaseUrl = getSupabaseUrl();
   const supabaseAnonKey = getSupabaseAnonKey();
   const hasLiveEnv = Boolean(supabaseUrl && supabaseAnonKey);
 
-  // Auth & Session
+  // Auth & Session (NEVER auto-saved to drafts)
   const [session, setSession] = useState(null);
   const [profile, setProfile] = useState(null);
   const [authEmail, setAuthEmail] = useState("");
@@ -291,7 +374,7 @@ export default function App() {
   const [authError, setAuthError] = useState("");
   const [authLoading, setAuthLoading] = useState(false);
   const [isLocked, setIsLocked] = useState(false);
-  
+
   // Navigation & Global UI
   const [activeTab, setActiveTab] = useState("floor");
   const [searchQuery, setSearchQuery] = useState("");
@@ -323,7 +406,7 @@ export default function App() {
   const [auditLogs, setAuditLogs] = useState([]);
   const [visitorLogs, setVisitorLogs] = useState([]);
 
-  // Fire Roll Call & Safer Sleep
+  // Fire Roll Call & Staff Sign-Out Confirm
   const [activeRollCall, setActiveRollCall] = useState(null);
   const [rollCallEntries, setRollCallEntries] = useState([]);
   const [rollCallStartModal, setRollCallStartModal] = useState(false);
@@ -332,18 +415,6 @@ export default function App() {
   const [rollCallVisitors, setRollCallVisitors] = useState([]);
   const [rollCallVisitorInput, setRollCallVisitorInput] = useState("");
   const [staffSignOutConfirm, setStaffSignOutConfirm] = useState(null);
-  const [nowTick, setNowTick] = useState(Date.now());
-  const [sleepCheckTarget, setSleepCheckTarget] = useState(null);
-  const [sleepCheckForm, setSleepCheckForm] = useState({
-    position: "Back",
-    breathingNormal: false,
-    adultInRoomConfirmed: false,
-    cotEmptyConfirmed: false,
-    notes: "",
-  });
-  const [sleepStartChildId, setSleepStartChildId] = useState("");
-  const [sleepStartCot, setSleepStartCot] = useState("");
-  const [expandedSleepId, setExpandedSleepId] = useState(null);
 
   // Detail / Edit Modals
   const [selectedApdr, setSelectedApdr] = useState(null);
@@ -356,76 +427,70 @@ export default function App() {
   // Staff Room Assignment Picker
   const [staffRoomChoice, setStaffRoomChoice] = useState({});
 
-  // Layer 1 ITMP Form
-  const [itmpForm, setItmpForm] = useState({
-    childId: "",
-    developmentalArea: EYFS_AREAS[0],
-    notice: "",
-    recognise: "",
-    respond: "",
-    reflect: "",
-    flagForDiscussion: false,
-    barrierNote: "",
-    linkedIlpId: "",
-  });
+  const draftEnabled = Boolean(profile?.id);
+
+  // Layer 1 ITMP Form (Drafted)
+  const itmpDraft = useLocalDraft(
+    makeDraftKey("itmp_obs", profile),
+    INITIAL_ITMP_FORM,
+    { enabled: draftEnabled }
+  );
+  const itmpForm = itmpDraft.value;
+  const setItmpForm = itmpDraft.setValue;
   const [itmpBusy, setItmpBusy] = useState(false);
 
-  // Layer 2 APDR Form
-  const [apdrForm, setApdrForm] = useState({
-    childId: "",
-    areaOfNeed: SEND_AREAS[0],
-    apdrStage: "Assess",
-    strengths: "",
-    targets: "",
-    strategies: "",
-    provisionSummary: "",
-    responsibleLead: "",
-    reviewDate: "",
-    assessSummary: "",
-    reviewOutcome: "",
-  });
+  // Layer 2 APDR Form (Drafted)
+  const apdrDraft = useLocalDraft(
+    makeDraftKey("send_apdr", profile),
+    INITIAL_APDR_FORM,
+    { enabled: draftEnabled }
+  );
+  const apdrForm = apdrDraft.value;
+  const setApdrForm = apdrDraft.setValue;
   const [apdrBusy, setApdrBusy] = useState(false);
 
-  // Layer 3 Two-Year Check Form
-  const [tycForm, setTycForm] = useState({
-    childId: "",
-    completedDate: ukTodayISO(),
-    clSummary: "",
-    pdSummary: "",
-    psedSummary: "",
-    parentVoice: "",
-    areasLessThanExpected: "",
-    delayConcerns: "",
-    plannedStrategies: "",
-    healthVisitorDate: "",
-    linkedApdrId: "",
-  });
+  // Layer 3 Two-Year Check Form (Drafted)
+  const tycDraft = useLocalDraft(
+    makeDraftKey("two_year_check", profile),
+    INITIAL_TYC_FORM,
+    { enabled: draftEnabled }
+  );
+  const tycForm = tycDraft.value;
+  const setTycForm = tycDraft.setValue;
   const [tycBusy, setTycBusy] = useState(false);
 
-  // Safeguarding Vault Form
-  const [sgForm, setSgForm] = useState({
-    childId: "",
-    incidentDate: ukTodayISO(),
-    category: SAFEGUARDING_CATEGORIES[0],
-    anatomicalZone: "None / Not applicable",
-    summary: "",
-    actionTaken: "",
-    refSocialCare: false,
-    refPolice: false,
-    refLado: false,
-    refOfsted: false,
-    referralNotes: "",
-    outcome: "",
-  });
+  // Safeguarding Vault Form (Drafted)
+  const sgDraft = useLocalDraft(
+    makeDraftKey("safeguarding", profile),
+    INITIAL_SG_FORM,
+    { enabled: draftEnabled }
+  );
+  const sgForm = sgDraft.value;
+  const setSgForm = sgDraft.setValue;
   const [sgBusy, setSgBusy] = useState(false);
 
-  // Family Messaging & Parent Portal Forms
-  const [msgForm, setMsgForm] = useState({ childId: "", text: "" });
+  // Family Messaging Form (Drafted)
+  const msgDraft = useLocalDraft(
+    makeDraftKey("family_message", profile),
+    INITIAL_MSG_FORM,
+    { enabled: draftEnabled }
+  );
+  const msgForm = msgDraft.value;
+  const setMsgForm = msgDraft.setValue;
   const [msgBusy, setMsgBusy] = useState(false);
+
+  // Parent Portal State (Home Voice drafted; PINs NEVER drafted)
   const [portalChildId, setPortalChildId] = useState("");
   const [portalPin1, setPortalPin1] = useState("");
   const [portalPin2, setPortalPin2] = useState("");
-  const [portalVoice, setPortalVoice] = useState("");
+  const portalVoiceDraft = useLocalDraft(
+    makeDraftKey("home_voice", profile),
+    { text: "" },
+    { enabled: draftEnabled }
+  );
+  const portalVoice = portalVoiceDraft.value.text;
+  const setPortalVoice = (nextText) =>
+    portalVoiceDraft.setValue((prev) => ({ ...prev, text: nextText }));
   const [portalVoiceBusy, setPortalVoiceBusy] = useState(false);
 
   // Fixed-position Layout-Safe Toast
@@ -440,7 +505,7 @@ export default function App() {
     }
   };
 
-  // Sign-out Modal State
+  // Sign-out Modal State (PIN NEVER drafted)
   const [signOutChild, setSignOutChild] = useState(null);
   const [signOutCollector, setSignOutCollector] = useState("");
   const [signOutCustomCollector, setSignOutCustomCollector] = useState("");
@@ -451,7 +516,7 @@ export default function App() {
   const [signOutError, setSignOutError] = useState("");
   const [signOutBusy, setSignOutBusy] = useState(false);
 
-  // Child Profile, Edit/Archive & PIN Reset Modal
+  // Child Profile, Edit/Archive & PIN Reset Modal (PIN NEVER drafted)
   const [profileChild, setProfileChild] = useState(null);
   const [editChildForm, setEditChildForm] = useState(null);
   const [editChildBusy, setEditChildBusy] = useState(false);
@@ -460,68 +525,60 @@ export default function App() {
   const [pinError, setPinError] = useState("");
   const [pinBusy, setPinBusy] = useState(false);
 
-  // Enrol Child Form
-  const [enrolForm, setEnrolForm] = useState({
-    firstName: "",
-    lastName: "",
-    dob: "",
-    roomId: "",
-    noKnownAllergies: false,
-    allergies: "",
-    guardianName: "",
-    guardianPhone: "",
-    initialPin: "",
-  });
+  // Enrol Child Form (Drafted; initialPin stripped on save/restore)
+  const enrolDraft = useLocalDraft(
+    makeDraftKey("enrol_child", profile),
+    INITIAL_ENROL_FORM,
+    { enabled: draftEnabled }
+  );
+  const enrolForm = { ...INITIAL_ENROL_FORM, ...enrolDraft.value, initialPin: "" };
+  const setEnrolForm = (updater) =>
+    enrolDraft.setValue((prev) => {
+      const base = { ...INITIAL_ENROL_FORM, ...prev, initialPin: "" };
+      const next = typeof updater === "function" ? updater(base) : updater;
+      return { ...next, initialPin: "" };
+    });
   const [enrolError, setEnrolError] = useState("");
   const [enrolBusy, setEnrolBusy] = useState(false);
-const [enrolContacts, setEnrolContacts] = useState(() => createEmptyContactsState(true));
-  
-  // Medication Consent Form
-  const [marConsentForm, setMarConsentForm] = useState({
-    childId: "",
-    medicineName: "",
-    doseAmount: "",
-    doseUnit: "ml",
-    minIntervalHours: "",
-    maxDosesPer24h: "",
-    reason: "",
-    doseTimes: "",
-    isPrescribed: false,
-    prescriberRole: "Doctor",
-    validFrom: ukTodayISO(),
-    validTo: "",
-    signedByParent: "",
-  });
+
+  const enrolContactsDraft = useLocalDraft(
+    makeDraftKey("enrol_contacts", profile),
+    createEmptyContactsState(true),
+    { enabled: draftEnabled }
+  );
+  const enrolContacts = enrolContactsDraft.value;
+  const setEnrolContacts = enrolContactsDraft.setValue;
+
+  // Medication Consent Form (Drafted)
+  const marConsentDraft = useLocalDraft(
+    makeDraftKey("med_consent", profile),
+    INITIAL_MAR_CONSENT_FORM,
+    { enabled: draftEnabled }
+  );
+  const marConsentForm = marConsentDraft.value;
+  const setMarConsentForm = marConsentDraft.setValue;
   const [marConsentError, setMarConsentError] = useState("");
   const [marConsentBusy, setMarConsentBusy] = useState(false);
 
-  // Record Dose Form
-  const [marDoseForm, setMarDoseForm] = useState({
-    consentId: "",
-    doseAmount: "",
-    doseUnit: "ml",
-    witnessedBy: "",
-    parentInformedNow: true,
-  });
+  // Record Dose Form (Drafted)
+  const marDoseDraft = useLocalDraft(
+    makeDraftKey("med_dose", profile),
+    INITIAL_MAR_DOSE_FORM,
+    { enabled: draftEnabled }
+  );
+  const marDoseForm = marDoseDraft.value;
+  const setMarDoseForm = marDoseDraft.setValue;
   const [marDoseError, setMarDoseError] = useState("");
   const [marDoseBusy, setMarDoseBusy] = useState(false);
 
-  // Accident Report Form
-  const [accForm, setAccForm] = useState({
-    childId: "",
-    date: ukTodayISO(),
-    accidentTime: ukTimeNow(),
-    location: "",
-    injurySummary: "",
-    firstAidGiven: "",
-    staffInvolved: "",
-    witnesses: "",
-    parentInformedDate: ukTodayISO(),
-    parentInformedTime: ukTimeNow(),
-    parentInformedBy: "",
-    guardianSigned: false,
-    signedByName: "",
-  });
+  // Accident Report Form (Drafted)
+  const accDraft = useLocalDraft(
+    makeDraftKey("accident_report", profile),
+    makeInitialAccForm(),
+    { enabled: draftEnabled }
+  );
+  const accForm = accDraft.value;
+  const setAccForm = accDraft.setValue;
   const [accError, setAccError] = useState("");
   const [accBusy, setAccBusy] = useState(false);
 
@@ -535,7 +592,8 @@ const [enrolContacts, setEnrolContacts] = useState(() => createEmptyContactsStat
     roleLower === "site_owner" || roleLower === "setting_manager_dsl";
 
   const formatError = (err) => friendlyErrorMessage(err, profile?.role);
-// Restore & refresh persisted Supabase session on page reload
+
+  // Restore & refresh persisted Supabase session on page reload
   useEffect(() => {
     if (!hasLiveEnv || typeof window === "undefined") return;
     const raw = window.localStorage.getItem(SESSION_STORAGE_KEY);
@@ -547,7 +605,6 @@ const [enrolContacts, setEnrolContacts] = useState(() => createEmptyContactsStat
         let saved = JSON.parse(raw);
         if (!saved?.accessToken || !saved?.userId) return;
 
-        // Refresh token if expired or within 5 minutes of expiry
         const nowSec = Math.floor(Date.now() / 1000);
         if (saved.refreshToken && (!saved.expiresAt || saved.expiresAt - nowSec < 300)) {
           const r = await fetch(`${supabaseUrl}/auth/v1/token?grant_type=refresh_token`, {
@@ -607,8 +664,7 @@ const [enrolContacts, setEnrolContacts] = useState(() => createEmptyContactsStat
       events.forEach((ev) => window.removeEventListener(ev, resetTimer));
     };
   }, [session, isLocked]);
-  
-  // Authenticated Supabase Fetch Helper
+
   const supabaseFetch = async (path, options = {}, tokenOverride = null) => {
     const token = tokenOverride || session?.accessToken;
     const res = await fetch(`${supabaseUrl}${path}`, {
@@ -635,7 +691,6 @@ const [enrolContacts, setEnrolContacts] = useState(() => createEmptyContactsStat
     }
   };
 
-  // Audit Log Writer
   const appendAudit = async (category, actionDescription) => {
     if (!session || !profile?.setting_id) return;
     try {
@@ -654,7 +709,7 @@ const [enrolContacts, setEnrolContacts] = useState(() => createEmptyContactsStat
       console.error("Audit log failed:", e);
     }
   };
-// Live Multi-Tablet Sync (Supabase Realtime)
+
   const realtimeStatus = useFloorRealtime({
     enabled: Boolean(hasLiveEnv && session?.accessToken && profile?.setting_id && !isLocked),
     supabaseUrl,
@@ -693,13 +748,7 @@ const [enrolContacts, setEnrolContacts] = useState(() => createEmptyContactsStat
     },
     onFallbackPoll: () => loadTenantData(),
   });
-  // Keep sleep overdue timers fresh every 30s
-  useEffect(() => {
-    const id = setInterval(() => setNowTick(Date.now()), 30000);
-    return () => clearInterval(id);
-  }, []);
 
-  // Refresh accident form default date/time whenever switching to Medicines & Accidents tab
   useEffect(() => {
     if (activeTab === "health") {
       setAccForm((prev) =>
@@ -716,7 +765,6 @@ const [enrolContacts, setEnrolContacts] = useState(() => createEmptyContactsStat
     }
   }, [activeTab]);
 
-  // Load Tenant Data from Live Supabase
   const loadTenantData = async (activeSession = session, activeProfile = profile) => {
     if (!hasLiveEnv || !activeSession?.accessToken || !activeProfile?.setting_id) {
       setInitialLoading(false);
@@ -765,42 +813,40 @@ const [enrolContacts, setEnrolContacts] = useState(() => createEmptyContactsStat
         supabaseFetch(`/rest/v1/invoices?setting_id=eq.${settingId}&order=created_at.desc&limit=100`, {}, tok).catch(() => []),
         supabaseFetch(`/rest/v1/messages?setting_id=eq.${settingId}&order=created_at.desc&limit=100`, {}, tok).catch(() => []),
       ]);
-const fetchOpts = { supabaseUrl, supabaseAnonKey, accessToken: tok };
-      const [
-        openChildRes,
-        openStaffRes,
-        activeSleepRes,
-        activeConsentRes,
-        openSgRes,
-      ] = await Promise.all([
-        fetchAllActiveRows({
-          ...fetchOpts,
-          basePath: `/rest/v1/child_attendance?setting_id=eq.${settingId}&signed_out_at=is.null&order=signed_in_at.desc`,
-        }).catch(() => ({ rows: [] })),
-        fetchAllActiveRows({
-          ...fetchOpts,
-          basePath: `/rest/v1/staff_attendance?setting_id=eq.${settingId}&signed_out_at=is.null&order=signed_in_at.desc`,
-        }).catch(() => ({ rows: [] })),
-        fetchAllActiveRows({
-          ...fetchOpts,
-          basePath: `/rest/v1/sleep_logs?setting_id=eq.${settingId}&ended_at=is.null&order=created_at.desc`,
-        }).catch(() => ({ rows: [] })),
-        fetchAllActiveRows({
-          ...fetchOpts,
-          basePath: `/rest/v1/medication_consents?setting_id=eq.${settingId}&voided_at=is.null&order=created_at.desc`,
-        }).catch(() => ({ rows: [] })),
-        fetchAllActiveRows({
-          ...fetchOpts,
-          basePath: `/rest/v1/safeguarding_records?setting_id=eq.${settingId}&or=(status.is.null,status.neq.Closed)&order=created_at.desc`,
-        }).catch(() => ({ rows: [] })),
-      ]);
+
+      const fetchOpts = { supabaseUrl, supabaseAnonKey, accessToken: tok };
+      const [openChildRes, openStaffRes, activeSleepRes, activeConsentRes, openSgRes] =
+        await Promise.all([
+          fetchAllActiveRows({
+            ...fetchOpts,
+            basePath: `/rest/v1/child_attendance?setting_id=eq.${settingId}&signed_out_at=is.null&order=signed_in_at.desc`,
+          }).catch(() => ({ rows: [] })),
+          fetchAllActiveRows({
+            ...fetchOpts,
+            basePath: `/rest/v1/staff_attendance?setting_id=eq.${settingId}&signed_out_at=is.null&order=signed_in_at.desc`,
+          }).catch(() => ({ rows: [] })),
+          fetchAllActiveRows({
+            ...fetchOpts,
+            basePath: `/rest/v1/sleep_logs?setting_id=eq.${settingId}&ended_at=is.null&order=created_at.desc`,
+          }).catch(() => ({ rows: [] })),
+          fetchAllActiveRows({
+            ...fetchOpts,
+            basePath: `/rest/v1/medication_consents?setting_id=eq.${settingId}&voided_at=is.null&order=created_at.desc`,
+          }).catch(() => ({ rows: [] })),
+          fetchAllActiveRows({
+            ...fetchOpts,
+            basePath: `/rest/v1/safeguarding_records?setting_id=eq.${settingId}&or=(status.is.null,status.neq.Closed)&order=created_at.desc`,
+          }).catch(() => ({ rows: [] })),
+        ]);
+
       const openVisitors = await supabaseFetch(
         `/rest/v1/visitor_logs?setting_id=eq.${settingId}&signed_out_at=is.null&order=signed_in_at.desc`,
         {},
         tok
       ).catch(() => []);
       setVisitorLogs(Array.isArray(openVisitors) ? openVisitors : []);
-       try {
+
+      try {
         const activeRoleLower = String(activeProfile.role || "").toLowerCase();
         const canReadScr =
           activeRoleLower === "site_owner" ||
@@ -808,9 +854,7 @@ const fetchOpts = { supabaseUrl, supabaseAnonKey, accessToken: tok };
           activeRoleLower === "manager";
         if (canReadScr) {
           const scrRows = await supabaseFetch(
-            "/rest/v1/scr_entries?setting_id=eq." +
-              settingId +
-              "&order=archived.asc,staff_name.asc",
+            `/rest/v1/scr_entries?setting_id=eq.${settingId}&order=archived.asc,staff_name.asc`,
             {},
             tok
           );
@@ -818,7 +862,7 @@ const fetchOpts = { supabaseUrl, supabaseAnonKey, accessToken: tok };
         } else {
           setStaffList([]);
         }
-      
+
         const pfaRows = await supabaseFetch(
           "/rest/v1/rpc/get_floor_pfa_status",
           { method: "POST" },
@@ -848,8 +892,8 @@ const fetchOpts = { supabaseUrl, supabaseAnonKey, accessToken: tok };
       setTwoYearChecks(Array.isArray(tycRows) ? tycRows : []);
       setSafeguardingRecords(mergeUniqueById(openSgRes.rows, Array.isArray(sgRows) ? sgRows : []));
       setInvoices(Array.isArray(invRows) ? invRows : []);
-      setMessages(Array.isArray(msgRows) ? msgRows : []);  
-      
+      setMessages(Array.isArray(msgRows) ? msgRows : []);
+
       const activeRoleLower = String(activeProfile.role || "").toLowerCase();
       if (activeRoleLower === "site_owner" || activeRoleLower === "setting_manager_dsl") {
         try {
@@ -874,7 +918,8 @@ const fetchOpts = { supabaseUrl, supabaseAnonKey, accessToken: tok };
       setInitialLoading(false);
     }
   };
-const refreshFloorPfaStatus = async () => {
+
+  const refreshFloorPfaStatus = async () => {
     try {
       const pfaRows = await supabaseFetch("/rest/v1/rpc/get_floor_pfa_status", {
         method: "POST",
@@ -885,22 +930,18 @@ const refreshFloorPfaStatus = async () => {
     }
   };
 
-  // Sign In Handler
   const handleLogin = async (e) => {
     e.preventDefault();
     setAuthError("");
     if (!hasLiveEnv) {
-      setAuthError("Live Supabase environment variables (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY) are not configured for this environment.");
+      setAuthError("Live Supabase environment variables are not configured.");
       return;
     }
     setAuthLoading(true);
     try {
       const res = await fetch(`${supabaseUrl}/auth/v1/token?grant_type=password`, {
         method: "POST",
-        headers: {
-          apikey: supabaseAnonKey,
-          "Content-Type": "application/json",
-        },
+        headers: { apikey: supabaseAnonKey, "Content-Type": "application/json" },
         body: JSON.stringify({ email: authEmail.trim(), password: authPassword }),
       });
       const data = await res.json();
@@ -908,14 +949,14 @@ const refreshFloorPfaStatus = async () => {
         setAuthError(data.error_description || data.msg || "Invalid email or password.");
         return;
       }
-    const nextSession = {
-     accessToken: data.access_token,
-     refreshToken: data.refresh_token || null,
-     expiresAt: Math.floor(Date.now() / 1000) + Number(data.expires_in || 3600),
-     userId: data.user?.id,
-     email: data.user?.email,
-   };
-   window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(nextSession));
+      const nextSession = {
+        accessToken: data.access_token,
+        refreshToken: data.refresh_token || null,
+        expiresAt: Math.floor(Date.now() / 1000) + Number(data.expires_in || 3600),
+        userId: data.user?.id,
+        email: data.user?.email,
+      };
+      window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(nextSession));
       const profileRows = await supabaseFetch(
         `/rest/v1/profiles?id=eq.${nextSession.userId}&select=id,setting_id,full_name,role`,
         {},
@@ -938,10 +979,7 @@ const refreshFloorPfaStatus = async () => {
     }
   };
 
-  // Sign Out / Lock
-   const handleQuickLock = () => {
-    setIsLocked(true);
-  };
+  const handleQuickLock = () => setIsLocked(true);
 
   const handleFullLogout = async (reasonMsg = "") => {
     try {
@@ -972,7 +1010,6 @@ const refreshFloorPfaStatus = async () => {
     }
   };
 
-  // Derived Floor Metrics
   const openChildAttMap = useMemo(() => {
     const map = {};
     for (const row of childAttendance) {
@@ -998,7 +1035,7 @@ const refreshFloorPfaStatus = async () => {
     [openStaffAttList]
   );
 
-   const hasSignedInPfaHolder = useMemo(() => {
+  const hasSignedInPfaHolder = useMemo(() => {
     const signedInIds = new Set(openStaffAttList.map((r) => r.staff_id));
     if (floorPfaList.length > 0) {
       return floorPfaList.some(
@@ -1033,7 +1070,6 @@ const refreshFloorPfaStatus = async () => {
     [childrenRoster, openChildAttMap]
   );
 
-  // Close stale previous-day attendance records
   const handleCloseStaleAttendance = async () => {
     const nowIso = new Date().toISOString();
     try {
@@ -1076,7 +1112,6 @@ const refreshFloorPfaStatus = async () => {
     }
   };
 
-  // Sign Child In
   const handleChildSignIn = async (child) => {
     try {
       const nowIso = new Date().toISOString();
@@ -1102,7 +1137,6 @@ const refreshFloorPfaStatus = async () => {
     }
   };
 
-  // Confirm Child Sign-Out (server-enforced RPC)
   const handleConfirmSignOut = async (e) => {
     e.preventDefault();
     if (!signOutChild) return;
@@ -1191,8 +1225,7 @@ const refreshFloorPfaStatus = async () => {
     }
   };
 
-  // Enrol Child
-   const handleEnrolChild = async (e) => {
+  const handleEnrolChild = async (e) => {
     e.preventDefault();
     setEnrolError("");
     if (!enrolForm.firstName.trim() || !enrolForm.lastName.trim() || !enrolForm.dob || !enrolForm.roomId) {
@@ -1261,19 +1294,10 @@ const refreshFloorPfaStatus = async () => {
       }
       await appendAudit(
         "Enrolment",
-        `Enrolled ${enrolForm.firstName.trim()} ${enrolForm.lastName.trim()} (DOB ${enrolForm.dob}, ${contactsPayload.emergency_contacts.length} emergency contacts)`
+        `Enrolled ${enrolForm.firstName.trim()} ${enrolForm.last_name.trim()} (DOB ${enrolForm.dob}, ${contactsPayload.emergency_contacts.length} emergency contacts)`
       );
-      setEnrolForm((prev) => ({
-        ...prev,
-        firstName: "",
-        lastName: "",
-        dob: "",
-        roomId: "",
-        noKnownAllergies: false,
-        allergies: "",
-        initialPin: "",
-      }));
-      setEnrolContacts(createEmptyContactsState(true));
+      enrolDraft.clearDraft(INITIAL_ENROL_FORM);
+      enrolContactsDraft.clearDraft(createEmptyContactsState(true));
       showToast("success", "Child enrolled (EYFS 2026 para 3.99 compliant).");
     } catch (err) {
       console.error("Enrol failed:", err);
@@ -1283,8 +1307,6 @@ const refreshFloorPfaStatus = async () => {
     }
   };
 
-
-  // Child Profile, Edit, Archive & PIN Reset
   const openChildProfile = (child) => {
     setProfileChild(child);
     setEditChildForm({
@@ -1333,7 +1355,7 @@ const refreshFloorPfaStatus = async () => {
       setEditChildBusy(false);
     }
   };
-    
+
   const handleArchiveChild = async () => {
     if (!profileChild) return;
     setEditChildBusy(true);
@@ -1380,7 +1402,6 @@ const refreshFloorPfaStatus = async () => {
     }
   };
 
-  // Medication Consent Save
   const handleSaveConsent = async (e) => {
     e.preventDefault();
     setMarConsentError("");
@@ -1422,21 +1443,7 @@ const refreshFloorPfaStatus = async () => {
       });
       if (Array.isArray(created) && created[0]) setMedConsents((prev) => [created[0], ...prev]);
       await appendAudit("Medication", `Added consent for ${marConsentForm.medicineName.trim()} (${amt} ${marConsentForm.doseUnit})`);
-      setMarConsentForm({
-        childId: "",
-        medicineName: "",
-        doseAmount: "",
-        doseUnit: "ml",
-        minIntervalHours: "",
-        maxDosesPer24h: "",
-        reason: "",
-        doseTimes: "",
-        isPrescribed: false,
-        prescriberRole: "Doctor",
-        validFrom: ukTodayISO(),
-        validTo: "",
-        signedByParent: "",
-      });
+      marConsentDraft.clearDraft(INITIAL_MAR_CONSENT_FORM);
       showToast("success", "Medication consent saved.");
     } catch (err) {
       console.error("Consent save failed:", err);
@@ -1446,7 +1453,6 @@ const refreshFloorPfaStatus = async () => {
     }
   };
 
-  // Record Medication Dose (server-enforced RPC)
   const handleRecordDose = async (e) => {
     e.preventDefault();
     setMarDoseError("");
@@ -1480,7 +1486,7 @@ const refreshFloorPfaStatus = async () => {
       });
       if (created && created.id) setMedLogs((prev) => [created, ...prev]);
       showToast("success", "Medication dose recorded.");
-      setMarDoseForm({ consentId: "", doseAmount: "", doseUnit: "ml", witnessedBy: "", parentInformedNow: true });
+      marDoseDraft.clearDraft(INITIAL_MAR_DOSE_FORM);
     } catch (err) {
       console.error("Dose save failed:", err);
       setMarDoseError(formatError(err));
@@ -1489,7 +1495,6 @@ const refreshFloorPfaStatus = async () => {
     }
   };
 
-  // Save Accident Report
   const handleSaveAccident = async (e) => {
     e.preventDefault();
     setAccError("");
@@ -1538,23 +1543,12 @@ const refreshFloorPfaStatus = async () => {
         }),
       });
       if (Array.isArray(created) && created[0]) setAccidentReports((prev) => [created[0], ...prev]);
-      await appendAudit("Accident", `Logged accident report for ${child ? `${child.first_name} ${child.last_name}` : "Child"} at ${accForm.location.trim()}`);
+      await appendAudit(
+        "Accident",
+        `Logged accident report for ${child ? `${child.first_name} ${child.last_name}` : "Child"} at ${accForm.location.trim()}`
+      );
       showToast("success", "Accident report saved.");
-      setAccForm({
-        childId: "",
-        date: ukTodayISO(),
-        accidentTime: ukTimeNow(),
-        location: "",
-        injurySummary: "",
-        firstAidGiven: "",
-        staffInvolved: "",
-        witnesses: "",
-        parentInformedDate: ukTodayISO(),
-        parentInformedTime: ukTimeNow(),
-        parentInformedBy: "",
-        guardianSigned: false,
-        signedByName: "",
-      });
+      accDraft.clearDraft(makeInitialAccForm());
     } catch (err) {
       console.error("Accident save failed:", err);
       setAccError(formatError(err));
@@ -1563,7 +1557,6 @@ const refreshFloorPfaStatus = async () => {
     }
   };
 
-  // Staff Sign In & Sign Out
   const handleStaffSignIn = async (staff, roomId) => {
     const targetRoomId = roomId || staff.room_id || rooms[0]?.id;
     if (!targetRoomId) {
@@ -1630,7 +1623,6 @@ const refreshFloorPfaStatus = async () => {
     }
   };
 
-  // Fire Roll Call
   const handleStartRollCall = async (isDrill) => {
     setRollCallStartModal(false);
     try {
@@ -1705,17 +1697,20 @@ const refreshFloorPfaStatus = async () => {
       const staffAccountedList = Object.entries(rollCallStaffAccounted)
         .filter(([, ok]) => ok)
         .map(([staffId]) => staffId);
+      const visitorsAccountedList = rollCallVisitors
+        .filter((v) => v.accounted)
+        .map((v) => v.name);
       await supabaseFetch(`/rest/v1/roll_calls?id=eq.${activeRollCall.id}`, {
         method: "PATCH",
         body: JSON.stringify({
           ended_at: new Date().toISOString(),
           staff_accounted: staffAccountedList,
-          visitors_accounted: rollCallVisitors,
+          visitors_accounted: visitorsAccountedList,
         }),
       });
       await appendAudit(
         "Safety",
-        `Ended fire roll call (${rollCallEntries.length - missing.length}/${rollCallEntries.length} children, ${staffAccountedList.length} staff, ${rollCallVisitors.length} visitors accounted for)`
+        `Ended fire roll call (${rollCallEntries.length - missing.length}/${rollCallEntries.length} children, ${staffAccountedList.length} staff, ${visitorsAccountedList.length} visitors accounted for)`
       );
       setActiveRollCall(null);
       setRollCallEntries([]);
@@ -1727,125 +1722,6 @@ const refreshFloorPfaStatus = async () => {
     }
   };
 
-  // Safer Sleep: Start (server-enforced RPC), End, Log Check
-  const handleStartSleep = async (e) => {
-    e.preventDefault();
-    if (!sleepStartChildId) {
-      showToast("error", "Please select a signed-in child.");
-      return;
-    }
-    if (!sleepStartCot.trim()) {
-      showToast("error", "Please enter a cot or sleep mat identifier (e.g. Cot 1).");
-      return;
-    }
-    try {
-      const created = await supabaseFetch("/rest/v1/rpc/start_sleep_session_safe", {
-        method: "POST",
-        body: JSON.stringify({
-          p_child_id: sleepStartChildId,
-          p_cot_identifier: sleepStartCot.trim(),
-        }),
-      });
-      if (created && created.id) setSleepLogs((prev) => [created, ...prev]);
-      setSleepStartChildId("");
-      setSleepStartCot("");
-      showToast("success", "Sleep session started.");
-    } catch (err) {
-      console.error("Start sleep failed:", err);
-      showToast("error", formatError(err));
-    }
-  };
-
-  const handleEndSleep = async (sleepLog) => {
-    if (!sleepLog?.id) return;
-    const nowIso = new Date().toISOString();
-    try {
-      await supabaseFetch(`/rest/v1/sleep_logs?id=eq.${sleepLog.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({
-          is_active: false,
-          ended_at: nowIso,
-          last_check_summary: "Woke up / session ended",
-        }),
-      });
-      setSleepLogs((prev) =>
-        prev.map((s) =>
-          s.id === sleepLog.id
-            ? { ...s, is_active: false, ended_at: nowIso, last_check_summary: "Woke up / session ended" }
-            : s
-        )
-      );
-      await appendAudit("Safer Sleep", `Ended sleep session for ${sleepLog.child_label || "Child"}`);
-      showToast("success", `${sleepLog.child_label || "Child"} marked awake.`);
-    } catch (err) {
-      console.error("End sleep failed:", err);
-      showToast("error", formatError(err));
-    }
-  };
-
-  const handleLogSleepCheck = async (e) => {
-    e.preventDefault();
-    if (!sleepCheckTarget) return;
-    const child = childrenRoster.find((c) => c.id === sleepCheckTarget.child_id);
-    const ageMonths = calculateAgeInMonths(child?.date_of_birth);
-    if (ageMonths !== null && ageMonths < 6 && !sleepCheckForm.adultInRoomConfirmed) {
-      showToast("error", "Confirm an adult is in the room with this child (under 6 months).");
-      return;
-    }
-    if (ageMonths !== null && ageMonths <= 12 && !sleepCheckForm.cotEmptyConfirmed) {
-      showToast("error", "Confirm the cot is completely empty (12 months and under).");
-      return;
-    }
-    const nowIso = new Date().toISOString();
-    try {
-      const created = await supabaseFetch("/rest/v1/sleep_checks", {
-        method: "POST",
-        headers: { Prefer: "return=representation" },
-        body: JSON.stringify({
-          setting_id: profile.setting_id,
-          sleep_log_id: sleepCheckTarget.id,
-          checked_at: nowIso,
-          checked_by: profile.id,
-          position: sleepCheckForm.position,
-          breathing_normal: sleepCheckForm.breathingNormal,
-          adult_in_room_confirmed: sleepCheckForm.adultInRoomConfirmed,
-          cot_empty_confirmed: sleepCheckForm.cotEmptyConfirmed,
-          notes: sleepCheckForm.notes.trim() || null,
-        }),
-      });
-      if (Array.isArray(created) && created[0]) setSleepChecks((prev) => [created[0], ...prev]);
-      const summaryText = `${sleepCheckForm.position} · Breathing ${sleepCheckForm.breathingNormal ? "normal" : "concern"}`;
-      await supabaseFetch(`/rest/v1/sleep_logs?id=eq.${sleepCheckTarget.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({
-          last_check_at: nowIso,
-          last_check_summary: summaryText,
-        }),
-      });
-      setSleepLogs((prev) =>
-        prev.map((s) =>
-          s.id === sleepCheckTarget.id
-            ? { ...s, last_check_at: nowIso, last_check_summary: summaryText }
-            : s
-        )
-      );
-      await appendAudit("Safer Sleep", `Logged sleep check for ${sleepCheckTarget.child_label || "Child"}`);
-      setSleepCheckTarget(null);
-      setSleepCheckForm({
-        position: "Back",
-        breathingNormal: false,
-        adultInRoomConfirmed: false,
-        cotEmptyConfirmed: false,
-        notes: "",
-      });
-      showToast("success", "Sleep check logged.");
-    } catch (err) {
-      console.error("Sleep check failed:", err);
-      showToast("error", formatError(err));
-    }
-  };
-
-  // Layer 1: Save ITMP Observation
   const handleSaveItmp = async (e) => {
     e.preventDefault();
     if (!itmpForm.childId || !itmpForm.notice.trim()) {
@@ -1884,17 +1760,7 @@ const refreshFloorPfaStatus = async () => {
         }),
       });
       if (Array.isArray(created) && created[0]) setObservations((prev) => [created[0], ...prev]);
-      setItmpForm({
-        childId: "",
-        developmentalArea: EYFS_AREAS[0],
-        notice: "",
-        recognise: "",
-        respond: "",
-        reflect: "",
-        flagForDiscussion: false,
-        barrierNote: "",
-        linkedIlpId: "",
-      });
+      itmpDraft.clearDraft(INITIAL_ITMP_FORM);
       showToast("success", "ITMP observation saved.");
     } catch (err) {
       console.error("ITMP save failed:", err);
@@ -1904,7 +1770,6 @@ const refreshFloorPfaStatus = async () => {
     }
   };
 
-  // Layer 2: Save & Update APDR Cycle
   const handleSaveApdr = async (e) => {
     e.preventDefault();
     if (
@@ -1953,19 +1818,7 @@ const refreshFloorPfaStatus = async () => {
         }),
       });
       if (Array.isArray(created) && created[0]) setIlpPlans((prev) => [created[0], ...prev]);
-      setApdrForm({
-        childId: "",
-        areaOfNeed: SEND_AREAS[0],
-        apdrStage: "Assess",
-        strengths: "",
-        targets: "",
-        strategies: "",
-        provisionSummary: "",
-        responsibleLead: "",
-        reviewDate: "",
-        assessSummary: "",
-        reviewOutcome: "",
-      });
+      apdrDraft.clearDraft(INITIAL_APDR_FORM);
       showToast("success", "APDR cycle saved.");
     } catch (err) {
       console.error("APDR save failed:", err);
@@ -2001,17 +1854,19 @@ const refreshFloorPfaStatus = async () => {
     const targetStage = nextStageOverride || apdrEditForm.apdrStage;
     const nowIso = new Date().toISOString();
     const existingHistory = Array.isArray(selectedApdr.history) ? selectedApdr.history : [];
-    const historyEntry = {
-      at: nowIso,
-      stage: targetStage,
-      by: profile.full_name || session?.email || "Staff",
-      note:
-        apdrEditForm.stageNote.trim() ||
-        (targetStage !== selectedApdr.apdr_stage
-          ? `Moved stage from ${selectedApdr.apdr_stage} to ${targetStage}`
-          : "Updated APDR cycle"),
-    };
-    const nextHistory = [...existingHistory, historyEntry];
+    const nextHistory = [
+      ...existingHistory,
+      {
+        at: nowIso,
+        stage: targetStage,
+        by: profile.full_name || session?.email || "Staff",
+        note:
+          apdrEditForm.stageNote.trim() ||
+          (targetStage !== selectedApdr.apdr_stage
+            ? `Moved stage from ${selectedApdr.apdr_stage} to ${targetStage}`
+            : "Updated APDR cycle"),
+      },
+    ];
     const payload = {
       apdr_stage: targetStage,
       area_of_need: apdrEditForm.areaOfNeed,
@@ -2045,7 +1900,6 @@ const refreshFloorPfaStatus = async () => {
     }
   };
 
-  // Layer 3: Save & Update Two-Year Progress Check
   const handleSaveTwoYearCheck = async (e) => {
     e.preventDefault();
     if (!tycForm.childId) {
@@ -2091,19 +1945,7 @@ const refreshFloorPfaStatus = async () => {
         }),
       });
       if (Array.isArray(created) && created[0]) setTwoYearChecks((prev) => [created[0], ...prev]);
-      setTycForm({
-        childId: "",
-        completedDate: ukTodayISO(),
-        clSummary: "",
-        pdSummary: "",
-        psedSummary: "",
-        parentVoice: "",
-        areasLessThanExpected: "",
-        delayConcerns: "",
-        plannedStrategies: "",
-        healthVisitorDate: "",
-        linkedApdrId: "",
-      });
+      tycDraft.clearDraft(INITIAL_TYC_FORM);
       showToast("success", "Two-year progress check saved.");
     } catch (err) {
       console.error("Two-year check save failed:", err);
@@ -2179,7 +2021,6 @@ const refreshFloorPfaStatus = async () => {
     }
   };
 
-  // DSL Safeguarding Vault Save
   const handleSaveSafeguarding = async (e) => {
     e.preventDefault();
     if (!sgForm.childId || !sgForm.summary.trim()) {
@@ -2229,20 +2070,7 @@ const refreshFloorPfaStatus = async () => {
       });
       if (Array.isArray(created) && created[0]) setSafeguardingRecords((prev) => [created[0], ...prev]);
       await appendAudit("Safeguarding", `Logged ${sgForm.category} concern for ${initials}`);
-      setSgForm({
-        childId: "",
-        incidentDate: ukTodayISO(),
-        category: SAFEGUARDING_CATEGORIES[0],
-        anatomicalZone: "None / Not applicable",
-        summary: "",
-        actionTaken: "",
-        refSocialCare: false,
-        refPolice: false,
-        refLado: false,
-        refOfsted: false,
-        referralNotes: "",
-        outcome: "",
-      });
+      sgDraft.clearDraft(INITIAL_SG_FORM);
       showToast("success", "Safeguarding concern logged in DSL vault.");
     } catch (err) {
       console.error("Safeguarding save failed:", err);
@@ -2252,7 +2080,6 @@ const refreshFloorPfaStatus = async () => {
     }
   };
 
-  // Send Family Message
   const handleSendMessage = async (e) => {
     e.preventDefault();
     if (!msgForm.childId || !msgForm.text.trim()) {
@@ -2275,7 +2102,7 @@ const refreshFloorPfaStatus = async () => {
         }),
       });
       if (Array.isArray(created) && created[0]) setMessages((prev) => [created[0], ...prev]);
-      setMsgForm({ childId: "", text: "" });
+      msgDraft.clearDraft(INITIAL_MSG_FORM);
       showToast("success", "Message sent.");
     } catch (err) {
       console.error("Message failed:", err);
@@ -2285,7 +2112,6 @@ const refreshFloorPfaStatus = async () => {
     }
   };
 
-  // Parent Portal: Rotate PIN & Share Home Voice
   const handlePortalRotatePin = async (e) => {
     e.preventDefault();
     if (!portalChildId) return;
@@ -2341,7 +2167,7 @@ const refreshFloorPfaStatus = async () => {
         }),
       });
       if (Array.isArray(created) && created[0]) setObservations((prev) => [created[0], ...prev]);
-      setPortalVoice("");
+      portalVoiceDraft.clearDraft({ text: "" });
       showToast("success", "Home Voice note shared and linked to child observations.");
     } catch (err) {
       console.error("Home Voice save failed:", err);
@@ -2351,7 +2177,7 @@ const refreshFloorPfaStatus = async () => {
     }
   };
 
-  // Unauthenticated View
+  // Unauthenticated View (NO draft auto-save)
   if (!session) {
     return (
       <div className="min-h-screen bg-[#F5F4F0] flex items-center justify-center p-4 font-sans text-stone-900">
@@ -2368,7 +2194,7 @@ const refreshFloorPfaStatus = async () => {
 
           {!hasLiveEnv && (
             <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-              Preview mode: <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> are not injected in this sandbox. Deploy to Vercel to connect to live Supabase.
+              Preview mode: <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> are not injected in this sandbox.
             </div>
           )}
 
@@ -2423,7 +2249,8 @@ const refreshFloorPfaStatus = async () => {
       </div>
     );
   }
- if (isLocked) {
+
+  if (isLocked) {
     return (
       <StaffPinLock
         userId={session.userId}
@@ -2434,6 +2261,7 @@ const refreshFloorPfaStatus = async () => {
       />
     );
   }
+
   if (roleLower === "parent") {
     return (
       <ParentPortalShell
@@ -2447,14 +2275,13 @@ const refreshFloorPfaStatus = async () => {
       />
     );
   }
-  // Main Authenticated Shell
+
   return (
     <div className="min-h-screen bg-[#F5F4F0] text-stone-900 font-sans pb-16">
       <style>{`
         .pin-masked { -webkit-text-security: disc; }
       `}</style>
 
-      {/* Header */}
       <header className="bg-white border-b border-stone-200">
         <div className="max-w-[1360px] mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -2472,9 +2299,6 @@ const refreshFloorPfaStatus = async () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-            <label htmlFor="child-search" className="sr-only">
-              Search children
-            </label>
             <input
               id="child-search"
               name="child-search"
@@ -2493,7 +2317,6 @@ const refreshFloorPfaStatus = async () => {
               {activeRollCall ? "End roll call" : "Fire roll call"}
             </button>
             <span
-              title="Multi-tablet live sync status"
               className={
                 "inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-lg border text-xs font-medium " +
                 (realtimeStatus === "live"
@@ -2527,7 +2350,7 @@ const refreshFloorPfaStatus = async () => {
             >
               {syncing ? "Syncing..." : "Sync"}
             </button>
-               <button
+            <button
               type="button"
               onClick={handleQuickLock}
               className="min-h-[44px] px-3 rounded-lg border border-stone-300 bg-white text-stone-700 text-sm font-medium hover:bg-stone-50"
@@ -2544,12 +2367,10 @@ const refreshFloorPfaStatus = async () => {
           </div>
         </div>
 
-        {/* Grouped Navigation Tabs */}
         <GroupedNav activeTab={activeTab} onSelectTab={setActiveTab} />
       </header>
 
       <main className="max-w-[1360px] mx-auto px-4 py-6 space-y-6">
-        {/* Stale Previous-Day Attendance Banner */}
         {(staleChildAtt.length > 0 || staleStaffAtt.length > 0) && (
           <section className="rounded-2xl border-2 border-amber-500 bg-amber-50 p-4 flex flex-wrap items-center justify-between gap-3">
             <div className="text-sm text-amber-950">
@@ -2567,7 +2388,6 @@ const refreshFloorPfaStatus = async () => {
           </section>
         )}
 
-        {/* Active Fire Roll Call Panel */}
         {activeRollCall && (
           <section className="rounded-2xl border-2 border-[#B42318] bg-red-50/60 p-4 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2614,31 +2434,27 @@ const refreshFloorPfaStatus = async () => {
                 Signed-in Staff ({Object.values(rollCallStaffAccounted).filter(Boolean).length} of {openStaffAttList.length} accounted for)
               </p>
               <div className="flex flex-wrap gap-2">
-                {openStaffAttList.length === 0 ? (
-                  <p className="text-xs text-stone-500">No staff currently signed in.</p>
-                ) : (
-                  openStaffAttList.map((sa) => {
-                    const st = staffList.find((x) => x.id === sa.staff_id);
-                    const ok = Boolean(rollCallStaffAccounted[sa.staff_id]);
-                    return (
-                      <button
-                        key={sa.id}
-                        type="button"
-                        onClick={() =>
-                          setRollCallStaffAccounted((prev) => ({
-                            ...prev,
-                            [sa.staff_id]: !prev[sa.staff_id],
-                          }))
-                        }
-                        className={`min-h-[44px] px-3 rounded-xl border text-xs font-medium ${
-                          ok ? "bg-emerald-700 text-white border-emerald-800" : "bg-white text-stone-900 border-red-300"
-                        }`}
-                      >
-                        {st?.staff_name || "Staff"} {ok ? "✓ Safe" : "· Tap"}
-                      </button>
-                    );
-                  })
-                )}
+                {openStaffAttList.map((sa) => {
+                  const st = staffList.find((x) => x.id === sa.staff_id);
+                  const ok = Boolean(rollCallStaffAccounted[sa.staff_id]);
+                  return (
+                    <button
+                      key={sa.id}
+                      type="button"
+                      onClick={() =>
+                        setRollCallStaffAccounted((prev) => ({
+                          ...prev,
+                          [sa.staff_id]: !prev[sa.staff_id],
+                        }))
+                      }
+                      className={`min-h-[44px] px-3 rounded-xl border text-xs font-medium ${
+                        ok ? "bg-emerald-700 text-white border-emerald-800" : "bg-white text-stone-900 border-red-300"
+                      }`}
+                    >
+                      {st?.staff_name || "Staff"} {ok ? "✓ Safe" : "· Tap"}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -2699,7 +2515,6 @@ const refreshFloorPfaStatus = async () => {
           </div>
         ) : (
           <>
-            {/* TAB 1: FLOOR & RATIOS */}
             {activeTab === "floor" && (
               <div className="space-y-6">
                 {signedInChildCount > 0 && !hasSignedInPfaHolder && (
@@ -2725,7 +2540,7 @@ const refreshFloorPfaStatus = async () => {
                   </div>
                   <div className="rounded-2xl bg-white border border-stone-200 p-4">
                     <p className="text-xs text-stone-500">Active consents</p>
-                    <p className="text-2xl font-semibold mt-1">{medConsents.length}</p>
+                    <p className="text-2xl font-semibold mt-1">{medConsents.filter((c) => !c.voided_at).length}</p>
                   </div>
                 </div>
 
@@ -2792,9 +2607,6 @@ const refreshFloorPfaStatus = async () => {
                             ) : (
                               roomChildrenDisplayed.map((child) => {
                                 const isIn = Boolean(openChildAttMap[child.id]);
-                                const allergyText = String(child.allergies || "").trim();
-                                const hasAllergy =
-                                  allergyText && !/^(none|none recorded|no known allergies)$/i.test(allergyText);
                                 const childBand = getChildAgeBand(child.date_of_birth);
                                 const bandMismatch = childBand && room.age_band && childBand !== room.age_band;
                                 return (
@@ -2816,7 +2628,7 @@ const refreshFloorPfaStatus = async () => {
                                             {AGE_BAND_LABELS[childBand]} ratio
                                           </span>
                                         )}
-                                         <FloorRiskBadges
+                                        <FloorRiskBadges
                                           child={child}
                                           medConsents={medConsents}
                                           medLogs={medLogs}
@@ -2869,8 +2681,6 @@ const refreshFloorPfaStatus = async () => {
                   </div>
                 )}
 
-                {/* Safer Sleep Panel */}
-                {/* Safer Sleep Panel (Phase 1.3 Modular) */}
                 <SaferSleepPanel
                   childrenRoster={childrenRoster}
                   openChildAttMap={openChildAttMap}
@@ -2885,7 +2695,8 @@ const refreshFloorPfaStatus = async () => {
                   showToast={showToast}
                   formatError={formatError}
                 />
-                 <VisitorSignInPanel
+
+                <VisitorSignInPanel
                   visitorLogs={visitorLogs}
                   setVisitorLogs={setVisitorLogs}
                   rooms={rooms}
@@ -2895,14 +2706,15 @@ const refreshFloorPfaStatus = async () => {
                   showToast={showToast}
                   formatError={formatError}
                 />
-                  <KitchenAllergyMatrix
+
+                <KitchenAllergyMatrix
                   childrenRoster={childrenRoster}
                   openChildAttMap={openChildAttMap}
                   rooms={rooms}
                   settingName={settingInfo?.name || "AP Care Setting"}
                   embedded={true}
                 />
-                 {/* Child Attendance Register (Phase 1.5 Paged + Exact Count) */}
+
                 <PagedHistoryPanel
                   title="Child Attendance Register"
                   table="child_attendance"
@@ -2957,12 +2769,17 @@ const refreshFloorPfaStatus = async () => {
               </div>
             )}
 
-            {/* TAB 2: LEARNING & ITMP */}
             {activeTab === "itmp" && (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <section className="rounded-2xl bg-white border border-stone-200 p-5">
                   <h2 className="text-base font-semibold mb-3">New ITMP Observation (Notice → Recognise → Respond → Reflect)</h2>
                   <form onSubmit={handleSaveItmp} className="space-y-3">
+                    <DraftBanner
+                      hasDraft={itmpDraft.hasDraft}
+                      restoredFromDraft={itmpDraft.restoredFromDraft}
+                      lastSavedAt={itmpDraft.lastSavedAt}
+                      onClear={() => itmpDraft.clearDraft(INITIAL_ITMP_FORM)}
+                    />
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label htmlFor="itmp-child" className="block text-xs font-medium mb-1">Child *</label>
@@ -3018,6 +2835,7 @@ const refreshFloorPfaStatus = async () => {
                     </button>
                   </form>
                 </section>
+
                 <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
                   <h2 className="text-base font-semibold">Recent Observations ({observations.length})</h2>
                   {observations.length === 0 ? (
@@ -3044,12 +2862,17 @@ const refreshFloorPfaStatus = async () => {
               </div>
             )}
 
-            {/* TAB 3: SEND & APDR */}
             {activeTab === "send" && (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <section className="rounded-2xl bg-white border border-stone-200 p-5">
                   <h2 className="text-base font-semibold mb-3">New APDR Cycle (Assess → Plan → Do → Review)</h2>
                   <form onSubmit={handleSaveApdr} className="space-y-3">
+                    <DraftBanner
+                      hasDraft={apdrDraft.hasDraft}
+                      restoredFromDraft={apdrDraft.restoredFromDraft}
+                      lastSavedAt={apdrDraft.lastSavedAt}
+                      onClear={() => apdrDraft.clearDraft(INITIAL_APDR_FORM)}
+                    />
                     <div>
                       <label htmlFor="apdr-child" className="block text-xs font-medium mb-1">Child *</label>
                       <select id="apdr-child" required value={apdrForm.childId} onChange={(e) => setApdrForm({ ...apdrForm, childId: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white">
@@ -3073,19 +2896,19 @@ const refreshFloorPfaStatus = async () => {
                     </div>
                     <div>
                       <label htmlFor="apdr-strengths" className="block text-xs font-medium mb-1">Child's strengths &amp; interests *</label>
-                      <textarea id="apdr-strengths" rows={2} required value={apdrForm.strengths} onChange={(e) => setApdrForm({ ...apdrForm, strengths: e.target.value })} placeholder="What the child enjoys and does well..." className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
+                      <textarea id="apdr-strengths" rows={2} required value={apdrForm.strengths} onChange={(e) => setApdrForm({ ...apdrForm, strengths: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
                     </div>
                     <div>
                       <label htmlFor="apdr-targets" className="block text-xs font-medium mb-1">Targets / desired outcomes *</label>
-                      <textarea id="apdr-targets" rows={2} required value={apdrForm.targets} onChange={(e) => setApdrForm({ ...apdrForm, targets: e.target.value })} placeholder="SMART targets for this cycle..." className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
+                      <textarea id="apdr-targets" rows={2} required value={apdrForm.targets} onChange={(e) => setApdrForm({ ...apdrForm, targets: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
                     </div>
                     <div>
                       <label htmlFor="apdr-strategies" className="block text-xs font-medium mb-1">Strategies &amp; adjustments *</label>
-                      <textarea id="apdr-strategies" rows={2} required value={apdrForm.strategies} onChange={(e) => setApdrForm({ ...apdrForm, strategies: e.target.value })} placeholder="Everyday strategies, visual supports, adult interactions..." className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
+                      <textarea id="apdr-strategies" rows={2} required value={apdrForm.strategies} onChange={(e) => setApdrForm({ ...apdrForm, strategies: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
                     </div>
                     <div>
                       <label htmlFor="apdr-provision" className="block text-xs font-medium mb-1">Provision summary</label>
-                      <textarea id="apdr-provision" rows={2} value={apdrForm.provisionSummary} onChange={(e) => setApdrForm({ ...apdrForm, provisionSummary: e.target.value })} placeholder="Frequency, staffing, resources..." className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
+                      <textarea id="apdr-provision" rows={2} value={apdrForm.provisionSummary} onChange={(e) => setApdrForm({ ...apdrForm, provisionSummary: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
@@ -3102,9 +2925,9 @@ const refreshFloorPfaStatus = async () => {
                     </button>
                   </form>
                 </section>
+
                 <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
                   <h2 className="text-base font-semibold">Active APDR Cycles ({ilpPlans.length})</h2>
-                  <p className="text-xs text-stone-500">Select any cycle to view full details, edit, review history, or move to the next APDR stage.</p>
                   {ilpPlans.length === 0 ? (
                     <p className="text-sm text-stone-500">No APDR cycles recorded yet.</p>
                   ) : (
@@ -3123,9 +2946,6 @@ const refreshFloorPfaStatus = async () => {
                           </div>
                           {p.strengths && <p className="text-xs text-stone-700"><strong>Strengths:</strong> {p.strengths}</p>}
                           {p.targets && <p className="text-xs text-stone-700"><strong>Targets:</strong> {p.targets}</p>}
-                          <p className="text-xs text-stone-500">
-                            Lead: {p.responsible_lead || "—"} {p.review_date ? `· Review: ${p.review_date}` : ""} · Click to open &amp; advance stage
-                          </p>
                         </button>
                       );
                     })
@@ -3134,24 +2954,17 @@ const refreshFloorPfaStatus = async () => {
               </div>
             )}
 
-            {/* TAB 4: TWO-YEAR PROGRESS CHECK */}
             {activeTab === "twoyear" && (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <section className="rounded-2xl bg-white border border-stone-200 p-5">
                   <h2 className="text-base font-semibold mb-3">Two-Year Progress Check (EYFS 2026 para 2.6–2.10)</h2>
-                  {(() => {
-                    const selChild = childrenRoster.find((c) => c.id === tycForm.childId);
-                    const selMonths = calculateAgeInMonths(selChild?.date_of_birth);
-                    if (selChild && selMonths !== null && (selMonths < 24 || selMonths > 36)) {
-                      return (
-                        <div className="mb-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
-                          <strong>Age warning:</strong> {selChild.first_name} is currently {selMonths} months old. Statutory Two-Year Progress Checks are normally completed between 24 and 36 months.
-                        </div>
-                      );
-                    }
-                    return null;
-                  })()}
                   <form onSubmit={handleSaveTwoYearCheck} className="space-y-3">
+                    <DraftBanner
+                      hasDraft={tycDraft.hasDraft}
+                      restoredFromDraft={tycDraft.restoredFromDraft}
+                      lastSavedAt={tycDraft.lastSavedAt}
+                      onClear={() => tycDraft.clearDraft(INITIAL_TYC_FORM)}
+                    />
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label htmlFor="tyc-child" className="block text-xs font-medium mb-1">Child *</label>
@@ -3190,7 +3003,7 @@ const refreshFloorPfaStatus = async () => {
                       <textarea id="tyc-delay" rows={2} value={tycForm.delayConcerns} onChange={(e) => setTycForm({ ...tycForm, delayConcerns: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
                     </div>
                     <div>
-                      <label htmlFor="tyc-strat" className="block text-xs font-medium mb-1">Planned activities &amp; strategies to support child</label>
+                      <label htmlFor="tyc-strat" className="block text-xs font-medium mb-1">Planned activities &amp; strategies</label>
                       <textarea id="tyc-strat" rows={2} value={tycForm.plannedStrategies} onChange={(e) => setTycForm({ ...tycForm, plannedStrategies: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -3198,21 +3011,6 @@ const refreshFloorPfaStatus = async () => {
                         <label htmlFor="tyc-hv" className="block text-xs font-medium mb-1">Health Visitor review date</label>
                         <input id="tyc-hv" type="date" value={tycForm.healthVisitorDate} onChange={(e) => setTycForm({ ...tycForm, healthVisitorDate: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
                       </div>
-                      {tycForm.childId && ilpPlans.filter((p) => p.child_id === tycForm.childId).length > 0 && (
-                        <div>
-                          <label htmlFor="tyc-apdr" className="block text-xs font-medium mb-1">Link to APDR cycle</label>
-                          <select id="tyc-apdr" value={tycForm.linkedApdrId} onChange={(e) => setTycForm({ ...tycForm, linkedApdrId: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white">
-                            <option value="">None</option>
-                            {ilpPlans
-                              .filter((p) => p.child_id === tycForm.childId)
-                              .map((p) => (
-                                <option key={p.id} value={p.id}>
-                                  {p.area_of_need} ({p.apdr_stage})
-                                </option>
-                              ))}
-                          </select>
-                        </div>
-                      )}
                     </div>
                     <button type="submit" disabled={tycBusy} className="min-h-[44px] px-4 rounded-lg bg-[#0B5D44] text-white text-sm font-medium">
                       {tycBusy ? "Saving..." : "Save two-year check"}
@@ -3222,14 +3020,12 @@ const refreshFloorPfaStatus = async () => {
 
                 <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
                   <h2 className="text-base font-semibold">Saved Two-Year Checks ({twoYearChecks.length})</h2>
-                  <p className="text-xs text-stone-500">Click any record to view prime areas, Parents' Voice, Health Visitor date, and edit or view history.</p>
                   {twoYearChecks.length === 0 ? (
                     <p className="text-sm text-stone-500">No two-year progress checks recorded yet.</p>
                   ) : (
                     twoYearChecks.map((check) => {
                       const c = childrenRoster.find((x) => x.id === check.child_id);
                       const pa = check.prime_areas || {};
-                      const pv = check.parents_voice || {};
                       return (
                         <button
                           key={check.id}
@@ -3243,18 +3039,9 @@ const refreshFloorPfaStatus = async () => {
                               {check.completed_date || formatDateTimeUK(check.created_at)}
                             </span>
                           </div>
-                          {(typeof pv === "string" ? pv : pv.summary) && (
-                            <p className="text-xs text-stone-700"><strong>Parents' Voice:</strong> {typeof pv === "string" ? pv : pv.summary}</p>
-                          )}
                           {(pa.communication_language || pa.communication) && (
                             <p className="text-xs text-stone-700"><strong>C&amp;L:</strong> {pa.communication_language || pa.communication}</p>
                           )}
-                          {check.delay_concerns && (
-                            <p className="text-xs text-amber-900"><strong>Delay concerns:</strong> {check.delay_concerns}</p>
-                          )}
-                          <p className="text-[11px] text-stone-500">
-                            Practitioner: {check.practitioner || "—"} {check.health_visitor_date ? `· HV Date: ${check.health_visitor_date}` : ""}
-                          </p>
                         </button>
                       );
                     })
@@ -3263,13 +3050,17 @@ const refreshFloorPfaStatus = async () => {
               </div>
             )}
 
-            {/* TAB 5: MEDICINES & ACCIDENTS */}
             {activeTab === "health" && (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                {/* Add Medication Consent */}
                 <section className="rounded-2xl bg-white border border-stone-200 p-5">
                   <h2 className="text-base font-semibold mb-3">Add medication consent (EYFS 2026 para 3.61)</h2>
                   <form onSubmit={handleSaveConsent} className="space-y-3">
+                    <DraftBanner
+                      hasDraft={marConsentDraft.hasDraft}
+                      restoredFromDraft={marConsentDraft.restoredFromDraft}
+                      lastSavedAt={marConsentDraft.lastSavedAt}
+                      onClear={() => marConsentDraft.clearDraft(INITIAL_MAR_CONSENT_FORM)}
+                    />
                     <div>
                       <label htmlFor="mc-child" className="block text-xs font-medium mb-1">Child *</label>
                       <select id="mc-child" required value={marConsentForm.childId} onChange={(e) => setMarConsentForm({ ...marConsentForm, childId: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white">
@@ -3300,11 +3091,11 @@ const refreshFloorPfaStatus = async () => {
                     <div className="grid grid-cols-2 gap-3">
                       <div>
                         <label htmlFor="mc-interval" className="block text-xs font-medium mb-1">Min interval (hours)</label>
-                        <input id="mc-interval" type="number" step="0.5" min="0.5" placeholder="e.g. 4" value={marConsentForm.minIntervalHours} onChange={(e) => setMarConsentForm({ ...marConsentForm, minIntervalHours: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
+                        <input id="mc-interval" type="number" step="0.5" min="0.5" value={marConsentForm.minIntervalHours} onChange={(e) => setMarConsentForm({ ...marConsentForm, minIntervalHours: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
                       </div>
                       <div>
                         <label htmlFor="mc-max24" className="block text-xs font-medium mb-1">Max doses per 24h</label>
-                        <input id="mc-max24" type="number" min="1" placeholder="e.g. 4" value={marConsentForm.maxDosesPer24h} onChange={(e) => setMarConsentForm({ ...marConsentForm, maxDosesPer24h: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
+                        <input id="mc-max24" type="number" min="1" value={marConsentForm.maxDosesPer24h} onChange={(e) => setMarConsentForm({ ...marConsentForm, maxDosesPer24h: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
                       </div>
                     </div>
                     <div className="grid grid-cols-2 gap-3">
@@ -3318,29 +3109,6 @@ const refreshFloorPfaStatus = async () => {
                       </div>
                     </div>
                     <div>
-                      <label htmlFor="mc-reason" className="block text-xs font-medium mb-1">Reason for medicine</label>
-                      <input id="mc-reason" placeholder="e.g. Teething pain, ear infection..." value={marConsentForm.reason} onChange={(e) => setMarConsentForm({ ...marConsentForm, reason: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
-                    </div>
-                    <div>
-                      <label htmlFor="mc-times" className="block text-xs font-medium mb-1">Due times (comma separated, optional)</label>
-                      <input id="mc-times" placeholder="e.g. 09:00, 13:00" value={marConsentForm.doseTimes} onChange={(e) => setMarConsentForm({ ...marConsentForm, doseTimes: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <input id="mc-rx" type="checkbox" checked={marConsentForm.isPrescribed} onChange={(e) => setMarConsentForm({ ...marConsentForm, isPrescribed: e.target.checked })} />
-                      <label htmlFor="mc-rx" className="text-sm">Prescribed medicine?</label>
-                    </div>
-                    {marConsentForm.isPrescribed && (
-                      <div>
-                        <label htmlFor="mc-presc" className="block text-xs font-medium mb-1">Prescribed by</label>
-                        <select id="mc-presc" value={marConsentForm.prescriberRole} onChange={(e) => setMarConsentForm({ ...marConsentForm, prescriberRole: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white">
-                          <option>Doctor</option>
-                          <option>Dentist</option>
-                          <option>Nurse</option>
-                          <option>Pharmacist</option>
-                        </select>
-                      </div>
-                    )}
-                    <div>
                       <label htmlFor="mc-parent" className="block text-xs font-medium mb-1">Signed by parent / carer *</label>
                       <input id="mc-parent" required value={marConsentForm.signedByParent} onChange={(e) => setMarConsentForm({ ...marConsentForm, signedByParent: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
                     </div>
@@ -3351,10 +3119,15 @@ const refreshFloorPfaStatus = async () => {
                   </form>
                 </section>
 
-                {/* Record Dose */}
                 <section className="rounded-2xl bg-white border border-stone-200 p-5">
                   <h2 className="text-base font-semibold mb-3">Record medication dose (EYFS 2026 para 3.61–3.62)</h2>
                   <form onSubmit={handleRecordDose} className="space-y-3">
+                    <DraftBanner
+                      hasDraft={marDoseDraft.hasDraft}
+                      restoredFromDraft={marDoseDraft.restoredFromDraft}
+                      lastSavedAt={marDoseDraft.lastSavedAt}
+                      onClear={() => marDoseDraft.clearDraft(INITIAL_MAR_DOSE_FORM)}
+                    />
                     <div>
                       <label htmlFor="md-consent" className="block text-xs font-medium mb-1">Active consent *</label>
                       <select
@@ -3374,15 +3147,12 @@ const refreshFloorPfaStatus = async () => {
                       >
                         <option value="">Select consent...</option>
                         {medConsents
-                         .filter((c) => !c.voided_at && (!c.valid_to || c.valid_to >= ukTodayISO()))
+                          .filter((c) => !c.voided_at && (!c.valid_to || c.valid_to >= ukTodayISO()))
                           .map((c) => {
                             const ch = childrenRoster.find((x) => x.id === c.child_id);
-                            const lastDose = medLogs.find((l) => l.consent_id === c.id);
                             return (
                               <option key={c.id} value={c.id}>
                                 {ch ? `${ch.first_name} ${ch.last_name}` : "Child"} — {c.medicine_name} ({c.authorised_dose})
-                                {c.valid_to ? ` · Exp ${c.valid_to}` : ""}
-                                {lastDose ? ` · Last: ${formatDateTimeUK(lastDose.created_at)}` : " · No prior dose"}
                               </option>
                             );
                           })}
@@ -3406,13 +3176,12 @@ const refreshFloorPfaStatus = async () => {
                     </div>
                     <div>
                       <label htmlFor="md-witness" className="block text-xs font-medium mb-1">Witnessed by (staff name)</label>
-                      <input id="md-witness" value={marDoseForm.witnessedBy} onChange={(e) => setMarDoseForm({ ...marDoseForm, witnessedBy: e.target.value })} placeholder="Second staff member..." className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
+                      <input id="md-witness" value={marDoseForm.witnessedBy} onChange={(e) => setMarDoseForm({ ...marDoseForm, witnessedBy: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
                     </div>
                     <label className="flex items-center gap-2 text-sm">
                       <input type="checkbox" checked={marDoseForm.parentInformedNow} onChange={(e) => setMarDoseForm({ ...marDoseForm, parentInformedNow: e.target.checked })} />
                       Parent informed today (timestamped on save)
                     </label>
-                    <p className="text-xs text-stone-500">Time given is stamped automatically on the server at the exact moment of saving.</p>
                     {marDoseError && <p className="text-sm text-red-700">{marDoseError}</p>}
                     <button type="submit" disabled={marDoseBusy} className="min-h-[44px] px-4 rounded-lg bg-[#0B5D44] text-white text-sm font-medium">
                       {marDoseBusy ? "Saving..." : "Record dose"}
@@ -3420,10 +3189,17 @@ const refreshFloorPfaStatus = async () => {
                   </form>
                 </section>
 
-                {/* Accident Report Form */}
                 <section className="lg:col-span-2 rounded-2xl bg-white border border-stone-200 p-5">
                   <h2 className="text-base font-semibold mb-3">Record accident / injury report (EYFS 2026 para 3.78)</h2>
                   <form onSubmit={handleSaveAccident} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    <div className="sm:col-span-2 lg:col-span-3">
+                      <DraftBanner
+                        hasDraft={accDraft.hasDraft}
+                        restoredFromDraft={accDraft.restoredFromDraft}
+                        lastSavedAt={accDraft.lastSavedAt}
+                        onClear={() => accDraft.clearDraft(makeInitialAccForm())}
+                      />
+                    </div>
                     <div>
                       <label htmlFor="acc-child" className="block text-xs font-medium mb-1">Child *</label>
                       <select id="acc-child" required value={accForm.childId} onChange={(e) => setAccForm({ ...accForm, childId: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white">
@@ -3441,15 +3217,15 @@ const refreshFloorPfaStatus = async () => {
                     </div>
                     <div>
                       <label htmlFor="acc-loc" className="block text-xs font-medium mb-1">Location *</label>
-                      <input id="acc-loc" required placeholder="e.g. Garden climbing frame, Acorns room" value={accForm.location} onChange={(e) => setAccForm({ ...accForm, location: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
+                      <input id="acc-loc" required value={accForm.location} onChange={(e) => setAccForm({ ...accForm, location: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
                     </div>
                     <div>
                       <label htmlFor="acc-staff" className="block text-xs font-medium mb-1">Staff involved</label>
-                      <input id="acc-staff" placeholder={profile?.full_name || "Staff name"} value={accForm.staffInvolved} onChange={(e) => setAccForm({ ...accForm, staffInvolved: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
+                      <input id="acc-staff" value={accForm.staffInvolved} onChange={(e) => setAccForm({ ...accForm, staffInvolved: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
                     </div>
                     <div>
                       <label htmlFor="acc-witness" className="block text-xs font-medium mb-1">Witnesses</label>
-                      <input id="acc-witness" placeholder="Names of any witnesses" value={accForm.witnesses} onChange={(e) => setAccForm({ ...accForm, witnesses: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
+                      <input id="acc-witness" value={accForm.witnesses} onChange={(e) => setAccForm({ ...accForm, witnesses: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
                     </div>
                     <div className="sm:col-span-2 lg:col-span-3">
                       <label htmlFor="acc-summary" className="block text-xs font-medium mb-1">What happened? *</label>
@@ -3492,7 +3268,6 @@ const refreshFloorPfaStatus = async () => {
                   </form>
                 </section>
 
-                {/* Read Views: Active Medication Consents & Recorded Doses */}
                 <MedicationRecordsPanel
                   childrenRoster={childrenRoster}
                   medConsents={medConsents}
@@ -3505,8 +3280,7 @@ const refreshFloorPfaStatus = async () => {
                   showToast={showToast}
                   formatError={formatError}
                 />
-                
-                {/* Read View: Accident Reports */}
+
                 <section className="lg:col-span-2 rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
                   <h2 className="text-base font-semibold">Recorded Accident &amp; Injury Reports ({accidentReports.length})</h2>
                   {accidentReports.length === 0 ? (
@@ -3522,10 +3296,6 @@ const refreshFloorPfaStatus = async () => {
                           <p className="text-stone-700"><strong>Location:</strong> {a.location || "—"}</p>
                           <p className="text-stone-700"><strong>Summary:</strong> {a.injury_summary || a.description}</p>
                           <p className="text-stone-700"><strong>First aid:</strong> {a.first_aid_given || a.first_aid}</p>
-                          <p className="text-stone-500">
-                            Parent informed: {a.parent_informed_at ? formatDateTimeUK(a.parent_informed_at) : "—"} by {a.parent_informed_by || "—"}
-                            {a.guardian_signed ? ` · Acknowledged (${a.signed_by_name || "Signed"})` : ""}
-                          </p>
                         </div>
                       ))}
                     </div>
@@ -3534,11 +3304,19 @@ const refreshFloorPfaStatus = async () => {
               </div>
             )}
 
-            {/* TAB 6: ENROL CHILD */}
             {activeTab === "enrol" && (
               <section className="max-w-xl rounded-2xl bg-white border border-stone-200 p-6">
                 <h2 className="text-lg font-semibold mb-4">Enrol a child</h2>
                 <form onSubmit={handleEnrolChild} className="space-y-4">
+                  <DraftBanner
+                    hasDraft={enrolDraft.hasDraft || enrolContactsDraft.hasDraft}
+                    restoredFromDraft={enrolDraft.restoredFromDraft || enrolContactsDraft.restoredFromDraft}
+                    lastSavedAt={enrolDraft.lastSavedAt || enrolContactsDraft.lastSavedAt}
+                    onClear={() => {
+                      enrolDraft.clearDraft(INITIAL_ENROL_FORM);
+                      enrolContactsDraft.clearDraft(createEmptyContactsState(true));
+                    }}
+                  />
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label htmlFor="enrol-first" className="block text-sm font-medium mb-1">First name *</label>
@@ -3564,18 +3342,6 @@ const refreshFloorPfaStatus = async () => {
                       </select>
                     </div>
                   </div>
-                  {(() => {
-                    const selRoom = rooms.find((r) => r.id === enrolForm.roomId);
-                    const cBand = getChildAgeBand(enrolForm.dob);
-                    if (selRoom && cBand && selRoom.age_band && cBand !== selRoom.age_band) {
-                      return (
-                        <p className="rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-950">
-                          <strong>Age-band warning:</strong> Child's age band ({AGE_BAND_LABELS[cBand]}) differs from {selRoom.name} ({AGE_BAND_LABELS[selRoom.age_band]}). Ratios will still count this child in their own age band.
-                        </p>
-                      );
-                    }
-                    return null;
-                  })()}
                   <div className="space-y-2 rounded-xl border border-stone-200 p-3">
                     <label className="flex items-center gap-2 text-sm font-medium">
                       <input
@@ -3594,11 +3360,11 @@ const refreshFloorPfaStatus = async () => {
                     {!enrolForm.noKnownAllergies && (
                       <div>
                         <label htmlFor="enrol-allergies" className="block text-xs font-medium mb-1">Allergies / medical notes *</label>
-                        <input id="enrol-allergies" required value={enrolForm.allergies} onChange={(e) => setEnrolForm({ ...enrolForm, allergies: e.target.value })} placeholder="List allergies, triggers, or care plan..." className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
+                        <input id="enrol-allergies" required value={enrolForm.allergies} onChange={(e) => setEnrolForm({ ...enrolForm, allergies: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
                       </div>
                     )}
                   </div>
-                 <div>
+                  <div>
                     <label htmlFor="enrol-weaning" className="block text-sm font-medium mb-1">
                       Weaning / eating stage (EYFS 3.67)
                     </label>
@@ -3621,7 +3387,9 @@ const refreshFloorPfaStatus = async () => {
                     idPrefix="enrol"
                   />
                   <div>
-                    <label htmlFor="enrol-pin" className="block text-sm font-medium mb-1">Initial 4-digit Collection PIN (optional)</label>
+                    <label htmlFor="enrol-pin" className="block text-sm font-medium mb-1">
+                      Initial 4-digit Collection PIN (optional — never saved in drafts)
+                    </label>
                     <input
                       id="enrol-pin"
                       name="collection-pin"
@@ -3643,7 +3411,6 @@ const refreshFloorPfaStatus = async () => {
               </section>
             )}
 
-            {/* TAB 7: STAFF & SCR + DSL SAFEGUARDING VAULT + AUDIT LOG */}
             {activeTab === "staff" && (
               <div className="space-y-6">
                 <ScrManagerSection
@@ -3664,45 +3431,7 @@ const refreshFloorPfaStatus = async () => {
                   showToast={showToast}
                   formatError={formatError}
                 />
-                
-                {/* Staff Attendance Register */}
-                <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
-                  <h2 className="text-base font-semibold">Staff Attendance Register ({staffAttendance.length})</h2>
-                  {staffAttendance.length === 0 ? (
-                    <p className="text-sm text-stone-500">No staff attendance records yet.</p>
-                  ) : (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left text-xs border-collapse">
-                        <thead>
-                          <tr className="border-b border-stone-200 text-stone-500">
-                            <th className="py-2 pr-3 font-medium">Staff</th>
-                            <th className="py-2 pr-3 font-medium">Room</th>
-                            <th className="py-2 pr-3 font-medium">Signed in</th>
-                            <th className="py-2 font-medium">Signed out</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-stone-100">
-                          {staffAttendance.slice(0, 25).map((row) => {
-                            const st = staffList.find((x) => x.id === row.staff_id);
-                            const rm = rooms.find((r) => r.id === row.room_id);
-                            return (
-                              <tr key={row.id}>
-                                <td className="py-2 pr-3 font-medium text-stone-900">{st?.staff_name || "Staff"}</td>
-                                <td className="py-2 pr-3 text-stone-600">{rm?.name || "—"}</td>
-                                <td className="py-2 pr-3 text-stone-700">{formatDateTimeUK(row.signed_in_at)}</td>
-                                <td className="py-2 text-stone-700">
-                                  {row.signed_out_at ? formatDateTimeUK(row.signed_out_at) : <span className="text-emerald-700 font-medium">On floor</span>}
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </section>
 
-                {/* DSL Safeguarding Vault (Site Owner & DSL Only) */}
                 {isSiteOwnerOrDsl && (
                   <section className="rounded-2xl bg-white border-2 border-red-200 p-5 space-y-4">
                     <div>
@@ -3710,6 +3439,14 @@ const refreshFloorPfaStatus = async () => {
                       <p className="text-xs text-stone-500">Visible only to Designated Safeguarding Lead and Site Owner.</p>
                     </div>
                     <form onSubmit={handleSaveSafeguarding} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="sm:col-span-2">
+                        <DraftBanner
+                          hasDraft={sgDraft.hasDraft}
+                          restoredFromDraft={sgDraft.restoredFromDraft}
+                          lastSavedAt={sgDraft.lastSavedAt}
+                          onClear={() => sgDraft.clearDraft(INITIAL_SG_FORM)}
+                        />
+                      </div>
                       <div>
                         <label htmlFor="sg-child" className="block text-xs font-medium mb-1">Child *</label>
                         <select id="sg-child" required value={sgForm.childId} onChange={(e) => setSgForm({ ...sgForm, childId: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white">
@@ -3739,20 +3476,6 @@ const refreshFloorPfaStatus = async () => {
                         <label htmlFor="sg-action" className="block text-xs font-medium mb-1">Action taken</label>
                         <textarea id="sg-action" rows={2} value={sgForm.actionTaken} onChange={(e) => setSgForm({ ...sgForm, actionTaken: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
                       </div>
-                      <div className="sm:col-span-2 flex flex-wrap gap-4 text-xs">
-                        <label className="flex items-center gap-1.5"><input type="checkbox" checked={sgForm.refSocialCare} onChange={(e) => setSgForm({ ...sgForm, refSocialCare: e.target.checked })} /> Children's Social Care</label>
-                        <label className="flex items-center gap-1.5"><input type="checkbox" checked={sgForm.refPolice} onChange={(e) => setSgForm({ ...sgForm, refPolice: e.target.checked })} /> Police</label>
-                        <label className="flex items-center gap-1.5"><input type="checkbox" checked={sgForm.refLado} onChange={(e) => setSgForm({ ...sgForm, refLado: e.target.checked })} /> LADO</label>
-                        <label className="flex items-center gap-1.5"><input type="checkbox" checked={sgForm.refOfsted} onChange={(e) => setSgForm({ ...sgForm, refOfsted: e.target.checked })} /> Ofsted</label>
-                      </div>
-                      <div>
-                        <label htmlFor="sg-refnotes" className="block text-xs font-medium mb-1">Referral reference / notes</label>
-                        <input id="sg-refnotes" value={sgForm.referralNotes} onChange={(e) => setSgForm({ ...sgForm, referralNotes: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
-                      </div>
-                      <div>
-                        <label htmlFor="sg-outcome" className="block text-xs font-medium mb-1">Outcome / next steps</label>
-                        <input id="sg-outcome" value={sgForm.outcome} onChange={(e) => setSgForm({ ...sgForm, outcome: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
-                      </div>
                       <div className="sm:col-span-2">
                         <button type="submit" disabled={sgBusy} className="min-h-[44px] px-4 rounded-lg bg-[#B42318] text-white text-sm font-medium">
                           {sgBusy ? "Saving..." : "Log safeguarding concern"}
@@ -3762,28 +3485,21 @@ const refreshFloorPfaStatus = async () => {
 
                     <div className="border-t border-stone-200 pt-4 space-y-2">
                       <h3 className="text-sm font-semibold">Vault Records ({safeguardingRecords.length})</h3>
-                      {safeguardingRecords.length === 0 ? (
-                        <p className="text-xs text-stone-500">No safeguarding records logged.</p>
-                      ) : (
-                        safeguardingRecords.map((rec) => (
-                          <div key={rec.id} className="rounded-xl border border-red-200 bg-red-50/40 p-3 text-xs space-y-1">
-                            <div className="flex flex-wrap justify-between gap-2">
-                              <span className="font-semibold text-red-950">
-                                {rec.child_initials} · {rec.category || "Concern"} ({rec.status || "Open"})
-                              </span>
-                              <span className="text-stone-500">{rec.incident_date || formatDateTimeUK(rec.created_at)}</span>
-                            </div>
-                            <p className="text-stone-800">{rec.chronology_note}</p>
-                            {rec.action_taken && <p className="text-stone-700"><strong>Action taken:</strong> {rec.action_taken}</p>}
-                            {rec.outcome && <p className="text-stone-700"><strong>Outcome:</strong> {rec.outcome}</p>}
+                      {safeguardingRecords.map((rec) => (
+                        <div key={rec.id} className="rounded-xl border border-red-200 bg-red-50/40 p-3 text-xs space-y-1">
+                          <div className="flex justify-between gap-2">
+                            <span className="font-semibold text-red-950">
+                              {rec.child_initials} · {rec.category || "Concern"} ({rec.status || "Open"})
+                            </span>
+                            <span className="text-stone-500">{rec.incident_date || formatDateTimeUK(rec.created_at)}</span>
                           </div>
-                        ))
-                      )}
+                          <p className="text-stone-800">{rec.chronology_note}</p>
+                        </div>
+                      ))}
                     </div>
                   </section>
                 )}
 
-                {/* Audit Log (Site Owner & DSL Only) */}
                 {isSiteOwnerOrDsl && (
                   <PagedHistoryPanel
                     title="Audit Log — Site Owner & DSL Only"
@@ -3811,12 +3527,8 @@ const refreshFloorPfaStatus = async () => {
                           <tbody className="divide-y divide-stone-100">
                             {pageRows.map((row) => (
                               <tr key={row.id}>
-                                <td className="py-2 pr-3 whitespace-nowrap text-stone-600">
-                                  {formatDateTimeUK(row.created_at)}
-                                </td>
-                                <td className="py-2 pr-3 font-medium text-stone-900">
-                                  {row.actor_name}
-                                </td>
+                                <td className="py-2 pr-3 whitespace-nowrap text-stone-600">{formatDateTimeUK(row.created_at)}</td>
+                                <td className="py-2 pr-3 font-medium text-stone-900">{row.actor_name}</td>
                                 <td className="py-2 pr-3 text-stone-700">{row.category}</td>
                                 <td className="py-2 text-stone-800">{row.action_description}</td>
                               </tr>
@@ -3830,12 +3542,17 @@ const refreshFloorPfaStatus = async () => {
               </div>
             )}
 
-            {/* TAB 8: FAMILIES & BILLING */}
             {activeTab === "families" && (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-4">
                   <h2 className="text-base font-semibold">Family Messaging</h2>
                   <form onSubmit={handleSendMessage} className="space-y-3">
+                    <DraftBanner
+                      hasDraft={msgDraft.hasDraft}
+                      restoredFromDraft={msgDraft.restoredFromDraft}
+                      lastSavedAt={msgDraft.lastSavedAt}
+                      onClear={() => msgDraft.clearDraft(INITIAL_MSG_FORM)}
+                    />
                     <div>
                       <label htmlFor="msg-child" className="block text-xs font-medium mb-1">Child *</label>
                       <select id="msg-child" required value={msgForm.childId} onChange={(e) => setMsgForm({ ...msgForm, childId: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white">
@@ -3854,58 +3571,37 @@ const refreshFloorPfaStatus = async () => {
 
                   <div className="border-t border-stone-200 pt-4 space-y-2">
                     <h3 className="text-sm font-semibold">Message History ({messages.length})</h3>
-                    {messages.length === 0 ? (
-                      <p className="text-xs text-stone-500">No messages sent yet.</p>
-                    ) : (
-                      messages.slice(0, 20).map((m) => {
-                        const ch = childrenRoster.find((x) => x.id === m.child_id);
-                        return (
-                          <div key={m.id} className="rounded-xl border border-stone-200 p-3 text-xs space-y-1">
-                            <div className="flex justify-between gap-2">
-                              <span className="font-semibold text-stone-900">
-                                {m.sender_name} {ch ? `→ ${ch.first_name} ${ch.last_name}` : ""}
-                              </span>
-                              <span className="text-stone-500">{formatDateTimeUK(m.created_at)}</span>
-                            </div>
-                            <p className="text-stone-700">{m.message_text}</p>
+                    {messages.slice(0, 20).map((m) => {
+                      const ch = childrenRoster.find((x) => x.id === m.child_id);
+                      return (
+                        <div key={m.id} className="rounded-xl border border-stone-200 p-3 text-xs space-y-1">
+                          <div className="flex justify-between gap-2">
+                            <span className="font-semibold text-stone-900">
+                              {m.sender_name} {ch ? `→ ${ch.first_name} ${ch.last_name}` : ""}
+                            </span>
+                            <span className="text-stone-500">{formatDateTimeUK(m.created_at)}</span>
                           </div>
-                        );
-                      })
-                    )}
+                          <p className="text-stone-700">{m.message_text}</p>
+                        </div>
+                      );
+                    })}
                   </div>
                 </section>
 
                 <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
                   <h2 className="text-base font-semibold">Invoices ({invoices.length})</h2>
-                  {invoices.length === 0 ? (
-                    <p className="text-sm text-stone-500">No invoices issued yet.</p>
-                  ) : (
-                    <div className="space-y-3">
-                      {invoices.map((inv) => (
-                        <div key={inv.id} className="rounded-xl border border-stone-200 p-4 text-xs space-y-1.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="text-sm font-semibold text-stone-900">
-                              {inv.invoice_number} · {inv.family_label}
-                            </p>
-                            <span className="px-2 py-0.5 rounded-full bg-stone-100 text-stone-800 font-medium">
-                              {inv.status}
-                            </span>
-                          </div>
-                          <div className="grid grid-cols-2 gap-1 text-stone-600">
-                            <span>Gross fee: {formatMoneyGBP(inv.gross_fee)}</span>
-                            <span>Funded deduction: {formatMoneyGBP(inv.funded_deduction)}</span>
-                            <span>Tax-Free Childcare: {formatMoneyGBP(inv.tfc_credit)}</span>
-                            <span className="font-semibold text-stone-900">Net due: {formatMoneyGBP(inv.net_due)}</span>
-                          </div>
-                        </div>
-                      ))}
+                  {invoices.map((inv) => (
+                    <div key={inv.id} className="rounded-xl border border-stone-200 p-4 text-xs space-y-1.5">
+                      <p className="text-sm font-semibold text-stone-900">
+                        {inv.invoice_number} · {inv.family_label}
+                      </p>
+                      <p className="text-stone-600">Net due: {formatMoneyGBP(inv.net_due)} · {inv.status}</p>
                     </div>
-                  )}
+                  ))}
                 </section>
               </div>
             )}
 
-            {/* TAB 9: PARENT PORTAL */}
             {activeTab === "portal" && (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-4">
@@ -3918,8 +3614,9 @@ const refreshFloorPfaStatus = async () => {
                     </select>
                   </div>
 
+                  {/* Collection PIN form: NEVER drafted */}
                   <form onSubmit={handlePortalRotatePin} className="border-t border-stone-200 pt-4 space-y-3">
-                    <h3 className="text-sm font-semibold">Update 4-digit Collection PIN</h3>
+                    <h3 className="text-sm font-semibold">Update 4-digit Collection PIN (no draft saving)</h3>
                     <div className="grid grid-cols-2 gap-3">
                       <input
                         name="collection-pin"
@@ -3953,6 +3650,12 @@ const refreshFloorPfaStatus = async () => {
 
                   <form onSubmit={handleShareHomeVoice} className="border-t border-stone-200 pt-4 space-y-3">
                     <h3 className="text-sm font-semibold">Share Home Voice Note</h3>
+                    <DraftBanner
+                      hasDraft={portalVoiceDraft.hasDraft}
+                      restoredFromDraft={portalVoiceDraft.restoredFromDraft}
+                      lastSavedAt={portalVoiceDraft.lastSavedAt}
+                      onClear={() => portalVoiceDraft.clearDraft({ text: "" })}
+                    />
                     <textarea
                       rows={3}
                       placeholder="Share something your child enjoyed, tried, or said at home..."
@@ -3968,32 +3671,26 @@ const refreshFloorPfaStatus = async () => {
 
                 <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
                   <h2 className="text-base font-semibold">Shared Home Voice Notes</h2>
-                  {observations.filter((o) => o.source_type === "parent").length === 0 ? (
-                    <p className="text-sm text-stone-500">No Home Voice notes shared yet.</p>
-                  ) : (
-                    observations
-                      .filter((o) => o.source_type === "parent")
-                      .map((o) => {
-                        const c = childrenRoster.find((x) => x.id === o.child_id);
-                        return (
-                          <div key={o.id} className="rounded-xl border border-stone-200 p-3 text-xs space-y-1">
-                            <div className="flex justify-between gap-2">
-                              <span className="font-semibold">{c ? `${c.first_name} ${c.last_name}` : "Child"}</span>
-                              <span className="text-stone-500">{formatDateTimeUK(o.created_at)}</span>
-                            </div>
-                            <p className="text-stone-700">{o.parent_carer_contribution || o.notice}</p>
+                  {observations
+                    .filter((o) => o.source_type === "parent")
+                    .map((o) => {
+                      const c = childrenRoster.find((x) => x.id === o.child_id);
+                      return (
+                        <div key={o.id} className="rounded-xl border border-stone-200 p-3 text-xs space-y-1">
+                          <div className="flex justify-between gap-2">
+                            <span className="font-semibold">{c ? `${c.first_name} ${c.last_name}` : "Child"}</span>
+                            <span className="text-stone-500">{formatDateTimeUK(o.created_at)}</span>
                           </div>
-                        );
-                      })
-                  )}
+                          <p className="text-stone-700">{o.parent_carer_contribution || o.notice}</p>
+                        </div>
+                      );
+                    })}
                 </section>
               </div>
             )}
-            {/* SUGGESTED ACTIVITIES LIBRARY */}
-            {activeTab === "activities" && (
-              <SuggestedActivities embedded={true} defaultContext="all" />
-            )}
-           {/* TAB 10: SETTINGS */}
+
+            {activeTab === "activities" && <SuggestedActivities embedded={true} defaultContext="all" />}
+
             {activeTab === "settings" && (
               <SettingsTab
                 settingInfo={settingInfo}
@@ -4008,11 +3705,11 @@ const refreshFloorPfaStatus = async () => {
                 formatError={formatError}
               />
             )}
-</>
+          </>
         )}
       </main>
-      
-      {/* SIGN-OUT MODAL */}
+
+      {/* SIGN-OUT MODAL (PIN NEVER drafted) */}
       {signOutChild && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
           <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl">
@@ -4021,7 +3718,7 @@ const refreshFloorPfaStatus = async () => {
             </h2>
             <form onSubmit={handleConfirmSignOut} className="space-y-4 mt-3">
               <div>
-                <label htmlFor="so-collector" className="block text-xs font-medium mb-1">Authorised collector (EYFS 2026 para 3.89) *</label>
+                <label htmlFor="so-collector" className="block text-xs font-medium mb-1">Authorised collector *</label>
                 <select
                   id="so-collector"
                   required
@@ -4043,9 +3740,6 @@ const refreshFloorPfaStatus = async () => {
 
               {signOutCollector === "__other__" && (
                 <div className="rounded-xl border border-red-200 bg-red-50 p-3 space-y-2.5">
-                  <p className="text-xs font-semibold text-red-900">
-                    Unauthorised collector: Manager/DSL override, photo ID check, and DSL alert required.
-                  </p>
                   <input
                     required
                     placeholder="Full name of collector *"
@@ -4082,20 +3776,14 @@ const refreshFloorPfaStatus = async () => {
                 </div>
               ) : (
                 <div>
-                  <label htmlFor="so-reason" className="block text-xs font-medium mb-1">
-                    Override reason (min 10 chars, stored on attendance &amp; audit log) *
-                  </label>
+                  <label htmlFor="so-reason" className="block text-xs font-medium mb-1">Override reason (min 10 chars) *</label>
                   <textarea
                     id="so-reason"
                     rows={2}
                     value={signOutReason}
                     onChange={(e) => setSignOutReason(e.target.value)}
-                    placeholder="e.g. Parent called to authorise grandmother; photo ID verified by manager."
                     className="w-full rounded-lg border border-stone-300 bg-white p-2 text-sm"
                   />
-                  <p className="mt-1 text-xs text-stone-500">
-                    At least 10 characters ({signOutReason.trim().length}/10)
-                  </p>
                 </div>
               )}
 
@@ -4134,7 +3822,6 @@ const refreshFloorPfaStatus = async () => {
         </div>
       )}
 
-        {/* UNIFIED CHILD PROFILE MODAL */}
       {profileChild && (
         <ChildProfileModal
           child={profileChild}
@@ -4168,29 +3855,15 @@ const refreshFloorPfaStatus = async () => {
           onClose={() => setProfileChild(null)}
         />
       )}
-      {/* APDR DETAIL, EDIT & STAGE PROGRESSION MODAL */}
+
       {selectedApdr && apdrEditForm && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50 overflow-y-auto">
           <div className="w-full max-w-2xl rounded-2xl bg-white p-5 shadow-xl space-y-4 my-8 max-h-[90vh] overflow-y-auto">
             <div className="flex items-start justify-between gap-2">
-              <div>
-                <h2 className="text-base font-semibold">
-                  APDR Cycle — {(() => {
-                    const ch = childrenRoster.find((x) => x.id === selectedApdr.child_id);
-                    return ch ? `${ch.first_name} ${ch.last_name}` : "Child";
-                  })()}
-                </h2>
-                <p className="text-xs text-stone-500">
-                  Current Stage: <strong>{selectedApdr.apdr_stage}</strong> · Created {formatDateTimeUK(selectedApdr.created_at)}
-                </p>
-              </div>
-              <button type="button" onClick={() => setSelectedApdr(null)} className="text-sm text-stone-500 px-2 py-1">
-                Close
-              </button>
+              <h2 className="text-base font-semibold">APDR Cycle ({selectedApdr.apdr_stage})</h2>
+              <button type="button" onClick={() => setSelectedApdr(null)} className="text-sm text-stone-500 px-2 py-1">Close</button>
             </div>
-
-            <div className="flex flex-wrap items-center gap-2 rounded-xl bg-stone-50 border border-stone-200 p-3">
-              <span className="text-xs font-medium text-stone-600 mr-1">Move stage:</span>
+            <div className="flex flex-wrap gap-2">
               {APDR_STAGES.map((st) => (
                 <button
                   key={st}
@@ -4198,245 +3871,88 @@ const refreshFloorPfaStatus = async () => {
                   disabled={apdrEditBusy || selectedApdr.apdr_stage === st}
                   onClick={() => handleUpdateApdr(null, st)}
                   className={`min-h-[36px] px-3 rounded-lg text-xs font-medium ${
-                    selectedApdr.apdr_stage === st
-                      ? "bg-[#0B5D44] text-white"
-                      : "bg-white border border-stone-300 text-stone-800 hover:bg-stone-100"
+                    selectedApdr.apdr_stage === st ? "bg-[#0B5D44] text-white" : "bg-white border border-stone-300"
                   }`}
                 >
                   {st}
                 </button>
               ))}
             </div>
-
             <form onSubmit={handleUpdateApdr} className="space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium mb-1">Area of need</label>
-                  <select value={apdrEditForm.areaOfNeed} onChange={(e) => setApdrEditForm({ ...apdrEditForm, areaOfNeed: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white">
-                    {SEND_AREAS.map((area) => <option key={area} value={area}>{area}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium mb-1">Review date</label>
-                  <input type="date" value={apdrEditForm.reviewDate} onChange={(e) => setApdrEditForm({ ...apdrEditForm, reviewDate: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-medium mb-1">Strengths *</label>
-                <textarea rows={2} required value={apdrEditForm.strengths} onChange={(e) => setApdrEditForm({ ...apdrEditForm, strengths: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
-              </div>
-              <div>
-                <label className="block text-xs font-medium mb-1">Targets *</label>
-                <textarea rows={2} required value={apdrEditForm.targets} onChange={(e) => setApdrEditForm({ ...apdrEditForm, targets: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
-              </div>
-              <div>
-                <label className="block text-xs font-medium mb-1">Strategies *</label>
-                <textarea rows={2} required value={apdrEditForm.strategies} onChange={(e) => setApdrEditForm({ ...apdrEditForm, strategies: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium mb-1">Responsible lead</label>
-                  <input value={apdrEditForm.responsibleLead} onChange={(e) => setApdrEditForm({ ...apdrEditForm, responsibleLead: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium mb-1">Review outcome</label>
-                  <input value={apdrEditForm.reviewOutcome} onChange={(e) => setApdrEditForm({ ...apdrEditForm, reviewOutcome: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-medium mb-1">History note for this update (optional)</label>
-                <input value={apdrEditForm.stageNote} onChange={(e) => setApdrEditForm({ ...apdrEditForm, stageNote: e.target.value })} placeholder="e.g. Reviewed with parents and SENCO..." className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
-              </div>
+              <textarea rows={2} required value={apdrEditForm.strengths} onChange={(e) => setApdrEditForm({ ...apdrEditForm, strengths: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
+              <textarea rows={2} required value={apdrEditForm.targets} onChange={(e) => setApdrEditForm({ ...apdrEditForm, targets: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
+              <textarea rows={2} required value={apdrEditForm.strategies} onChange={(e) => setApdrEditForm({ ...apdrEditForm, strategies: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
               <div className="flex justify-end gap-2">
                 <button type="button" onClick={() => setSelectedApdr(null)} className="min-h-[44px] px-4 rounded-lg border border-stone-300 text-sm">Close</button>
-                <button type="submit" disabled={apdrEditBusy} className="min-h-[44px] px-4 rounded-lg bg-[#0B5D44] text-white text-sm font-medium">
-                  {apdrEditBusy ? "Saving..." : "Save changes"}
-                </button>
+                <button type="submit" disabled={apdrEditBusy} className="min-h-[44px] px-4 rounded-lg bg-[#0B5D44] text-white text-sm font-medium">Save changes</button>
               </div>
             </form>
-
-            <div className="border-t border-stone-200 pt-3 space-y-2">
-              <h3 className="text-xs font-semibold text-stone-700">Cycle History ({Array.isArray(selectedApdr.history) ? selectedApdr.history.length : 0})</h3>
-              {!Array.isArray(selectedApdr.history) || selectedApdr.history.length === 0 ? (
-                <p className="text-xs text-stone-500">No history entries yet.</p>
-              ) : (
-                selectedApdr.history.map((h, idx) => (
-                  <div key={idx} className="rounded-lg bg-stone-50 p-2 text-xs">
-                    <strong>{h.stage || "Update"}</strong> · {h.by || "Staff"} · {formatDateTimeUK(h.at)}
-                    {h.note && <p className="text-stone-700 mt-0.5">{h.note}</p>}
-                  </div>
-                ))
-              )}
-            </div>
           </div>
         </div>
       )}
 
-      {/* TWO-YEAR CHECK DETAIL & EDIT MODAL */}
       {selectedTyc && tycEditForm && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50 overflow-y-auto">
           <div className="w-full max-w-2xl rounded-2xl bg-white p-5 shadow-xl space-y-4 my-8 max-h-[90vh] overflow-y-auto">
             <div className="flex items-start justify-between gap-2">
-              <div>
-                <h2 className="text-base font-semibold">
-                  Two-Year Check — {(() => {
-                    const ch = childrenRoster.find((x) => x.id === selectedTyc.child_id);
-                    return ch ? `${ch.first_name} ${ch.last_name}` : "Child";
-                  })()}
-                </h2>
-                <p className="text-xs text-stone-500">Completed: {selectedTyc.completed_date || formatDateTimeUK(selectedTyc.created_at)}</p>
-              </div>
-              <button type="button" onClick={() => setSelectedTyc(null)} className="text-sm text-stone-500 px-2 py-1">
-                Close
-              </button>
+              <h2 className="text-base font-semibold">Two-Year Check</h2>
+              <button type="button" onClick={() => setSelectedTyc(null)} className="text-sm text-stone-500 px-2 py-1">Close</button>
             </div>
-
             <form onSubmit={handleUpdateTwoYearCheck} className="space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium mb-1">Completed date</label>
-                  <input type="date" value={tycEditForm.completedDate} onChange={(e) => setTycEditForm({ ...tycEditForm, completedDate: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium mb-1">Health Visitor date</label>
-                  <input type="date" value={tycEditForm.healthVisitorDate} onChange={(e) => setTycEditForm({ ...tycEditForm, healthVisitorDate: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-medium mb-1">Parents' Voice</label>
-                <textarea rows={2} value={tycEditForm.parentVoice} onChange={(e) => setTycEditForm({ ...tycEditForm, parentVoice: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
-              </div>
-              <div>
-                <label className="block text-xs font-medium mb-1">Communication and Language</label>
-                <textarea rows={2} value={tycEditForm.clSummary} onChange={(e) => setTycEditForm({ ...tycEditForm, clSummary: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
-              </div>
-              <div>
-                <label className="block text-xs font-medium mb-1">Physical Development</label>
-                <textarea rows={2} value={tycEditForm.pdSummary} onChange={(e) => setTycEditForm({ ...tycEditForm, pdSummary: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
-              </div>
-              <div>
-                <label className="block text-xs font-medium mb-1">Personal, Social and Emotional Development</label>
-                <textarea rows={2} value={tycEditForm.psedSummary} onChange={(e) => setTycEditForm({ ...tycEditForm, psedSummary: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
-              </div>
-              <div>
-                <label className="block text-xs font-medium mb-1">Areas less than expected</label>
-                <textarea rows={2} value={tycEditForm.areasLessThanExpected} onChange={(e) => setTycEditForm({ ...tycEditForm, areasLessThanExpected: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
-              </div>
-              <div>
-                <label className="block text-xs font-medium mb-1">Delay concerns</label>
-                <textarea rows={2} value={tycEditForm.delayConcerns} onChange={(e) => setTycEditForm({ ...tycEditForm, delayConcerns: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
-              </div>
-              <div>
-                <label className="block text-xs font-medium mb-1">Planned strategies</label>
-                <textarea rows={2} value={tycEditForm.plannedStrategies} onChange={(e) => setTycEditForm({ ...tycEditForm, plannedStrategies: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
-              </div>
-              <div>
-                <label className="block text-xs font-medium mb-1">Edit note (optional)</label>
-                <input value={tycEditForm.editNote} onChange={(e) => setTycEditForm({ ...tycEditForm, editNote: e.target.value })} placeholder="Reason for update..." className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
-              </div>
+              <textarea rows={2} value={tycEditForm.clSummary} onChange={(e) => setTycEditForm({ ...tycEditForm, clSummary: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
+              <textarea rows={2} value={tycEditForm.pdSummary} onChange={(e) => setTycEditForm({ ...tycEditForm, pdSummary: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
+              <textarea rows={2} value={tycEditForm.psedSummary} onChange={(e) => setTycEditForm({ ...tycEditForm, psedSummary: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
               <div className="flex justify-end gap-2">
                 <button type="button" onClick={() => setSelectedTyc(null)} className="min-h-[44px] px-4 rounded-lg border border-stone-300 text-sm">Close</button>
-                <button type="submit" disabled={tycEditBusy} className="min-h-[44px] px-4 rounded-lg bg-[#0B5D44] text-white text-sm font-medium">
-                  {tycEditBusy ? "Saving..." : "Save changes"}
-                </button>
+                <button type="submit" disabled={tycEditBusy} className="min-h-[44px] px-4 rounded-lg bg-[#0B5D44] text-white text-sm font-medium">Save changes</button>
               </div>
             </form>
-
-            <div className="border-t border-stone-200 pt-3 space-y-2">
-              <h3 className="text-xs font-semibold text-stone-700">History ({Array.isArray(selectedTyc.history) ? selectedTyc.history.length : 0})</h3>
-              {!Array.isArray(selectedTyc.history) || selectedTyc.history.length === 0 ? (
-                <p className="text-xs text-stone-500">No edit history yet.</p>
-              ) : (
-                selectedTyc.history.map((h, idx) => (
-                  <div key={idx} className="rounded-lg bg-stone-50 p-2 text-xs">
-                    <strong>{h.by || "Staff"}</strong> · {formatDateTimeUK(h.at)}
-                    {h.note && <p className="text-stone-700 mt-0.5">{h.note}</p>}
-                  </div>
-                ))
-              )}
-            </div>
           </div>
         </div>
       )}
 
-      {/* START FIRE ROLL CALL MODAL */}
       {rollCallStartModal && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
           <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl space-y-4">
             <h2 className="text-base font-semibold text-[#B42318]">Start Fire Roll Call</h2>
-            <p className="text-sm text-stone-700">Is this a scheduled fire drill or a real emergency evacuation?</p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => handleStartRollCall(true)}
-                className="min-h-[48px] px-4 rounded-xl border-2 border-stone-300 bg-white text-stone-900 text-sm font-semibold hover:bg-stone-50"
-              >
+              <button type="button" onClick={() => handleStartRollCall(true)} className="min-h-[48px] px-4 rounded-xl border-2 border-stone-300 bg-white text-stone-900 text-sm font-semibold">
                 Fire Drill
               </button>
-              <button
-                type="button"
-                onClick={() => handleStartRollCall(false)}
-                className="min-h-[48px] px-4 rounded-xl bg-[#B42318] text-white text-sm font-semibold hover:bg-red-800"
-              >
+              <button type="button" onClick={() => handleStartRollCall(false)} className="min-h-[48px] px-4 rounded-xl bg-[#B42318] text-white text-sm font-semibold">
                 REAL Emergency
               </button>
             </div>
             <div className="flex justify-end">
-              <button type="button" onClick={() => setRollCallStartModal(false)} className="text-sm text-stone-500 px-3 py-2">
-                Cancel
-              </button>
+              <button type="button" onClick={() => setRollCallStartModal(false)} className="text-sm text-stone-500 px-3 py-2">Cancel</button>
             </div>
           </div>
         </div>
       )}
 
-      {/* END FIRE ROLL CALL WARNING MODAL */}
       {rollCallEndConfirm && activeRollCall && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
           <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl space-y-4">
             <h2 className="text-base font-semibold text-[#B42318]">Children still unaccounted for!</h2>
-            <p className="text-sm text-stone-700">
-              The following signed-in children have <strong>not</strong> been marked safe:
-            </p>
-            <ul className="list-disc list-inside text-sm text-red-900 bg-red-50 rounded-xl p-3 space-y-1">
-              {rollCallEntries
-                .filter((e) => !e.accounted_at)
-                .map((e) => {
-                  const ch = childrenRoster.find((x) => x.id === e.child_id);
-                  return <li key={e.child_id}>{ch ? `${ch.first_name} ${ch.last_name}` : "Child"}</li>;
-                })}
-            </ul>
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setRollCallEndConfirm(false)} className="min-h-[44px] px-4 rounded-lg border border-stone-300 text-sm">
-                Return to roll call
-              </button>
-              <button type="button" onClick={() => handleEndRollCall(true)} className="min-h-[44px] px-4 rounded-lg bg-[#B42318] text-white text-sm font-medium">
-                End roll call anyway
-              </button>
+              <button type="button" onClick={() => setRollCallEndConfirm(false)} className="min-h-[44px] px-4 rounded-lg border border-stone-300 text-sm">Return</button>
+              <button type="button" onClick={() => handleEndRollCall(true)} className="min-h-[44px] px-4 rounded-lg bg-[#B42318] text-white text-sm font-medium">End anyway</button>
             </div>
           </div>
         </div>
       )}
 
-      {/* LAST STAFF MEMBER SIGN-OUT CONFIRMATION MODAL */}
       {staffSignOutConfirm && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
           <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl space-y-4">
             <h2 className="text-base font-semibold text-[#B42318]">Confirm leaving room unstaffed</h2>
             <p className="text-sm text-stone-700">
               <strong>{staffSignOutConfirm.staffName}</strong> is the last signed-in staff member in{" "}
-              <strong>{staffSignOutConfirm.roomName}</strong>, where{" "}
-              <strong>{plural(staffSignOutConfirm.childrenCount, "child is", "children are")}</strong> currently signed in.
+              <strong>{staffSignOutConfirm.roomName}</strong>.
             </p>
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setStaffSignOutConfirm(null)} className="min-h-[44px] px-4 rounded-lg border border-stone-300 text-sm">
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => handleStaffSignOut(staffSignOutConfirm.attRow, staffSignOutConfirm.staffName, true)}
-                className="min-h-[44px] px-4 rounded-lg bg-[#B42318] text-white text-sm font-medium"
-              >
+              <button type="button" onClick={() => setStaffSignOutConfirm(null)} className="min-h-[44px] px-4 rounded-lg border border-stone-300 text-sm">Cancel</button>
+              <button type="button" onClick={() => handleStaffSignOut(staffSignOutConfirm.attRow, staffSignOutConfirm.staffName, true)} className="min-h-[44px] px-4 rounded-lg bg-[#B42318] text-white text-sm font-medium">
                 Sign out anyway
               </button>
             </div>
@@ -4444,24 +3960,15 @@ const refreshFloorPfaStatus = async () => {
         </div>
       )}
 
-      {/* FIXED-POSITION LAYOUT-SAFE TOAST */}
       {toast && (
         <div
           aria-live="polite"
           className={`fixed bottom-4 left-1/2 -translate-x-1/2 sm:left-auto sm:translate-x-0 sm:right-6 sm:bottom-6 z-50 max-w-sm w-[calc(100%-2rem)] rounded-xl px-4 py-3 shadow-lg border text-sm flex items-center justify-between gap-3 ${
-            toast.tone === "success"
-              ? "bg-emerald-900 text-white border-emerald-800"
-              : "bg-red-900 text-white border-red-800"
+            toast.tone === "success" ? "bg-emerald-900 text-white border-emerald-800" : "bg-red-900 text-white border-red-800"
           }`}
         >
           <span>{toast.message}</span>
-          <button
-            type="button"
-            onClick={() => setToast(null)}
-            className="text-xs font-semibold underline shrink-0"
-          >
-            Dismiss
-          </button>
+          <button type="button" onClick={() => setToast(null)} className="text-xs font-semibold underline shrink-0">Dismiss</button>
         </div>
       )}
     </div>
