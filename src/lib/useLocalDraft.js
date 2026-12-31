@@ -150,4 +150,52 @@ export function makeDraftKey(formName, profile) {
   return `apcare_draft:${settingId}:${userId}:${formName}`;
 }
 
+/**
+ * useAutoSave(draftKey, state, setState, initialState, options)
+ *
+ * Ultra-simple 1-line alternative to swapping useState:
+ * Keeps your existing `const [form, setForm] = useState(...)` untouched!
+ * Automatically restores any saved draft on mount, saves changes with a short
+ * debounce, and returns a `clearDraft()` function to call after submit.
+ */
+export function useAutoSave(
+  draftKey,
+  state,
+  setState,
+  initialState,
+  { debounceMs = 450, enabled = true } = {}
+) {
+  const initialRef = useRef(initialState);
+  const restoredRef = useRef(false);
+
+  // Restore once when enabled and draftKey is ready
+  useEffect(() => {
+    if (!enabled || !draftKey || restoredRef.current) return;
+    restoredRef.current = true;
+    const saved = readStorage(draftKey);
+    if (saved && saved.data !== undefined && saved.data !== null) {
+      if (hasMeaningfulContent(saved.data, initialRef.current)) {
+        setState(saved.data);
+      }
+    }
+  }, [draftKey, enabled, setState]);
+
+  // Auto-save whenever state changes
+  useEffect(() => {
+    if (!enabled || !draftKey || !restoredRef.current) return;
+    const timer = setTimeout(() => {
+      if (hasMeaningfulContent(state, initialRef.current)) {
+        writeStorage(draftKey, { data: state, savedAt: new Date().toISOString() });
+      } else {
+        removeStorage(draftKey);
+      }
+    }, debounceMs);
+    return () => clearTimeout(timer);
+  }, [draftKey, state, debounceMs, enabled]);
+
+  return useCallback(() => {
+    if (draftKey) removeStorage(draftKey);
+  }, [draftKey]);
+}
+
 export default useLocalDraft;
