@@ -3412,29 +3412,7 @@ const refreshFloorPfaStatus = async () => {
                   showToast={showToast}
                   formatError={formatError}
                 />
-                  <h2 className="text-base font-semibold">Recorded Medication Doses ({medLogs.length})</h2>
-                  {medLogs.length === 0 ? (
-                    <p className="text-sm text-stone-500">No medication doses recorded yet.</p>
-                  ) : (
-                    <div className="space-y-2">
-                      {medLogs.slice(0, 20).map((l) => (
-                        <div key={l.id} className="rounded-xl border border-stone-200 p-3 text-xs space-y-0.5">
-                          <p className="font-semibold text-stone-900">
-                            {l.child_label} · {l.medicine_name || l.medication_name} ({l.dose_given || l.dosage})
-                          </p>
-                          <p className="text-stone-600">
-                            Given: {formatDateTimeUK(l.time_given || l.created_at)} by {l.administered_by}
-                            {l.witnessed_by ? ` · Witness: ${l.witnessed_by}` : ""}
-                          </p>
-                          <p className="text-stone-500">
-                            Parent informed: {l.parent_informed_at ? formatDateTimeUK(l.parent_informed_at) : "Not yet recorded"}
-                          </p>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </section>
-
+                
                 {/* Read View: Accident Reports */}
                 <section className="lg:col-span-2 rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
                   <h2 className="text-base font-semibold">Recorded Accident &amp; Injury Reports ({accidentReports.length})</h2>
