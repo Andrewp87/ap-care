@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { useAutoSave, makeDraftKey } from "./lib/useLocalDraft";
 import StaffPinLock from "./components/StaffPinLock";
 import useFloorRealtime, { applyRealtimeRow } from "./hooks/useFloorRealtime";
 import GroupedNav from "./components/GroupedNav";
