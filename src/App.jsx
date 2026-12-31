@@ -6,6 +6,7 @@ import ChildProfileModal from "./components/ChildProfileModal";
 import FloorRiskBadges from "./components/FloorRiskBadges";
 import SettingsTab from "./components/SettingsTab";
 import ParentPortalShell from "./components/ParentPortalShell";
+import SuggestedActivities from "./components/SuggestedActivities";
 import ScrManagerSection from "./components/ScrManagerSection";
 import ChildContactsFields, {
   buildContactsPayload,
