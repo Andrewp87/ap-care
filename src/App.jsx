@@ -2853,12 +2853,20 @@ const refreshFloorPfaStatus = async () => {
                   formatError={formatError}
                 />
 
-                {/* Child Attendance Register */}
-                <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
-                  <h2 className="text-base font-semibold">Child Attendance Register ({childAttendance.length})</h2>
-                  {childAttendance.length === 0 ? (
-                    <p className="text-sm text-stone-500">No child attendance records yet.</p>
-                  ) : (
+                 {/* Child Attendance Register (Phase 1.5 Paged + Exact Count) */}
+                <PagedHistoryPanel
+                  title="Child Attendance Register"
+                  table="child_attendance"
+                  settingId={profile?.setting_id}
+                  orderColumn="signed_in_at"
+                  dateColumn="signed_in_at"
+                  pageSize={25}
+                  refreshKey={childAttendance.length}
+                  supabaseUrl={supabaseUrl}
+                  supabaseAnonKey={supabaseAnonKey}
+                  accessToken={session?.accessToken}
+                  emptyMessage="No child attendance records yet."
+                  renderContent={(pageRows) => (
                     <div className="overflow-x-auto">
                       <table className="w-full text-left text-xs border-collapse">
                         <thead>
@@ -2871,16 +2879,22 @@ const refreshFloorPfaStatus = async () => {
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-stone-100">
-                          {childAttendance.slice(0, 25).map((row) => {
+                          {pageRows.map((row) => {
                             const c = childrenRoster.find((x) => x.id === row.child_id);
                             const rm = rooms.find((r) => r.id === row.room_id);
                             return (
                               <tr key={row.id}>
-                                <td className="py-2 pr-3 font-medium text-stone-900">{c ? `${c.first_name} ${c.last_name}` : "Child"}</td>
+                                <td className="py-2 pr-3 font-medium text-stone-900">
+                                  {c ? `${c.first_name} ${c.last_name}` : "Child"}
+                                </td>
                                 <td className="py-2 pr-3 text-stone-600">{rm?.name || "—"}</td>
                                 <td className="py-2 pr-3 text-stone-700">{formatDateTimeUK(row.signed_in_at)}</td>
                                 <td className="py-2 pr-3 text-stone-700">
-                                  {row.signed_out_at ? formatDateTimeUK(row.signed_out_at) : <span className="text-emerald-700 font-medium">In setting</span>}
+                                  {row.signed_out_at ? (
+                                    formatDateTimeUK(row.signed_out_at)
+                                  ) : (
+                                    <span className="text-emerald-700 font-medium">In setting</span>
+                                  )}
                                 </td>
                                 <td className="py-2 text-stone-700">{row.collected_by || "—"}</td>
                               </tr>
@@ -2890,7 +2904,7 @@ const refreshFloorPfaStatus = async () => {
                       </table>
                     </div>
                   )}
-                </section>
+                />
               </div>
             )}
 
@@ -3722,11 +3736,19 @@ const refreshFloorPfaStatus = async () => {
 
                 {/* Audit Log (Site Owner & DSL Only) */}
                 {isSiteOwnerOrDsl && (
-                  <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
-                    <h2 className="text-base font-semibold">Audit Log — Site Owner &amp; DSL Only ({auditLogs.length})</h2>
-                    {auditLogs.length === 0 ? (
-                      <p className="text-sm text-stone-500">No audit entries recorded yet.</p>
-                    ) : (
+                  <PagedHistoryPanel
+                    title="Audit Log — Site Owner & DSL Only"
+                    table="audit_logs"
+                    settingId={profile?.setting_id}
+                    orderColumn="created_at"
+                    dateColumn="created_at"
+                    pageSize={25}
+                    refreshKey={auditLogs.length}
+                    supabaseUrl={supabaseUrl}
+                    supabaseAnonKey={supabaseAnonKey}
+                    accessToken={session?.accessToken}
+                    emptyMessage="No audit entries recorded yet."
+                    renderContent={(pageRows) => (
                       <div className="overflow-x-auto">
                         <table className="w-full text-left text-xs border-collapse">
                           <thead>
@@ -3738,10 +3760,14 @@ const refreshFloorPfaStatus = async () => {
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-stone-100">
-                            {auditLogs.slice(0, 40).map((row) => (
+                            {pageRows.map((row) => (
                               <tr key={row.id}>
-                                <td className="py-2 pr-3 whitespace-nowrap text-stone-600">{formatDateTimeUK(row.created_at)}</td>
-                                <td className="py-2 pr-3 font-medium text-stone-900">{row.actor_name}</td>
+                                <td className="py-2 pr-3 whitespace-nowrap text-stone-600">
+                                  {formatDateTimeUK(row.created_at)}
+                                </td>
+                                <td className="py-2 pr-3 font-medium text-stone-900">
+                                  {row.actor_name}
+                                </td>
                                 <td className="py-2 pr-3 text-stone-700">{row.category}</td>
                                 <td className="py-2 text-stone-800">{row.action_description}</td>
                               </tr>
@@ -3750,7 +3776,7 @@ const refreshFloorPfaStatus = async () => {
                         </table>
                       </div>
                     )}
-                  </section>
+                  />
                 )}
               </div>
             )}
