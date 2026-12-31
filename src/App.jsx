@@ -11,6 +11,7 @@ import SaferSleepPanel from "./components/SaferSleepPanel";
 import MedicationRecordsPanel from "./components/MedicationRecordsPanel";
 import { fetchAllActiveRows, mergeUniqueById } from "./lib/pagedFetch";
 import PagedHistoryPanel from "./components/PagedHistoryPanel";
+import VisitorSignInPanel from "./components/VisitorSignInPanel";
 import ScrManagerSection from "./components/ScrManagerSection";
 import ChildContactsFields, {
   buildContactsPayload,
@@ -317,6 +318,7 @@ export default function App() {
   const [invoices, setInvoices] = useState([]);
   const [messages, setMessages] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
+  const [visitorLogs, setVisitorLogs] = useState([]);
 
   // Fire Roll Call & Safer Sleep
   const [activeRollCall, setActiveRollCall] = useState(null);
@@ -789,6 +791,12 @@ const fetchOpts = { supabaseUrl, supabaseAnonKey, accessToken: tok };
           basePath: `/rest/v1/safeguarding_records?setting_id=eq.${settingId}&or=(status.is.null,status.neq.Closed)&order=created_at.desc`,
         }).catch(() => ({ rows: [] })),
       ]);
+      const openVisitors = await supabaseFetch(
+        `/rest/v1/visitor_logs?setting_id=eq.${settingId}&signed_out_at=is.null&order=signed_in_at.desc`,
+        {},
+        tok
+      ).catch(() => []);
+      setVisitorLogs(Array.isArray(openVisitors) ? openVisitors : []);
        try {
         const activeRoleLower = String(activeProfile.role || "").toLowerCase();
         const canReadScr =
@@ -1645,7 +1653,14 @@ const refreshFloorPfaStatus = async () => {
         setActiveRollCall(rc);
         setRollCallEntries(entriesPayload.map((e) => ({ ...e, accounted_at: null })));
         setRollCallStaffAccounted({});
-        setRollCallVisitors([]);
+        setRollCallVisitors(
+          visitorLogs
+            .filter((v) => !v.signed_out_at)
+            .map((v) => ({
+              name: v.organisation ? `${v.visitor_name} (${v.organisation})` : v.visitor_name,
+              accounted: false,
+            }))
+        );
         await appendAudit(
           "Safety",
           `Started fire roll call (${isDrill ? "DRILL" : "REAL EMERGENCY"} · ${plural(signedInIds.length, "child", "children")} signed in)`
@@ -2637,7 +2652,7 @@ const refreshFloorPfaStatus = async () => {
                   type="button"
                   onClick={() => {
                     if (!rollCallVisitorInput.trim()) return;
-                    setRollCallVisitors((prev) => [...prev, rollCallVisitorInput.trim()]);
+                    setRollCallVisitors((prev) => [...prev, { name: rollCallVisitorInput.trim(), accounted: true }]);
                     setRollCallVisitorInput("");
                   }}
                   className="min-h-[44px] px-3 rounded-lg bg-stone-800 text-white text-xs font-medium"
@@ -2648,9 +2663,24 @@ const refreshFloorPfaStatus = async () => {
               {rollCallVisitors.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
                   {rollCallVisitors.map((v, i) => (
-                    <span key={i} className="text-xs bg-emerald-100 text-emerald-900 px-2.5 py-1 rounded-full">
-                      {v} ✓
-                    </span>
+                    <button
+                      key={i}
+                      type="button"
+                      onClick={() =>
+                        setRollCallVisitors((prev) =>
+                          prev.map((item, idx) =>
+                            idx === i ? { ...item, accounted: !item.accounted } : item
+                          )
+                        )
+                      }
+                      className={`min-h-[44px] px-3 rounded-xl border text-xs font-medium ${
+                        v.accounted
+                          ? "bg-emerald-700 text-white border-emerald-800"
+                          : "bg-white text-stone-900 border-red-300"
+                      }`}
+                    >
+                      {v.name} {v.accounted ? "✓ Safe" : "· Tap"}
+                    </button>
                   ))}
                 </div>
               )}
@@ -2846,6 +2876,16 @@ const refreshFloorPfaStatus = async () => {
                   sleepChecks={sleepChecks}
                   setSleepChecks={setSleepChecks}
                   sleepCheckIntervalMin={sleepCheckIntervalMin}
+                  profile={profile}
+                  supabaseFetch={supabaseFetch}
+                  appendAudit={appendAudit}
+                  showToast={showToast}
+                  formatError={formatError}
+                />
+                 <VisitorSignInPanel
+                  visitorLogs={visitorLogs}
+                  setVisitorLogs={setVisitorLogs}
+                  rooms={rooms}
                   profile={profile}
                   supabaseFetch={supabaseFetch}
                   appendAudit={appendAudit}
