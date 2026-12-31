@@ -9,6 +9,8 @@ import ParentPortalShell from "./components/ParentPortalShell";
 import SuggestedActivities from "./components/SuggestedActivities";
 import SaferSleepPanel from "./components/SaferSleepPanel";
 import MedicationRecordsPanel from "./components/MedicationRecordsPanel";
+import { fetchAllActiveRows, mergeUniqueById } from "./lib/pagedFetch";
+import PagedHistoryPanel from "./components/PagedHistoryPanel";
 import ScrManagerSection from "./components/ScrManagerSection";
 import ChildContactsFields, {
   buildContactsPayload,
