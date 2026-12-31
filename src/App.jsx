@@ -3677,16 +3677,28 @@ const refreshFloorPfaStatus = async () => {
                       </div>
                     )}
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label htmlFor="enrol-gname" className="block text-sm font-medium mb-1">Parent / guardian name</label>
-                      <input id="enrol-gname" value={enrolForm.guardianName} onChange={(e) => setEnrolForm({ ...enrolForm, guardianName: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
-                    </div>
-                    <div>
-                      <label htmlFor="enrol-gphone" className="block text-sm font-medium mb-1">Parent / guardian phone</label>
-                      <input id="enrol-gphone" name="guardian-phone" type="tel" autoComplete="tel" value={enrolForm.guardianPhone} onChange={(e) => setEnrolForm({ ...enrolForm, guardianPhone: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
-                    </div>
+                 <div>
+                    <label htmlFor="enrol-weaning" className="block text-sm font-medium mb-1">
+                      Weaning / eating stage (EYFS 3.67)
+                    </label>
+                    <select
+                      id="enrol-weaning"
+                      value={enrolForm.weaningStage || "Family foods (choking-safe prep)"}
+                      onChange={(e) => setEnrolForm({ ...enrolForm, weaningStage: e.target.value })}
+                      className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white"
+                    >
+                      <option value="Milk only (under 6m)">Milk only (under 6m)</option>
+                      <option value="First tastes / smooth purees">First tastes / smooth purees</option>
+                      <option value="Mashed & soft finger foods">Mashed &amp; soft finger foods</option>
+                      <option value="Family foods (choking-safe prep)">Family foods (choking-safe prep)</option>
+                    </select>
                   </div>
+                  <ChildContactsFields
+                    value={enrolContacts}
+                    onChange={setEnrolContacts}
+                    requireMinimums={true}
+                    idPrefix="enrol"
+                  />
                   <div>
                     <label htmlFor="enrol-pin" className="block text-sm font-medium mb-1">Initial 4-digit Collection PIN (optional)</label>
                     <input
