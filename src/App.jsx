@@ -1661,7 +1661,6 @@ const refreshFloorPfaStatus = async () => {
               accounted: false,
             }))
         );
-        );
         await appendAudit(
           "Safety",
           `Started fire roll call (${isDrill ? "DRILL" : "REAL EMERGENCY"} · ${plural(signedInIds.length, "child", "children")} signed in)`
