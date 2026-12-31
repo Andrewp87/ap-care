@@ -18,6 +18,7 @@ export const NAV_GROUPS = [
       { id: "itmp", label: "Learning & ITMP" },
       { id: "send", label: "SEND & APDR" },
       { id: "twoyear", label: "Two-Year Check" },
+      { id: "activities", label: "Activities" },
       { id: "enrol", label: "Enrol Child" },
     ],
   },
