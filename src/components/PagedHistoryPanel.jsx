@@ -1,0 +1,264 @@
+import React, { useEffect, useState } from "react";
+
+// ============================================================================
+// AP Care — Phase 1.5: Paged & Date-Filtered History Panel
+// - Queries Supabase REST directly with `Prefer: count=exact` so the heading
+//   always displays the exact database count (never capped at 100 or sliced)
+// - Built-in From / To date filter + Previous / Next paging (25 rows/page)
+// - Works for Attendance Register, Audit Log, Accident Reports, Observations,
+//   or any chronological table
+// - Self-contained so it compiles cleanly without relative imports
+// ============================================================================
+
+function parseContentRangeTotal(headerVal, fallbackLen = 0) {
+  if (!headerVal) return fallbackLen;
+  const parts = String(headerVal).split("/");
+  if (parts.length !== 2) return fallbackLen;
+  const n = Number(parts[1]);
+  return Number.isFinite(n) ? n : fallbackLen;
+}
+
+export default function PagedHistoryPanel({
+  title = "History",
+  subtitle = "",
+  table = "",
+  settingId = "",
+  orderColumn = "created_at",
+  dateColumn = "created_at",
+  dateColumnIsDateOnly = false,
+  selectColumns = "*",
+  extraQuery = "",
+  pageSize = 25,
+  refreshKey = 0,
+  supabaseUrl = "",
+  supabaseAnonKey = "",
+  accessToken = "",
+  emptyMessage = "No records found.",
+  renderContent = null,
+}) {
+  const [rows, setRows] = useState([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [page, setPage] = useState(0);
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
+
+  // Reset to page 0 when date filters change
+  useEffect(() => {
+    setPage(0);
+  }, [fromDate, toDate, settingId, extraQuery]);
+
+  useEffect(() => {
+    if (!supabaseUrl || !supabaseAnonKey || !accessToken || !table || !settingId) {
+      return;
+    }
+
+    const controller = new AbortController();
+    let cancelled = false;
+
+    const loadPage = async () => {
+      setLoading(true);
+      setErrorMsg("");
+      try {
+        const params = [
+          `setting_id=eq.${encodeURIComponent(settingId)}`,
+          `select=${encodeURIComponent(selectColumns)}`,
+          `order=${encodeURIComponent(orderColumn)}.desc`,
+          `limit=${pageSize}`,
+          `offset=${page * pageSize}`,
+        ];
+
+        if (extraQuery) {
+          params.push(extraQuery);
+        }
+
+        if (fromDate) {
+          const fromVal = dateColumnIsDateOnly
+            ? fromDate
+            : `${fromDate}T00:00:00Z`;
+          params.push(`${encodeURIComponent(dateColumn)}=gte.${encodeURIComponent(fromVal)}`);
+        }
+
+        if (toDate) {
+          const toVal = dateColumnIsDateOnly
+            ? toDate
+            : `${toDate}T23:59:59.999Z`;
+          params.push(`${encodeURIComponent(dateColumn)}=lte.${encodeURIComponent(toVal)}`);
+        }
+
+        const res = await fetch(`${supabaseUrl}/rest/v1/${table}?${params.join("&")}`, {
+          method: "GET",
+          signal: controller.signal,
+          headers: {
+            apikey: supabaseAnonKey,
+            Authorization: `Bearer ${accessToken}`,
+            "Content-Type": "application/json",
+            Prefer: "count=exact",
+          },
+        });
+
+        const text = await res.text();
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}: ${text || "Failed to load records"}`);
+        }
+
+        const data = text ? JSON.parse(text) : [];
+        const list = Array.isArray(data) ? data : [];
+        const exact = parseContentRangeTotal(res.headers.get("content-range"), list.length);
+
+        if (!cancelled) {
+          setRows(list);
+          setTotalCount(exact);
+        }
+      } catch (err) {
+        if (err?.name === "AbortError") return;
+        console.error(`PagedHistoryPanel (${table}) load failed:`, err);
+        if (!cancelled) {
+          setErrorMsg("Could not load records — tap Retry to try again.");
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    };
+
+    loadPage();
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [
+    supabaseUrl,
+    supabaseAnonKey,
+    accessToken,
+    table,
+    settingId,
+    orderColumn,
+    dateColumn,
+    dateColumnIsDateOnly,
+    selectColumns,
+    extraQuery,
+    pageSize,
+    page,
+    fromDate,
+    toDate,
+    refreshKey,
+  ]);
+
+  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+  const startRow = totalCount === 0 ? 0 : page * pageSize + 1;
+  const endRow = Math.min(totalCount, page * pageSize + rows.length);
+  const hasDateFilter = Boolean(fromDate || toDate);
+
+  return (
+    <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-base font-semibold text-stone-900">
+            {title} ({totalCount})
+          </h2>
+          {subtitle && <p className="text-xs text-stone-500 mt-0.5">{subtitle}</p>}
+        </div>
+
+        {/* Date Range Filter */}
+        <div className="flex flex-wrap items-end gap-2">
+          <div>
+            <label className="block text-[11px] font-medium text-stone-500 mb-0.5">
+              From
+            </label>
+            <input
+              type="date"
+              value={fromDate}
+              onChange={(e) => setFromDate(e.target.value)}
+              className="min-h-[40px] rounded-lg border border-stone-300 px-2.5 text-xs bg-white"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-medium text-stone-500 mb-0.5">
+              To
+            </label>
+            <input
+              type="date"
+              value={toDate}
+              onChange={(e) => setToDate(e.target.value)}
+              className="min-h-[40px] rounded-lg border border-stone-300 px-2.5 text-xs bg-white"
+            />
+          </div>
+          {hasDateFilter && (
+            <button
+              type="button"
+              onClick={() => {
+                setFromDate("");
+                setToDate("");
+              }}
+              className="min-h-[40px] px-3 rounded-lg border border-stone-300 text-xs font-medium text-stone-700 hover:bg-stone-50"
+            >
+              Clear dates
+            </button>
+          )}
+        </div>
+      </div>
+
+      {errorMsg && (
+        <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-900 flex items-center justify-between gap-2">
+          <span>{errorMsg}</span>
+          <button
+            type="button"
+            onClick={() => setPage((p) => p)}
+            className="min-h-[36px] px-3 rounded-lg bg-[#B42318] text-white font-semibold"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {loading ? (
+        <div className="space-y-2" aria-label={`Loading ${title}`}>
+          <div className="h-10 rounded-lg bg-stone-100 animate-pulse" />
+          <div className="h-10 rounded-lg bg-stone-100 animate-pulse" />
+          <div className="h-10 rounded-lg bg-stone-100 animate-pulse" />
+        </div>
+      ) : rows.length === 0 ? (
+        <p className="text-sm text-stone-500">
+          {hasDateFilter ? "No records match the selected date range." : emptyMessage}
+        </p>
+      ) : typeof renderContent === "function" ? (
+        renderContent(rows)
+      ) : null}
+
+      {/* Paging Footer */}
+      {totalCount > 0 && (
+        <div className="border-t border-stone-200 pt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-stone-600">
+          <span>
+            Showing <strong>{startRow}–{endRow}</strong> of <strong>{totalCount}</strong>
+            {hasDateFilter ? " matching records" : " total records"}
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={page === 0 || loading}
+              onClick={() => setPage((p) => Math.max(0, p - 1))}
+              className="min-h-[40px] px-3 rounded-lg border border-stone-300 bg-white font-medium text-stone-800 hover:bg-stone-50 disabled:opacity-40"
+            >
+              Previous
+            </button>
+            <span className="font-medium text-stone-700">
+              Page {page + 1} of {totalPages}
+            </span>
+            <button
+              type="button"
+              disabled={page + 1 >= totalPages || loading}
+              onClick={() => setPage((p) => p + 1)}
+              className="min-h-[40px] px-3 rounded-lg border border-stone-300 bg-white font-medium text-stone-800 hover:bg-stone-50 disabled:opacity-40"
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

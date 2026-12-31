@@ -6,7 +6,16 @@ import ChildProfileModal from "./components/ChildProfileModal";
 import FloorRiskBadges from "./components/FloorRiskBadges";
 import SettingsTab from "./components/SettingsTab";
 import ParentPortalShell from "./components/ParentPortalShell";
+import SuggestedActivities from "./components/SuggestedActivities";
+import SaferSleepPanel from "./components/SaferSleepPanel";
+import MedicationRecordsPanel from "./components/MedicationRecordsPanel";
+import { fetchAllActiveRows, mergeUniqueById } from "./lib/pagedFetch";
+import PagedHistoryPanel from "./components/PagedHistoryPanel";
 import ScrManagerSection from "./components/ScrManagerSection";
+import ChildContactsFields, {
+  buildContactsPayload,
+  createEmptyContactsState,
+} from "./components/ChildContactsFields";
 const SESSION_STORAGE_KEY = "apcare_session_v1";
 const IDLE_LOCK_MS = 5 * 60 * 1000; // 5 minutes
 
@@ -47,6 +56,13 @@ const CHILDREN_SAFE_SELECT = [
   "authorised_collectors",
   "guardian_name",
   "guardian_phone",
+  "parents_details",
+  "lives_with",
+  "emergency_contacts",
+  "expected_days",
+  "weaning_stage",
+  "other_pr_contacts",
+  "authorised_collectors_structured",
   "archived",
   "created_at",
 ].join(",");
@@ -453,7 +469,8 @@ export default function App() {
   });
   const [enrolError, setEnrolError] = useState("");
   const [enrolBusy, setEnrolBusy] = useState(false);
-
+const [enrolContacts, setEnrolContacts] = useState(() => createEmptyContactsState(true));
+  
   // Medication Consent Form
   const [marConsentForm, setMarConsentForm] = useState({
     childId: "",
@@ -1164,7 +1181,7 @@ const refreshFloorPfaStatus = async () => {
   };
 
   // Enrol Child
-  const handleEnrolChild = async (e) => {
+   const handleEnrolChild = async (e) => {
     e.preventDefault();
     setEnrolError("");
     if (!enrolForm.firstName.trim() || !enrolForm.lastName.trim() || !enrolForm.dob || !enrolForm.roomId) {
@@ -1185,6 +1202,21 @@ const refreshFloorPfaStatus = async () => {
       setEnrolError("Please either tick 'No known allergies' or enter allergy / medical details.");
       return;
     }
+    const contactsPayload = buildContactsPayload(enrolContacts);
+    const primaryParent = contactsPayload.parents_details[0];
+    if (!primaryParent || !primaryParent.name || !primaryParent.phone || !primaryParent.address) {
+      setEnrolError("EYFS 2026 para 3.99 requires at least one parent/carer with name, phone, and address.");
+      return;
+    }
+    if (!contactsPayload.lives_with) {
+      setEnrolError("EYFS 2026 para 3.99 requires who the child normally lives with.");
+      return;
+    }
+    const validEmergencyCount = contactsPayload.emergency_contacts.filter((ec) => ec.name && ec.phone).length;
+    if (validEmergencyCount < 2) {
+      setEnrolError("EYFS 2026 para 3.99 requires at least two emergency contacts (name and phone for each).");
+      return;
+    }
     if (enrolForm.initialPin && !/^\d{4}$/.test(enrolForm.initialPin)) {
       setEnrolError("Initial PIN must be exactly 4 digits.");
       return;
@@ -1202,9 +1234,8 @@ const refreshFloorPfaStatus = async () => {
           date_of_birth: enrolForm.dob,
           room_id: enrolForm.roomId,
           allergies: allergyValue,
-          guardian_name: enrolForm.guardianName.trim() || null,
-          guardian_phone: enrolForm.guardianPhone.trim() || null,
-          authorised_collectors: enrolForm.guardianName.trim() ? [enrolForm.guardianName.trim()] : [],
+          ...(enrolForm.weaningStage ? { weaning_stage: enrolForm.weaningStage } : {}),
+          ...contactsPayload,
         }),
       });
       const childRow = Array.isArray(created) ? created[0] : null;
@@ -1217,19 +1248,22 @@ const refreshFloorPfaStatus = async () => {
       if (childRow) {
         setChildrenRoster((prev) => [...prev, childRow]);
       }
-      await appendAudit("Enrolment", `Enrolled ${enrolForm.firstName.trim()} ${enrolForm.lastName.trim()} (DOB ${enrolForm.dob})`);
-      setEnrolForm({
+      await appendAudit(
+        "Enrolment",
+        `Enrolled ${enrolForm.firstName.trim()} ${enrolForm.lastName.trim()} (DOB ${enrolForm.dob}, ${contactsPayload.emergency_contacts.length} emergency contacts)`
+      );
+      setEnrolForm((prev) => ({
+        ...prev,
         firstName: "",
         lastName: "",
         dob: "",
         roomId: "",
         noKnownAllergies: false,
         allergies: "",
-        guardianName: "",
-        guardianPhone: "",
         initialPin: "",
-      });
-      showToast("success", "Child enrolled.");
+      }));
+      setEnrolContacts(createEmptyContactsState(true));
+      showToast("success", "Child enrolled (EYFS 2026 para 3.99 compliant).");
     } catch (err) {
       console.error("Enrol failed:", err);
       setEnrolError(formatError(err));
@@ -1237,6 +1271,7 @@ const refreshFloorPfaStatus = async () => {
       setEnrolBusy(false);
     }
   };
+
 
   // Child Profile, Edit, Archive & PIN Reset
   const openChildProfile = (child) => {
@@ -1258,33 +1293,19 @@ const refreshFloorPfaStatus = async () => {
     setPinError("");
   };
 
-  const handleUpdateChild = async (e) => {
+  const handleUpdateChild = async (e, contactPayload = null) => {
     e.preventDefault();
     if (!profileChild || !editChildForm) return;
-    if (!editChildForm.firstName.trim() || !editChildForm.lastName.trim() || !editChildForm.dob) {
-      showToast("error", "First name, last name, and date of birth are required.");
-      return;
-    }
-    if (editChildForm.dob > ukTodayISO()) {
-      showToast("error", "Date of birth cannot be in the future.");
-      return;
-    }
-    const collectors = editChildForm.authorisedCollectorsText
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const payload = {
-      first_name: editChildForm.firstName.trim(),
-      last_name: editChildForm.lastName.trim(),
-      date_of_birth: editChildForm.dob,
-      room_id: editChildForm.roomId || null,
-      allergies: editChildForm.allergies.trim() || "No known allergies",
-      guardian_name: editChildForm.guardianName.trim() || null,
-      guardian_phone: editChildForm.guardianPhone.trim() || null,
-      authorised_collectors: collectors,
-    };
     setEditChildBusy(true);
     try {
+      const payload = {
+        first_name: editChildForm.firstName.trim(),
+        last_name: editChildForm.lastName.trim(),
+        date_of_birth: editChildForm.dob,
+        room_id: editChildForm.roomId || null,
+        allergies: editChildForm.allergies.trim() || "No known allergies",
+        ...(contactPayload || {}),
+      };
       await supabaseFetch(`/rest/v1/children?id=eq.${profileChild.id}`, {
         method: "PATCH",
         body: JSON.stringify(payload),
@@ -1292,7 +1313,7 @@ const refreshFloorPfaStatus = async () => {
       const updated = { ...profileChild, ...payload };
       setChildrenRoster((prev) => prev.map((c) => (c.id === profileChild.id ? updated : c)));
       setProfileChild(updated);
-      await appendAudit("Enrolment", `Updated child profile for ${updated.first_name} ${updated.last_name}`);
+      await appendAudit("Enrolment", `Updated child record for ${payload.first_name} ${payload.last_name}`);
       showToast("success", "Child details updated.");
     } catch (err) {
       console.error("Update child failed:", err);
@@ -1301,7 +1322,7 @@ const refreshFloorPfaStatus = async () => {
       setEditChildBusy(false);
     }
   };
-
+    
   const handleArchiveChild = async () => {
     if (!profileChild) return;
     setEditChildBusy(true);
@@ -2816,166 +2837,36 @@ const refreshFloorPfaStatus = async () => {
                 )}
 
                 {/* Safer Sleep Panel */}
-                <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h2 className="text-base font-semibold">Safer Sleep Checks (EYFS 2026 para 3.86)</h2>
-                      <p className="text-xs text-stone-500">Check interval: every {sleepCheckIntervalMin} minutes</p>
-                    </div>
-                    <form onSubmit={handleStartSleep} className="flex flex-wrap gap-2">
-                      <select
-                        required
-                        value={sleepStartChildId}
-                        onChange={(e) => setSleepStartChildId(e.target.value)}
-                        className="min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white"
-                      >
-                        <option value="">Start sleep for signed-in child...</option>
-                        {childrenRoster
-                          .filter(
-                            (c) =>
-                              Boolean(openChildAttMap[c.id]) &&
-                              !sleepLogs.some((sl) => sl.child_id === c.id && sl.is_active !== false && !sl.ended_at)
-                          )
-                          .map((c) => (
-                            <option key={c.id} value={c.id}>
-                              {c.first_name} {c.last_name}
-                            </option>
-                          ))}
-                      </select>
-                      <input
-                        required
-                        placeholder="Cot ID * (e.g. Cot 1)"
-                        value={sleepStartCot}
-                        onChange={(e) => setSleepStartCot(e.target.value)}
-                        className="w-40 min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm"
-                      />
-                      <button type="submit" className="min-h-[44px] px-4 rounded-lg bg-[#0B5D44] text-white text-sm font-medium">
-                        Start sleep
-                      </button>
-                    </form>
-                  </div>
+                {/* Safer Sleep Panel (Phase 1.3 Modular) */}
+                <SaferSleepPanel
+                  childrenRoster={childrenRoster}
+                  openChildAttMap={openChildAttMap}
+                  sleepLogs={sleepLogs}
+                  setSleepLogs={setSleepLogs}
+                  sleepChecks={sleepChecks}
+                  setSleepChecks={setSleepChecks}
+                  sleepCheckIntervalMin={sleepCheckIntervalMin}
+                  profile={profile}
+                  supabaseFetch={supabaseFetch}
+                  appendAudit={appendAudit}
+                  showToast={showToast}
+                  formatError={formatError}
+                />
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3" data-tick={nowTick}>
-                    {sleepLogs.filter((s) => s.is_active !== false && !s.ended_at).length === 0 ? (
-                      <p className="text-sm text-stone-500">No children asleep right now.</p>
-                    ) : (
-                      sleepLogs
-                        .filter((s) => s.is_active !== false && !s.ended_at)
-                        .map((sl) => {
-                          const minsAgo = minutesSince(sl.last_check_at || sl.started_at || sl.created_at, nowTick);
-                          const isOverdue = minsAgo !== null && minsAgo >= sleepCheckIntervalMin;
-                          return (
-                            <div
-                              key={sl.id}
-                              className={`rounded-xl border p-3 flex flex-wrap items-center justify-between gap-2 ${
-                                isOverdue ? "border-2 border-[#B42318] bg-red-50" : "border-amber-200 bg-amber-50"
-                              }`}
-                            >
-                              <div>
-                                <p className="text-sm font-medium">{sl.child_label || "Child"}</p>
-                                <p className="text-xs text-stone-600">
-                                  {sl.cot_identifier || "Cot"} · Started {formatDateTimeUK(sl.started_at)}
-                                </p>
-                                <p className={`text-xs font-medium ${isOverdue ? "text-[#B42318]" : "text-stone-600"}`}>
-                                  {minsAgo !== null
-                                    ? `Last checked ${minsAgo} min ago${isOverdue ? " (OVERDUE)" : ""}`
-                                    : "Awaiting first check"}
-                                </p>
-                              </div>
-                              <div className="flex items-center gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setSleepCheckTarget(sl);
-                                    setSleepCheckForm({
-                                      position: "Back",
-                                      breathingNormal: false,
-                                      adultInRoomConfirmed: false,
-                                      cotEmptyConfirmed: false,
-                                      notes: "",
-                                    });
-                                  }}
-                                  className={`min-h-[44px] px-3 rounded-lg text-white text-xs font-medium ${
-                                    isOverdue ? "bg-[#B42318]" : "bg-[#B54708]"
-                                  }`}
-                                >
-                                  Log check
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleEndSleep(sl)}
-                                  className="min-h-[44px] px-3 rounded-lg border border-stone-300 bg-white text-stone-800 text-xs font-medium hover:bg-stone-50"
-                                >
-                                  Woke up
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })
-                    )}
-                  </div>
-
-                  {/* Sleep Logs History & Individual Checks */}
-                  <div className="border-t border-stone-200 pt-4 space-y-2">
-                    <h3 className="text-sm font-semibold">Recent Sleep Sessions &amp; Checks ({sleepLogs.length})</h3>
-                    {sleepLogs.length === 0 ? (
-                      <p className="text-xs text-stone-500">No sleep sessions recorded yet.</p>
-                    ) : (
-                      <div className="space-y-2">
-                        {sleepLogs.slice(0, 10).map((sl) => {
-                          const checksForLog = sleepChecks.filter((sc) => sc.sleep_log_id === sl.id);
-                          const isExpanded = expandedSleepId === sl.id;
-                          return (
-                            <div key={sl.id} className="rounded-xl border border-stone-200 p-3 text-xs space-y-2">
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <div>
-                                  <span className="font-semibold text-stone-900">{sl.child_label || "Child"}</span>
-                                  <span className="text-stone-500"> · {sl.cot_identifier || "Cot"} · Started {formatDateTimeUK(sl.started_at || sl.created_at)}</span>
-                                  {sl.ended_at && <span className="text-stone-500"> · Ended {formatDateTimeUK(sl.ended_at)}</span>}
-                                </div>
-                                <div className="flex items-center gap-2">
-                                  <span className={`px-2 py-0.5 rounded-full ${sl.is_active && !sl.ended_at ? "bg-amber-100 text-amber-900" : "bg-stone-100 text-stone-700"}`}>
-                                    {sl.is_active && !sl.ended_at ? "Asleep" : "Completed"}
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={() => setExpandedSleepId(isExpanded ? null : sl.id)}
-                                    className="text-[#0B5D44] font-medium underline"
-                                  >
-                                    {isExpanded ? "Hide" : `Checks (${checksForLog.length})`}
-                                  </button>
-                                </div>
-                              </div>
-                              {isExpanded && (
-                                <div className="border-t border-stone-100 pt-2 space-y-1.5">
-                                  {checksForLog.length === 0 ? (
-                                    <p className="text-stone-500">No individual checks logged for this session.</p>
-                                  ) : (
-                                    checksForLog.map((chk) => (
-                                      <div key={chk.id} className="rounded-lg bg-stone-50 p-2">
-                                        <strong>{formatDateTimeUK(chk.checked_at)}</strong> · {chk.position} · Breathing {chk.breathing_normal ? "normal" : "CONCERN"}
-                                        {chk.adult_in_room_confirmed ? " · Adult in room ✓" : ""}
-                                        {chk.cot_empty_confirmed ? " · Clear cot ✓" : ""}
-                                        {chk.notes ? ` · ${chk.notes}` : ""}
-                                      </div>
-                                    ))
-                                  )}
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                </section>
-
-                {/* Child Attendance Register */}
-                <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
-                  <h2 className="text-base font-semibold">Child Attendance Register ({childAttendance.length})</h2>
-                  {childAttendance.length === 0 ? (
-                    <p className="text-sm text-stone-500">No child attendance records yet.</p>
-                  ) : (
+                 {/* Child Attendance Register (Phase 1.5 Paged + Exact Count) */}
+                <PagedHistoryPanel
+                  title="Child Attendance Register"
+                  table="child_attendance"
+                  settingId={profile?.setting_id}
+                  orderColumn="signed_in_at"
+                  dateColumn="signed_in_at"
+                  pageSize={25}
+                  refreshKey={childAttendance.length}
+                  supabaseUrl={supabaseUrl}
+                  supabaseAnonKey={supabaseAnonKey}
+                  accessToken={session?.accessToken}
+                  emptyMessage="No child attendance records yet."
+                  renderContent={(pageRows) => (
                     <div className="overflow-x-auto">
                       <table className="w-full text-left text-xs border-collapse">
                         <thead>
@@ -2988,16 +2879,22 @@ const refreshFloorPfaStatus = async () => {
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-stone-100">
-                          {childAttendance.slice(0, 25).map((row) => {
+                          {pageRows.map((row) => {
                             const c = childrenRoster.find((x) => x.id === row.child_id);
                             const rm = rooms.find((r) => r.id === row.room_id);
                             return (
                               <tr key={row.id}>
-                                <td className="py-2 pr-3 font-medium text-stone-900">{c ? `${c.first_name} ${c.last_name}` : "Child"}</td>
+                                <td className="py-2 pr-3 font-medium text-stone-900">
+                                  {c ? `${c.first_name} ${c.last_name}` : "Child"}
+                                </td>
                                 <td className="py-2 pr-3 text-stone-600">{rm?.name || "—"}</td>
                                 <td className="py-2 pr-3 text-stone-700">{formatDateTimeUK(row.signed_in_at)}</td>
                                 <td className="py-2 pr-3 text-stone-700">
-                                  {row.signed_out_at ? formatDateTimeUK(row.signed_out_at) : <span className="text-emerald-700 font-medium">In setting</span>}
+                                  {row.signed_out_at ? (
+                                    formatDateTimeUK(row.signed_out_at)
+                                  ) : (
+                                    <span className="text-emerald-700 font-medium">In setting</span>
+                                  )}
                                 </td>
                                 <td className="py-2 text-stone-700">{row.collected_by || "—"}</td>
                               </tr>
@@ -3007,7 +2904,7 @@ const refreshFloorPfaStatus = async () => {
                       </table>
                     </div>
                   )}
-                </section>
+                />
               </div>
             )}
 
@@ -3428,7 +3325,7 @@ const refreshFloorPfaStatus = async () => {
                       >
                         <option value="">Select consent...</option>
                         {medConsents
-                          .filter((c) => !c.valid_to || c.valid_to >= ukTodayISO())
+                         .filter((c) => !c.voided_at && (!c.valid_to || c.valid_to >= ukTodayISO()))
                           .map((c) => {
                             const ch = childrenRoster.find((x) => x.id === c.child_id);
                             const lastDose = medLogs.find((l) => l.consent_id === c.id);
@@ -3547,57 +3444,19 @@ const refreshFloorPfaStatus = async () => {
                 </section>
 
                 {/* Read Views: Active Medication Consents & Recorded Doses */}
-                <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
-                  <h2 className="text-base font-semibold">Active Medication Consents ({medConsents.length})</h2>
-                  {medConsents.length === 0 ? (
-                    <p className="text-sm text-stone-500">No medication consents recorded.</p>
-                  ) : (
-                    <div className="space-y-2">
-                      {medConsents.map((c) => {
-                        const ch = childrenRoster.find((x) => x.id === c.child_id);
-                        return (
-                          <div key={c.id} className="rounded-xl border border-stone-200 p-3 text-xs space-y-1">
-                            <p className="font-semibold text-stone-900">
-                              {ch ? `${ch.first_name} ${ch.last_name}` : "Child"} · {c.medicine_name} ({c.authorised_dose})
-                            </p>
-                            <p className="text-stone-600">
-                              Signed by: {c.signed_by_parent}
-                              {c.min_interval_hours ? ` · Min ${c.min_interval_hours}h` : ""}
-                              {c.max_doses_per_24h ? ` · Max ${c.max_doses_per_24h}/24h` : ""}
-                              {c.valid_to ? ` · Valid to ${c.valid_to}` : ""}
-                            </p>
-                            {c.reason && <p className="text-stone-600">Reason: {c.reason}</p>}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </section>
-
-                <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
-                  <h2 className="text-base font-semibold">Recorded Medication Doses ({medLogs.length})</h2>
-                  {medLogs.length === 0 ? (
-                    <p className="text-sm text-stone-500">No medication doses recorded yet.</p>
-                  ) : (
-                    <div className="space-y-2">
-                      {medLogs.slice(0, 20).map((l) => (
-                        <div key={l.id} className="rounded-xl border border-stone-200 p-3 text-xs space-y-0.5">
-                          <p className="font-semibold text-stone-900">
-                            {l.child_label} · {l.medicine_name || l.medication_name} ({l.dose_given || l.dosage})
-                          </p>
-                          <p className="text-stone-600">
-                            Given: {formatDateTimeUK(l.time_given || l.created_at)} by {l.administered_by}
-                            {l.witnessed_by ? ` · Witness: ${l.witnessed_by}` : ""}
-                          </p>
-                          <p className="text-stone-500">
-                            Parent informed: {l.parent_informed_at ? formatDateTimeUK(l.parent_informed_at) : "Not yet recorded"}
-                          </p>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </section>
-
+                <MedicationRecordsPanel
+                  childrenRoster={childrenRoster}
+                  medConsents={medConsents}
+                  setMedConsents={setMedConsents}
+                  medLogs={medLogs}
+                  setMedLogs={setMedLogs}
+                  isManagerOrDsl={isManagerOrDsl}
+                  profile={profile}
+                  supabaseFetch={supabaseFetch}
+                  showToast={showToast}
+                  formatError={formatError}
+                />
+                
                 {/* Read View: Accident Reports */}
                 <section className="lg:col-span-2 rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
                   <h2 className="text-base font-semibold">Recorded Accident &amp; Injury Reports ({accidentReports.length})</h2>
@@ -3690,16 +3549,28 @@ const refreshFloorPfaStatus = async () => {
                       </div>
                     )}
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label htmlFor="enrol-gname" className="block text-sm font-medium mb-1">Parent / guardian name</label>
-                      <input id="enrol-gname" value={enrolForm.guardianName} onChange={(e) => setEnrolForm({ ...enrolForm, guardianName: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
-                    </div>
-                    <div>
-                      <label htmlFor="enrol-gphone" className="block text-sm font-medium mb-1">Parent / guardian phone</label>
-                      <input id="enrol-gphone" name="guardian-phone" type="tel" autoComplete="tel" value={enrolForm.guardianPhone} onChange={(e) => setEnrolForm({ ...enrolForm, guardianPhone: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
-                    </div>
+                 <div>
+                    <label htmlFor="enrol-weaning" className="block text-sm font-medium mb-1">
+                      Weaning / eating stage (EYFS 3.67)
+                    </label>
+                    <select
+                      id="enrol-weaning"
+                      value={enrolForm.weaningStage || "Family foods (choking-safe prep)"}
+                      onChange={(e) => setEnrolForm({ ...enrolForm, weaningStage: e.target.value })}
+                      className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white"
+                    >
+                      <option value="Milk only (under 6m)">Milk only (under 6m)</option>
+                      <option value="First tastes / smooth purees">First tastes / smooth purees</option>
+                      <option value="Mashed & soft finger foods">Mashed &amp; soft finger foods</option>
+                      <option value="Family foods (choking-safe prep)">Family foods (choking-safe prep)</option>
+                    </select>
                   </div>
+                  <ChildContactsFields
+                    value={enrolContacts}
+                    onChange={setEnrolContacts}
+                    requireMinimums={true}
+                    idPrefix="enrol"
+                  />
                   <div>
                     <label htmlFor="enrol-pin" className="block text-sm font-medium mb-1">Initial 4-digit Collection PIN (optional)</label>
                     <input
@@ -3865,11 +3736,19 @@ const refreshFloorPfaStatus = async () => {
 
                 {/* Audit Log (Site Owner & DSL Only) */}
                 {isSiteOwnerOrDsl && (
-                  <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
-                    <h2 className="text-base font-semibold">Audit Log — Site Owner &amp; DSL Only ({auditLogs.length})</h2>
-                    {auditLogs.length === 0 ? (
-                      <p className="text-sm text-stone-500">No audit entries recorded yet.</p>
-                    ) : (
+                  <PagedHistoryPanel
+                    title="Audit Log — Site Owner & DSL Only"
+                    table="audit_logs"
+                    settingId={profile?.setting_id}
+                    orderColumn="created_at"
+                    dateColumn="created_at"
+                    pageSize={25}
+                    refreshKey={auditLogs.length}
+                    supabaseUrl={supabaseUrl}
+                    supabaseAnonKey={supabaseAnonKey}
+                    accessToken={session?.accessToken}
+                    emptyMessage="No audit entries recorded yet."
+                    renderContent={(pageRows) => (
                       <div className="overflow-x-auto">
                         <table className="w-full text-left text-xs border-collapse">
                           <thead>
@@ -3881,10 +3760,14 @@ const refreshFloorPfaStatus = async () => {
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-stone-100">
-                            {auditLogs.slice(0, 40).map((row) => (
+                            {pageRows.map((row) => (
                               <tr key={row.id}>
-                                <td className="py-2 pr-3 whitespace-nowrap text-stone-600">{formatDateTimeUK(row.created_at)}</td>
-                                <td className="py-2 pr-3 font-medium text-stone-900">{row.actor_name}</td>
+                                <td className="py-2 pr-3 whitespace-nowrap text-stone-600">
+                                  {formatDateTimeUK(row.created_at)}
+                                </td>
+                                <td className="py-2 pr-3 font-medium text-stone-900">
+                                  {row.actor_name}
+                                </td>
                                 <td className="py-2 pr-3 text-stone-700">{row.category}</td>
                                 <td className="py-2 text-stone-800">{row.action_description}</td>
                               </tr>
@@ -3893,7 +3776,7 @@ const refreshFloorPfaStatus = async () => {
                         </table>
                       </div>
                     )}
-                  </section>
+                  />
                 )}
               </div>
             )}
@@ -4057,6 +3940,10 @@ const refreshFloorPfaStatus = async () => {
                 </section>
               </div>
             )}
+            {/* SUGGESTED ACTIVITIES LIBRARY */}
+            {activeTab === "activities" && (
+              <SuggestedActivities embedded={true} defaultContext="all" />
+            )}
            {/* TAB 10: SETTINGS */}
             {activeTab === "settings" && (
               <SettingsTab
@@ -4075,50 +3962,7 @@ const refreshFloorPfaStatus = async () => {
 </>
         )}
       </main>
-      {/* SAFER SLEEP CHECK MODAL */}
-      {sleepCheckTarget && (() => {
-        const scChild = childrenRoster.find((c) => c.id === sleepCheckTarget.child_id);
-        const scAgeMonths = calculateAgeInMonths(scChild?.date_of_birth);
-        return (
-          <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
-            <form onSubmit={handleLogSleepCheck} className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl space-y-4">
-              <div>
-                <h2 className="text-base font-semibold">Log safer sleep check — {sleepCheckTarget.child_label || "Child"}</h2>
-                {scAgeMonths !== null && <p className="text-xs text-stone-500">Child age: {scAgeMonths} months</p>}
-              </div>
-              <div>
-                <label htmlFor="sc-pos" className="block text-xs font-medium mb-1">Sleep position</label>
-                <select id="sc-pos" value={sleepCheckForm.position} onChange={(e) => setSleepCheckForm({ ...sleepCheckForm, position: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white">
-                  <option>Back</option>
-                  <option>Side</option>
-                  <option>Front – repositioned</option>
-                </select>
-              </div>
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={sleepCheckForm.breathingNormal} onChange={(e) => setSleepCheckForm({ ...sleepCheckForm, breathingNormal: e.target.checked })} />
-                Breathing normal (tick to confirm visually checked)
-              </label>
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={sleepCheckForm.adultInRoomConfirmed} onChange={(e) => setSleepCheckForm({ ...sleepCheckForm, adultInRoomConfirmed: e.target.checked })} />
-                Adult in room confirmed {scAgeMonths !== null && scAgeMonths < 6 ? "(REQUIRED — under 6m)" : "(required under 6m)"}
-              </label>
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={sleepCheckForm.cotEmptyConfirmed} onChange={(e) => setSleepCheckForm({ ...sleepCheckForm, cotEmptyConfirmed: e.target.checked })} />
-                Cot empty / clear cot confirmed {scAgeMonths !== null && scAgeMonths <= 12 ? "(REQUIRED — 12m & under)" : "(required 12m and under)"}
-              </label>
-              <div>
-                <label htmlFor="sc-notes" className="block text-xs font-medium mb-1">Notes (optional)</label>
-                <input id="sc-notes" value={sleepCheckForm.notes} onChange={(e) => setSleepCheckForm({ ...sleepCheckForm, notes: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
-              </div>
-              <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setSleepCheckTarget(null)} className="min-h-[44px] px-4 rounded-lg border border-stone-300 text-sm">Cancel</button>
-                <button type="submit" className="min-h-[44px] px-4 rounded-lg bg-[#B54708] text-white text-sm font-medium">Save check</button>
-              </div>
-            </form>
-          </div>
-        );
-      })()}
-
+      
       {/* SIGN-OUT MODAL */}
       {signOutChild && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
@@ -4252,6 +4096,8 @@ const refreshFloorPfaStatus = async () => {
           medLogs={medLogs}
           accidentReports={accidentReports}
           sleepLogs={sleepLogs}
+          sleepChecks={sleepChecks}
+          sleepCheckIntervalMin={sleepCheckIntervalMin}
           observations={observations}
           ilpPlans={ilpPlans}
           twoYearChecks={twoYearChecks}
