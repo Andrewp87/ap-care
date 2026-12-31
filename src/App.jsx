@@ -4057,6 +4057,10 @@ const refreshFloorPfaStatus = async () => {
                 </section>
               </div>
             )}
+            {/* SUGGESTED ACTIVITIES LIBRARY */}
+            {activeTab === "activities" && (
+              <SuggestedActivities embedded={true} defaultContext="all" />
+            )}
            {/* TAB 10: SETTINGS */}
             {activeTab === "settings" && (
               <SettingsTab
