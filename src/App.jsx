@@ -760,7 +760,35 @@ const [enrolContacts, setEnrolContacts] = useState(() => createEmptyContactsStat
         supabaseFetch(`/rest/v1/invoices?setting_id=eq.${settingId}&order=created_at.desc&limit=100`, {}, tok).catch(() => []),
         supabaseFetch(`/rest/v1/messages?setting_id=eq.${settingId}&order=created_at.desc&limit=100`, {}, tok).catch(() => []),
       ]);
-
+const fetchOpts = { supabaseUrl, supabaseAnonKey, accessToken: tok };
+      const [
+        openChildRes,
+        openStaffRes,
+        activeSleepRes,
+        activeConsentRes,
+        openSgRes,
+      ] = await Promise.all([
+        fetchAllActiveRows({
+          ...fetchOpts,
+          basePath: `/rest/v1/child_attendance?setting_id=eq.${settingId}&signed_out_at=is.null&order=signed_in_at.desc`,
+        }).catch(() => ({ rows: [] })),
+        fetchAllActiveRows({
+          ...fetchOpts,
+          basePath: `/rest/v1/staff_attendance?setting_id=eq.${settingId}&signed_out_at=is.null&order=signed_in_at.desc`,
+        }).catch(() => ({ rows: [] })),
+        fetchAllActiveRows({
+          ...fetchOpts,
+          basePath: `/rest/v1/sleep_logs?setting_id=eq.${settingId}&ended_at=is.null&order=created_at.desc`,
+        }).catch(() => ({ rows: [] })),
+        fetchAllActiveRows({
+          ...fetchOpts,
+          basePath: `/rest/v1/medication_consents?setting_id=eq.${settingId}&voided_at=is.null&order=created_at.desc`,
+        }).catch(() => ({ rows: [] })),
+        fetchAllActiveRows({
+          ...fetchOpts,
+          basePath: `/rest/v1/safeguarding_records?setting_id=eq.${settingId}&or=(status.is.null,status.neq.Closed)&order=created_at.desc`,
+        }).catch(() => ({ rows: [] })),
+      ]);
        try {
         const activeRoleLower = String(activeProfile.role || "").toLowerCase();
         const canReadScr =
@@ -779,6 +807,7 @@ const [enrolContacts, setEnrolContacts] = useState(() => createEmptyContactsStat
         } else {
           setStaffList([]);
         }
+      
         const pfaRows = await supabaseFetch(
           "/rest/v1/rpc/get_floor_pfa_status",
           { method: "POST" },
@@ -796,20 +825,20 @@ const [enrolContacts, setEnrolContacts] = useState(() => createEmptyContactsStat
       if (Array.isArray(settingsRows) && settingsRows[0]) setSettingInfo(settingsRows[0]);
       setRooms(Array.isArray(roomRows) ? roomRows : []);
       setChildrenRoster(Array.isArray(childRows) ? childRows : []);
-      setChildAttendance(Array.isArray(cAttRows) ? cAttRows : []);
-      setStaffAttendance(Array.isArray(sAttRows) ? sAttRows : []);
-      setSleepLogs(Array.isArray(sleepRows) ? sleepRows : []);
+      setChildAttendance(mergeUniqueById(openChildRes.rows, Array.isArray(cAttRows) ? cAttRows : []));
+      setStaffAttendance(mergeUniqueById(openStaffRes.rows, Array.isArray(sAttRows) ? sAttRows : []));
+      setSleepLogs(mergeUniqueById(activeSleepRes.rows, Array.isArray(sleepRows) ? sleepRows : []));
       setSleepChecks(Array.isArray(sleepCheckRows) ? sleepCheckRows : []);
-      setMedConsents(Array.isArray(consentRows) ? consentRows : []);
+      setMedConsents(mergeUniqueById(activeConsentRes.rows, Array.isArray(consentRows) ? consentRows : []));
       setMedLogs(Array.isArray(medLogRows) ? medLogRows : []);
       setAccidentReports(Array.isArray(accRows) ? accRows : []);
       setObservations(Array.isArray(obsRows) ? obsRows : []);
       setIlpPlans(Array.isArray(ilpRows) ? ilpRows : []);
       setTwoYearChecks(Array.isArray(tycRows) ? tycRows : []);
-      setSafeguardingRecords(Array.isArray(sgRows) ? sgRows : []);
+      setSafeguardingRecords(mergeUniqueById(openSgRes.rows, Array.isArray(sgRows) ? sgRows : []));
       setInvoices(Array.isArray(invRows) ? invRows : []);
-      setMessages(Array.isArray(msgRows) ? msgRows : []);
-
+      setMessages(Array.isArray(msgRows) ? msgRows : []);  
+      
       const activeRoleLower = String(activeProfile.role || "").toLowerCase();
       if (activeRoleLower === "site_owner" || activeRoleLower === "setting_manager_dsl") {
         try {
