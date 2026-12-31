@@ -8,6 +8,7 @@ import SettingsTab from "./components/SettingsTab";
 import ParentPortalShell from "./components/ParentPortalShell";
 import SuggestedActivities from "./components/SuggestedActivities";
 import SaferSleepPanel from "./components/SaferSleepPanel";
+import MedicationRecordsPanel from "./components/MedicationRecordsPanel";
 import ScrManagerSection from "./components/ScrManagerSection";
 import ChildContactsFields, {
   buildContactsPayload,
@@ -3279,7 +3280,7 @@ const refreshFloorPfaStatus = async () => {
                       >
                         <option value="">Select consent...</option>
                         {medConsents
-                          .filter((c) => !c.valid_to || c.valid_to >= ukTodayISO())
+                         .filter((c) => !c.voided_at && (!c.valid_to || c.valid_to >= ukTodayISO()))
                           .map((c) => {
                             const ch = childrenRoster.find((x) => x.id === c.child_id);
                             const lastDose = medLogs.find((l) => l.consent_id === c.id);
@@ -3398,34 +3399,19 @@ const refreshFloorPfaStatus = async () => {
                 </section>
 
                 {/* Read Views: Active Medication Consents & Recorded Doses */}
-                <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
-                  <h2 className="text-base font-semibold">Active Medication Consents ({medConsents.length})</h2>
-                  {medConsents.length === 0 ? (
-                    <p className="text-sm text-stone-500">No medication consents recorded.</p>
-                  ) : (
-                    <div className="space-y-2">
-                      {medConsents.map((c) => {
-                        const ch = childrenRoster.find((x) => x.id === c.child_id);
-                        return (
-                          <div key={c.id} className="rounded-xl border border-stone-200 p-3 text-xs space-y-1">
-                            <p className="font-semibold text-stone-900">
-                              {ch ? `${ch.first_name} ${ch.last_name}` : "Child"} · {c.medicine_name} ({c.authorised_dose})
-                            </p>
-                            <p className="text-stone-600">
-                              Signed by: {c.signed_by_parent}
-                              {c.min_interval_hours ? ` · Min ${c.min_interval_hours}h` : ""}
-                              {c.max_doses_per_24h ? ` · Max ${c.max_doses_per_24h}/24h` : ""}
-                              {c.valid_to ? ` · Valid to ${c.valid_to}` : ""}
-                            </p>
-                            {c.reason && <p className="text-stone-600">Reason: {c.reason}</p>}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </section>
-
-                <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
+                <MedicationRecordsPanel
+                  childrenRoster={childrenRoster}
+                  medConsents={medConsents}
+                  setMedConsents={setMedConsents}
+                  medLogs={medLogs}
+                  setMedLogs={setMedLogs}
+                  isManagerOrDsl={isManagerOrDsl}
+                  profile={profile}
+                  supabaseFetch={supabaseFetch}
+                  onMarkDoseParentInformed={handleMarkDoseParentInformed}
+                  showToast={showToast}
+                  formatError={formatError}
+                />
                   <h2 className="text-base font-semibold">Recorded Medication Doses ({medLogs.length})</h2>
                   {medLogs.length === 0 ? (
                     <p className="text-sm text-stone-500">No medication doses recorded yet.</p>
