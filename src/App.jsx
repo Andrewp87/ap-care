@@ -3408,7 +3408,6 @@ const refreshFloorPfaStatus = async () => {
                   isManagerOrDsl={isManagerOrDsl}
                   profile={profile}
                   supabaseFetch={supabaseFetch}
-                  onMarkDoseParentInformed={handleMarkDoseParentInformed}
                   showToast={showToast}
                   formatError={formatError}
                 />
