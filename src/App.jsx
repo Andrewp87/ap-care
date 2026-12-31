@@ -12,6 +12,7 @@ import MedicationRecordsPanel from "./components/MedicationRecordsPanel";
 import { fetchAllActiveRows, mergeUniqueById } from "./lib/pagedFetch";
 import PagedHistoryPanel from "./components/PagedHistoryPanel";
 import VisitorSignInPanel from "./components/VisitorSignInPanel";
+import KitchenAllergyMatrix from "./components/KitchenAllergyMatrix";
 import ScrManagerSection from "./components/ScrManagerSection";
 import ChildContactsFields, {
   buildContactsPayload,
@@ -2892,7 +2893,13 @@ const refreshFloorPfaStatus = async () => {
                   showToast={showToast}
                   formatError={formatError}
                 />
-
+                  <KitchenAllergyMatrix
+                  childrenRoster={childrenRoster}
+                  openChildAttMap={openChildAttMap}
+                  rooms={rooms}
+                  settingName={settingInfo?.name || "AP Care Setting"}
+                  embedded={true}
+                />
                  {/* Child Attendance Register (Phase 1.5 Paged + Exact Count) */}
                 <PagedHistoryPanel
                   title="Child Attendance Register"
