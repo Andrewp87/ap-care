@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-
+import { analyzeSleepSession } from "../lib/sleepGaps";
 // ============================================================================
 // AP Care — Unified Child Profile Modal (Task 4.4 + Phase 1.2 EYFS para 3.99)
 // - Displays parents/carers, others with PR, who child lives with,
@@ -856,6 +856,8 @@ export default function ChildProfileModal({
   medLogs = [],
   accidentReports = [],
   sleepLogs = [],
+  sleepChecks = [],
+  sleepCheckIntervalMin = 10,
   observations = [],
   ilpPlans = [],
   twoYearChecks = [],
@@ -1534,30 +1536,7 @@ export default function ChildProfileModal({
                   </p>
                 ) : (
                   <div className="space-y-2">
-                    {childSleeps.map((s) => (
-                      <div
-                        key={s.id}
-                        className="rounded-lg bg-stone-50 border border-stone-200 p-3 text-xs flex flex-wrap items-center justify-between gap-2"
-                      >
-                        <span>
-                          <strong>{s.cot_identifier || "Cot"}</strong> · Started{" "}
-                          {formatDateTimeUK(s.started_at || s.created_at)}
-                          {s.ended_at
-                            ? " · Ended " + formatDateTimeUK(s.ended_at)
-                            : ""}
-                        </span>
-                        <span
-                          className={
-                            "px-2 py-0.5 rounded-full " +
-                            (s.is_active && !s.ended_at
-                              ? "bg-amber-100 text-amber-900 font-semibold"
-                              : "bg-stone-200 text-stone-700")
-                          }
-                        >
-                          {s.is_active && !s.ended_at ? "Asleep now" : "Completed"}
-                        </span>
-                      </div>
-                    ))}
+                    
                   </div>
                 )}
               </section>
