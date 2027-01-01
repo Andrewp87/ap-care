@@ -4,6 +4,7 @@ import DraftBanner from "./components/DraftBanner";
 import StaffPinLock from "./components/StaffPinLock";
 import ErrorBoundary from "./components/ErrorBoundary";
 import ENGLAND_EYFS_2026 from "./config/compliance/englandEyfs2026";
+import { checkRoomQualifications } from "./lib/qualifications";
 import {
   REFERRAL_OPTIONS,
   SAFEGUARDING_STATUSES,
@@ -3701,6 +3702,7 @@ export default function App() {
                       const needsStaff = Math.max(0, requiredStaff - roomStaffCount);
                       const checkRatio = needsStaff > 0 && unknownStaffCount > 0;
                       const isZeroStaffCritical = roomInCount > 0 && roomStaffCount === 0 && !checkRatio;
+                      const qualCheck = checkRoomQualifications(countingStaff, roomInCount);
 
                       return (
                         <section
@@ -3716,30 +3718,45 @@ export default function App() {
                                 {AGE_BAND_LABELS[room.age_band] || room.age_band} · {roomInCount} in · {roomStaffCount} staff{roomSupervisedCount > 0 ? ` + ${roomSupervisedCount} supervised` : ""}{unknownStaffCount > 0 ? ` + ${unknownStaffCount} unknown` : ""}
                               </p>
                             </div>
-                            <span
-                              className={`text-xs font-medium px-2.5 py-1 rounded-full ${
-                                roomInCount === 0
-                                  ? "bg-stone-100 text-stone-600"
+                            <div className="flex flex-wrap justify-end gap-1.5">
+                              <span
+                                className={`text-xs font-medium px-2.5 py-1 rounded-full ${
+                                  roomInCount === 0
+                                    ? "bg-stone-100 text-stone-600"
+                                    : checkRatio
+                                    ? "bg-amber-100 text-amber-950 font-semibold"
+                                    : isZeroStaffCritical
+                                    ? "bg-[#B42318] text-white font-semibold"
+                                    : needsStaff > 0
+                                    ? "bg-red-100 text-red-800"
+                                    : "bg-emerald-100 text-emerald-800"
+                                }`}
+                              >
+                                {roomInCount === 0
+                                  ? "No children in"
                                   : checkRatio
-                                  ? "bg-amber-100 text-amber-950 font-semibold"
+                                  ? "Check ratio: staff details missing"
                                   : isZeroStaffCritical
-                                  ? "bg-[#B42318] text-white font-semibold"
+                                  ? `CRITICAL: 0 staff (${requiredStaff} needed)`
                                   : needsStaff > 0
-                                  ? "bg-red-100 text-red-800"
-                                  : "bg-emerald-100 text-emerald-800"
-                              }`}
-                            >
-                              {roomInCount === 0
-                                ? "No children in"
-                                : checkRatio
-                                ? "Check ratio: staff details missing"
-                                : isZeroStaffCritical
-                                ? `CRITICAL: 0 staff (${requiredStaff} needed)`
-                                : needsStaff > 0
-                                ? `Needs ${needsStaff} more staff`
-                                : "Ratio met"}
-                            </span>
+                                  ? `Needs ${needsStaff} more staff`
+                                  : "Ratio met"}
+                              </span>
+                              {!qualCheck.ok && (
+                                <span
+                                  title={qualCheck.reason}
+                                  className="text-xs font-semibold px-2.5 py-1 rounded-full bg-amber-100 text-amber-950 border border-amber-300"
+                                >
+                                  {qualCheck.warning}
+                                </span>
+                              )}
+                            </div>
                           </div>
+                          {!qualCheck.ok && (
+                            <p className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-1.5 text-xs text-amber-950">
+                              <strong>{qualCheck.warning}:</strong> {qualCheck.reason}
+                            </p>
+                          )}
 
                           <div className="divide-y divide-stone-100">
                             {roomChildrenDisplayed.length === 0 ? (
