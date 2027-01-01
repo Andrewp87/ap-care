@@ -1,6 +1,10 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { analyzeSleepSession } from "../lib/sleepGaps";
-import { describeReferrals } from "../lib/referrals";
+import {
+  describeReferrals,
+  getSafeguardingEntries,
+  needsReferralCheck,
+} from "../lib/referrals";
 // ============================================================================
 // AP Care — Unified Child Profile Modal (Task 4.4 + Phase 1.2 EYFS para 3.99)
 // - Displays parents/carers, others with PR, who child lives with,
@@ -1740,42 +1744,90 @@ export default function ChildProfileModal({
                 </p>
               ) : (
                 <div className="space-y-2.5">
-                  {childSafeguarding.map((rec) => (
-                    <div
-                      key={rec.id}
-                      className="rounded-lg border border-red-200 bg-red-50/50 p-3 text-xs space-y-1"
-                    >
-                      <div className="flex flex-wrap justify-between gap-2">
-                        <span className="font-semibold text-red-950">
-                          {rec.category || "Concern"} ({rec.status || "Open"})
-                        </span>
-                        <span className="text-stone-500">
-                          {rec.incident_date
-                            ? formatDateUK(rec.incident_date)
-                            : formatDateTimeUK(rec.created_at)}
-                        </span>
+                  {childSafeguarding.map((rec) => {
+                    const entries = getSafeguardingEntries(rec);
+                    return (
+                      <div
+                        key={rec.id}
+                        className="rounded-lg border border-red-200 bg-red-50/50 p-3 text-xs space-y-1"
+                      >
+                        <div className="flex flex-wrap justify-between gap-2">
+                          <span className="font-semibold text-red-950">
+                            {rec.category || "Concern"} ({rec.status || "Open"})
+                          </span>
+                          <span className="text-stone-500">
+                            {rec.incident_date
+                              ? formatDateUK(rec.incident_date)
+                              : formatDateTimeUK(rec.created_at)}
+                          </span>
+                        </div>
+                        {needsReferralCheck(rec) && (
+                          <p className="text-amber-900 bg-amber-50 border border-amber-300 rounded px-2 py-1 font-medium">
+                            Saved while referral boxes were missing — check referrals in the DSL Vault.
+                          </p>
+                        )}
+                        <p className="text-stone-800">{rec.chronology_note}</p>
+                        {rec.action_taken && (
+                          <p className="text-stone-700">
+                            <strong>Action taken:</strong> {rec.action_taken}
+                          </p>
+                        )}
+                        <p className="text-stone-700">
+                          <strong>Referred to:</strong> {describeReferrals(rec.referrals)}
+                        </p>
+                        {rec.anatomical_zone && !/^none/i.test(rec.anatomical_zone) && (
+                          <p className="text-stone-700">
+                            <strong>Body map:</strong> {rec.anatomical_zone}
+                          </p>
+                        )}
+                        {rec.outcome && (
+                          <p className="text-stone-700">
+                            <strong>Outcome:</strong> {rec.outcome}
+                          </p>
+                        )}
+                        {entries.length > 1 && (
+                          <div className="mt-2 pt-2 border-t border-red-200/80 space-y-1.5">
+                            <p className="font-semibold text-red-950">
+                              Dated chronology ({entries.length} entries)
+                            </p>
+                            <ol className="space-y-1.5">
+                              {entries.map((entry, idx) => (
+                                <li
+                                  key={entry.id || `${rec.id}-c-${idx}`}
+                                  className="rounded border border-stone-200 bg-white/90 p-2 space-y-0.5"
+                                >
+                                  <div className="flex flex-wrap justify-between gap-2 text-[11px] text-stone-500">
+                                    <span className="font-medium text-stone-800">
+                                      {entry.date
+                                        ? formatDateUK(entry.date)
+                                        : formatDateTimeUK(entry.at)}
+                                      {entry.by ? ` · ${entry.by}` : ""}
+                                    </span>
+                                    {entry.status && (
+                                      <span className="font-semibold text-red-900">
+                                        {entry.status}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="text-stone-800">{entry.note}</p>
+                                  {entry.action_taken && (
+                                    <p className="text-stone-700">
+                                      Action: {entry.action_taken}
+                                    </p>
+                                  )}
+                                  {entry.outcome && (
+                                    <p className="text-stone-700">
+                                      Closure outcome: {entry.outcome}
+                                    </p>
+                                  )}
+                                </li>
+                              ))}
+                            </ol>
+                          </div>
+                        )}
                       </div>
-                      <p className="text-stone-800">{rec.chronology_note}</p>
-                      {rec.action_taken && (
-                        <p className="text-stone-700">
-                          <strong>Action taken:</strong> {rec.action_taken}
-                        </p>
-                      )}
-                      <p className="text-stone-700">
-                        <strong>Referred to:</strong> {describeReferrals(rec.referrals)}
-                      </p>
-                      {rec.anatomical_zone && !/^none/i.test(rec.anatomical_zone) && (
-                        <p className="text-stone-700">
-                          <strong>Body map:</strong> {rec.anatomical_zone}
-                        </p>
-                      )}
-                      {rec.outcome && (
-                        <p className="text-stone-700">
-                          <strong>Outcome:</strong> {rec.outcome}
-                        </p>
-                      )}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </section>

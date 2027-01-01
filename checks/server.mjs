@@ -146,6 +146,44 @@ export function startServer(port) {
           messages: ofAnn(data.messages),
         });
       }
+      if (url.pathname === "/api/rest/v1/rpc/add_safeguarding_follow_up") {
+        const role = (req.headers.authorization || "").replace("Bearer ", "");
+        if (role !== "S" && role !== "D") {
+          return json(403, { message: "Only the Designated Safeguarding Lead or Site Owner can update safeguarding concerns." });
+        }
+        const p = JSON.parse(body || "{}");
+        const rec = data.safeguarding_records.find((r) => r.id === p.p_record_id);
+        if (!rec) return json(404, { message: "Safeguarding record not found." });
+        if (!String(p.p_note || "").trim()) return json(400, { message: "Please enter a follow-up note." });
+        if (p.p_status === "Closed" && !String(p.p_outcome || "").trim()) {
+          return json(400, { message: "Closing a safeguarding concern requires an outcome." });
+        }
+        const baseChron = Array.isArray(rec.chronology) && rec.chronology.length
+          ? [...rec.chronology]
+          : [{ at: rec.created_at, date: rec.incident_date, by: "Initial log", note: rec.chronology_note, action_taken: rec.action_taken, status: rec.status || "Open" }];
+        const nextEntry = {
+          id: `fu-${baseChron.length + 1}`,
+          date: p.p_follow_up_date || "2026-10-14",
+          at: at(),
+          by: "Sample User",
+          note: String(p.p_note).trim(),
+          action_taken: p.p_action_taken || null,
+          status: p.p_status || "Open",
+          outcome: p.p_outcome || null,
+          referrals: p.p_referrals || rec.referrals,
+        };
+        const updated = {
+          ...rec,
+          status: p.p_status || rec.status,
+          outcome: p.p_outcome || rec.outcome,
+          referrals: p.p_referrals || rec.referrals,
+          referrals_checked_at: at(),
+          chronology: [...baseChron, nextEntry],
+        };
+        const idx = data.safeguarding_records.findIndex((r) => r.id === rec.id);
+        if (idx >= 0) data.safeguarding_records[idx] = updated;
+        return json(200, updated);
+      }
       if (url.pathname.startsWith("/api/rest/v1/")) {
         if (req.method !== "GET") {
           const sent = [JSON.parse(body || "{}")].flat();
