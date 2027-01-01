@@ -713,9 +713,11 @@
   "heading: Fire Drill Roll Call — # of # children accounted for": "SDMF"
  },
  "End a roll call with a child missing": {
+  "box: Explain why the roll call is ending with people unaccounted for...": "SDMF",
   "button: End anyway": "SDMF",
   "button: Return": "SDMF",
-  "heading: Children still unaccounted for!": "SDMF"
+  "heading: Children still unaccounted for!": "SDMF",
+  "label: Reason for ending early *": "SDMF"
  },
  "Lock screen": {
   "button: Full sign out / switch user": "SDMF",

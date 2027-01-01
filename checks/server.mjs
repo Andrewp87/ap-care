@@ -184,6 +184,40 @@ export function startServer(port) {
         if (idx >= 0) data.safeguarding_records[idx] = updated;
         return json(200, updated);
       }
+      if (url.pathname === "/api/rest/v1/rpc/sync_roll_call_safe") {
+        const role = (req.headers.authorization || "").replace("Bearer ", "");
+        if (!["S", "D", "M", "F"].includes(role)) {
+          return json(403, { message: "Only nursery staff can run a fire roll call." });
+        }
+        const p = JSON.parse(body || "{}");
+        const children = Array.isArray(p.p_child_entries) ? p.p_child_entries : [];
+        const staff = Array.isArray(p.p_staff_entries) ? p.p_staff_entries : [];
+        const visitors = Array.isArray(p.p_visitor_entries) ? p.p_visitor_entries : [];
+        const missing =
+          children.filter((e) => !e.accounted_at).length +
+          staff.filter((s) => !s.accounted).length +
+          visitors.filter((v) => !v.accounted).length;
+        if (p.p_ended_at && missing > 0 && !String(p.p_early_end_reason || "").trim()) {
+          return json(400, { message: "Ending a fire roll call with people still unaccounted for requires a reason." });
+        }
+        const rc = {
+          id: p.p_id,
+          setting_id: S,
+          is_drill: Boolean(p.p_is_drill),
+          started_at: p.p_started_at || at(),
+          ended_at: p.p_ended_at || null,
+          staff_entries: staff,
+          visitor_entries: visitors,
+          early_end_reason: p.p_early_end_reason || null,
+          created_at: at(),
+        };
+        const entries = children.map((e) => ({
+          roll_call_id: p.p_id,
+          child_id: e.child_id,
+          accounted_at: e.accounted_at || null,
+        }));
+        return json(200, { roll_call: rc, entries, already_synced: false });
+      }
       if (url.pathname.startsWith("/api/rest/v1/")) {
         if (req.method !== "GET") {
           const sent = [JSON.parse(body || "{}")].flat();
