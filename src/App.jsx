@@ -2,6 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import useLocalDraft, { makeDraftKey } from "./lib/useLocalDraft";
 import DraftBanner from "./components/DraftBanner";
 import StaffPinLock from "./components/StaffPinLock";
+import ErrorBoundary from "./components/ErrorBoundary";
+import ENGLAND_EYFS_2026 from "./config/compliance/englandEyfs2026";
+import { REFERRAL_OPTIONS, describeReferrals } from "./lib/referrals";
 import useFloorRealtime, { applyRealtimeRow } from "./hooks/useFloorRealtime";
 import GroupedNav from "./components/GroupedNav";
 import ChildProfileModal from "./components/ChildProfileModal";
@@ -22,7 +25,26 @@ import ChildContactsFields, {
 } from "./components/ChildContactsFields";
 
 const SESSION_STORAGE_KEY = "apcare_session_v1";
+const LOCKED_STORAGE_KEY = "apcare_locked_v1";
+const LAST_ACTIVE_STORAGE_KEY = "apcare_last_active_v1";
+const LOGOUT_REASON_KEY = "apcare_logout_reason";
+const DRAFT_KEY_PREFIX = "apcare_draft:";
 const IDLE_LOCK_MS = 5 * 60 * 1000; // 5 minutes
+const STAFF_ROLES = ["site_owner", "setting_manager_dsl", "manager", "floor_practitioner"];
+const PRESCRIBERS = ["Doctor", "Dentist", "Nurse", "Pharmacist"]; // EYFS 2026 para 3.61
+
+// Locked state must survive a refresh, otherwise reloading the page bypasses the lock.
+function readInitialLock() {
+  if (typeof window === "undefined") return false;
+  try {
+    if (!window.localStorage.getItem(SESSION_STORAGE_KEY)) return false;
+    if (window.localStorage.getItem(LOCKED_STORAGE_KEY) === "1") return true;
+    const last = Number(window.localStorage.getItem(LAST_ACTIVE_STORAGE_KEY) || 0);
+    return !last || Date.now() - last > IDLE_LOCK_MS;
+  } catch {
+    return true;
+  }
+}
 
 function getSupabaseUrl() {
   return (
@@ -220,6 +242,9 @@ function friendlyErrorMessage(err, userRole = "") {
   if (/failed to fetch|networkerror|load failed/i.test(msg)) {
     return "No connection – not saved. Check Wi-Fi and try again.";
   }
+  if (err?.status === 401) {
+    return "Your sign-in has ended, so this was not saved. Copy anything you need, then sign out and sign in again.";
+  }
 
   if (err?.body) {
     try {
@@ -275,9 +300,12 @@ const INITIAL_APDR_FORM = {
   reviewOutcome: "",
 };
 
+// "get" works the date out each time, so an app left open overnight does not offer yesterday.
 const INITIAL_TYC_FORM = {
   childId: "",
-  completedDate: ukTodayISO(),
+  get completedDate() {
+    return ukTodayISO();
+  },
   clSummary: "",
   pdSummary: "",
   psedSummary: "",
@@ -291,7 +319,9 @@ const INITIAL_TYC_FORM = {
 
 const INITIAL_SG_FORM = {
   childId: "",
-  incidentDate: ukTodayISO(),
+  get incidentDate() {
+    return ukTodayISO();
+  },
   category: SAFEGUARDING_CATEGORIES[0],
   anatomicalZone: "None / Not applicable",
   summary: "",
@@ -313,7 +343,7 @@ const INITIAL_ENROL_FORM = {
   roomId: "",
   noKnownAllergies: false,
   allergies: "",
-  weaningStage: "Family foods (choking-safe prep)",
+  weaningStage: "",
   guardianName: "",
   guardianPhone: "",
   initialPin: "", // Excluded from drafts
@@ -329,8 +359,10 @@ const INITIAL_MAR_CONSENT_FORM = {
   reason: "",
   doseTimes: "",
   isPrescribed: false,
-  prescriberRole: "Doctor",
-  validFrom: ukTodayISO(),
+  prescriberRole: "",
+  get validFrom() {
+    return ukTodayISO();
+  },
   validTo: "",
   signedByParent: "",
 };
@@ -340,7 +372,7 @@ const INITIAL_MAR_DOSE_FORM = {
   doseAmount: "",
   doseUnit: "ml",
   witnessedBy: "",
-  parentInformedNow: true,
+  parentInformedNow: false,
 };
 
 function makeInitialAccForm() {
@@ -361,6 +393,70 @@ function makeInitialAccForm() {
   };
 }
 
+const APDR_EDIT_FIELDS = [
+  ["areaOfNeed", "Area of need", SEND_AREAS],
+  ["strengths", "Child's strengths & interests *", "area", true],
+  ["targets", "Targets / desired outcomes *", "area", true],
+  ["strategies", "Strategies & adjustments *", "area", true],
+  ["provisionSummary", "Provision summary", "area"],
+  ["responsibleLead", "Responsible lead", "text"],
+  ["reviewDate", "Review date", "date"],
+  ["reviewOutcome", "Review outcome", "area"],
+  ["stageNote", "Note for the history (optional)", "text"],
+];
+
+const TYC_EDIT_FIELDS = [
+  ["completedDate", "Completed date *", "date", true],
+  ["parentVoice", "Parents' Voice", "area"],
+  ["clSummary", "Communication and Language *", "area", true],
+  ["pdSummary", "Physical Development *", "area", true],
+  ["psedSummary", "Personal, Social and Emotional Development *", "area", true],
+  ["areasLessThanExpected", "Areas where progress is less than expected", "area"],
+  ["delayConcerns", "Any possible developmental delay or SEN concerns", "area"],
+  ["plannedStrategies", "Planned activities & strategies", "area"],
+  ["healthVisitorDate", "Health Visitor review date", "date"],
+  ["editNote", "Note for the history (optional)", "text"],
+];
+
+// Labelled box for the SEND and two-year edit windows. kind: "area", "text", "date" or a list.
+function EditField({ id, label, kind, required = false, value, onChange }) {
+  const box = {
+    id,
+    required,
+    value: value || "",
+    onChange: (e) => onChange(e.target.value),
+    className: "w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm",
+  };
+  return (
+    <div>
+      <label htmlFor={id} className="block text-xs font-medium mb-1">{label}</label>
+      {Array.isArray(kind) ? (
+        <select {...box}>
+          {(value && !kind.includes(value) ? [value, ...kind] : kind).map((o) => <option key={o} value={o}>{o}</option>)}
+        </select>
+      ) : kind === "area" ? (
+        <textarea rows={2} {...box} />
+      ) : (
+        <input type={kind} {...box} />
+      )}
+    </div>
+  );
+}
+
+function HistoryList({ items }) {
+  if (!Array.isArray(items) || items.length === 0) return null;
+  return (
+    <div className="border-t border-stone-200 pt-3 space-y-1 text-xs text-stone-700">
+      <h3 className="text-sm font-semibold text-stone-900">History ({items.length})</h3>
+      {[...items].reverse().map((h, i) => (
+        <p key={i}>
+          {formatDateTimeUK(h.at)} · {h.stage ? `${h.stage} · ` : ""}{h.by}: {h.note}
+        </p>
+      ))}
+    </div>
+  );
+}
+
 export default function App() {
   const supabaseUrl = getSupabaseUrl();
   const supabaseAnonKey = getSupabaseAnonKey();
@@ -371,15 +467,36 @@ export default function App() {
   const [profile, setProfile] = useState(null);
   const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
-  const [authError, setAuthError] = useState("");
+  const [authError, setAuthError] = useState(() => {
+    try {
+      const msg = window.sessionStorage.getItem(LOGOUT_REASON_KEY) || "";
+      window.sessionStorage.removeItem(LOGOUT_REASON_KEY);
+      return msg;
+    } catch {
+      return "";
+    }
+  });
   const [authLoading, setAuthLoading] = useState(false);
-  const [isLocked, setIsLocked] = useState(false);
+  const [isLocked, setIsLockedState] = useState(readInitialLock);
+  const setIsLocked = (next) => {
+    try {
+      if (next) window.localStorage.setItem(LOCKED_STORAGE_KEY, "1");
+      else {
+        window.localStorage.removeItem(LOCKED_STORAGE_KEY);
+        window.localStorage.setItem(LAST_ACTIVE_STORAGE_KEY, String(Date.now()));
+      }
+    } catch {
+      // storage unavailable: the in-memory lock still applies
+    }
+    setIsLockedState(next);
+  };
 
   // Navigation & Global UI
   const [activeTab, setActiveTab] = useState("floor");
   const [searchQuery, setSearchQuery] = useState("");
   const [initialLoading, setInitialLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [loadFailures, setLoadFailures] = useState([]);
 
   // Core Tenant State
   const [settingInfo, setSettingInfo] = useState(null);
@@ -415,6 +532,22 @@ export default function App() {
   const [rollCallVisitors, setRollCallVisitors] = useState([]);
   const [rollCallVisitorInput, setRollCallVisitorInput] = useState("");
   const [staffSignOutConfirm, setStaffSignOutConfirm] = useState(null);
+  const endedRollCallsRef = useRef(new Set());
+
+  // Whichever tablet started the roll call, or after a refresh, begin with everyone on site.
+  useEffect(() => {
+    if (!activeRollCall?.id) return;
+    setRollCallEntries((prev) => prev.filter((e) => e.roll_call_id === activeRollCall.id));
+    setRollCallStaffAccounted({});
+    setRollCallVisitors(
+      visitorLogs
+        .filter((v) => !v.signed_out_at)
+        .map((v) => ({
+          name: v.organisation ? `${v.visitor_name} (${v.organisation})` : v.visitor_name,
+          accounted: false,
+        }))
+    );
+  }, [activeRollCall?.id]);
 
   // Detail / Edit Modals
   const [selectedApdr, setSelectedApdr] = useState(null);
@@ -463,7 +596,7 @@ export default function App() {
   const sgDraft = useLocalDraft(
     makeDraftKey("safeguarding", profile),
     INITIAL_SG_FORM,
-    { enabled: draftEnabled }
+    { enabled: false } // never write safeguarding text to the device
   );
   const sgForm = sgDraft.value;
   const setSgForm = sgDraft.setValue;
@@ -531,7 +664,8 @@ export default function App() {
     INITIAL_ENROL_FORM,
     { enabled: draftEnabled }
   );
-  const enrolForm = { ...INITIAL_ENROL_FORM, ...enrolDraft.value, initialPin: "" };
+  const [enrolPin, setEnrolPin] = useState(""); // held in memory only, never drafted
+  const enrolForm = { ...INITIAL_ENROL_FORM, ...enrolDraft.value, initialPin: enrolPin };
   const setEnrolForm = (updater) =>
     enrolDraft.setValue((prev) => {
       const base = { ...INITIAL_ENROL_FORM, ...prev, initialPin: "" };
@@ -590,6 +724,7 @@ export default function App() {
     roleLower === "manager";
   const isSiteOwnerOrDsl =
     roleLower === "site_owner" || roleLower === "setting_manager_dsl";
+  const isStaff = STAFF_ROLES.includes(roleLower);
 
   const formatError = (err) => friendlyErrorMessage(err, profile?.role);
 
@@ -604,27 +739,16 @@ export default function App() {
       try {
         let saved = JSON.parse(raw);
         if (!saved?.accessToken || !saved?.userId) return;
+        sessionRef.current = saved;
 
         const nowSec = Math.floor(Date.now() / 1000);
         if (saved.refreshToken && (!saved.expiresAt || saved.expiresAt - nowSec < 300)) {
-          const r = await fetch(`${supabaseUrl}/auth/v1/token?grant_type=refresh_token`, {
-            method: "POST",
-            headers: { apikey: supabaseAnonKey, "Content-Type": "application/json" },
-            body: JSON.stringify({ refresh_token: saved.refreshToken }),
-          });
-          if (!r.ok) {
+          saved = await refreshSession();
+          if (!saved) {
+            sessionRef.current = null;
             window.localStorage.removeItem(SESSION_STORAGE_KEY);
             return;
           }
-          const refreshed = await r.json();
-          saved = {
-            accessToken: refreshed.access_token,
-            refreshToken: refreshed.refresh_token || saved.refreshToken,
-            expiresAt: Math.floor(Date.now() / 1000) + Number(refreshed.expires_in || 3600),
-            userId: refreshed.user?.id || saved.userId,
-            email: refreshed.user?.email || saved.email,
-          };
-          window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(saved));
         }
 
         const profileRows = await supabaseFetch(
@@ -634,13 +758,21 @@ export default function App() {
         );
         const nextProfile = Array.isArray(profileRows) ? profileRows[0] : null;
         if (!cancelled && nextProfile?.setting_id) {
+          saved = sessionRef.current || saved; // may have been renewed by the request above
+          sessionRef.current = saved;
           setSession(saved);
           setProfile(nextProfile);
           setInitialLoading(true);
           await loadTenantData(saved, nextProfile);
         }
-      } catch {
-        window.localStorage.removeItem(SESSION_STORAGE_KEY);
+      } catch (err) {
+        if (err?.status === 401 || err instanceof SyntaxError) {
+          sessionRef.current = null;
+          window.localStorage.removeItem(SESSION_STORAGE_KEY);
+        } else {
+          // A lost connection must not sign anyone out.
+          setAuthError("No connection. You are still signed in. Check Wi-Fi, then refresh this page.");
+        }
       }
     })();
 
@@ -649,25 +781,194 @@ export default function App() {
     };
   }, [hasLiveEnv]);
 
-  // Auto-lock shared tablet after 5 minutes of inactivity
+  // Auto-lock shared tablet after 5 minutes of inactivity. Parents use their own devices.
+  const signedIn = Boolean(session);
   useEffect(() => {
-    if (!session || isLocked) return;
-    let timer = setTimeout(() => setIsLocked(true), IDLE_LOCK_MS);
-    const resetTimer = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => setIsLocked(true), IDLE_LOCK_MS);
+    if (!signedIn || !isStaff || isLocked) return;
+    let timer = null;
+    let lastWrite = 0;
+    let seen = Date.now();
+    // Shared between tabs, so a tab left open in the background does not lock the one in use.
+    const lastSeen = () => {
+      try {
+        return Math.max(seen, Number(window.localStorage.getItem(LAST_ACTIVE_STORAGE_KEY)) || 0);
+      } catch {
+        return seen;
+      }
     };
+    const saveSeen = () => {
+      if (seen - lastWrite < 10000) return;
+      lastWrite = seen;
+      try {
+        window.localStorage.setItem(LAST_ACTIVE_STORAGE_KEY, String(seen));
+      } catch {
+        // ignore storage errors
+      }
+    };
+    const check = () => {
+      clearTimeout(timer);
+      const left = IDLE_LOCK_MS - (Date.now() - lastSeen());
+      if (left <= 0) setIsLocked(true);
+      else timer = setTimeout(check, left);
+    };
+    const onActivity = () => {
+      const now = Date.now();
+      if (now - seen < 1000) return;
+      if (now - lastSeen() >= IDLE_LOCK_MS) {
+        setIsLocked(true); // the tablet was asleep past the limit
+        return;
+      }
+      seen = now;
+      saveSeen();
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") check();
+    };
+    saveSeen();
+    check();
     const events = ["pointerdown", "keydown", "touchstart", "scroll"];
-    events.forEach((ev) => window.addEventListener(ev, resetTimer, { passive: true }));
+    events.forEach((ev) => window.addEventListener(ev, onActivity, { passive: true }));
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       clearTimeout(timer);
-      events.forEach((ev) => window.removeEventListener(ev, resetTimer));
+      events.forEach((ev) => window.removeEventListener(ev, onActivity));
+      document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [session, isLocked]);
+  }, [signedIn, isStaff, isLocked]);
+
+  // Locking or signing out in one tab applies to every open tab.
+  useEffect(() => {
+    const onStorage = (e) => {
+      if (e.key === LOCKED_STORAGE_KEY && e.newValue === "1") setIsLockedState(true);
+      if (e.key === SESSION_STORAGE_KEY && !e.newValue && sessionRef.current) window.location.reload();
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+
+  // Earlier versions saved safeguarding text on the device. Remove any that is left.
+  useEffect(() => {
+    try {
+      Object.keys(window.localStorage)
+        .filter((k) => k.startsWith(DRAFT_KEY_PREFIX) && k.endsWith(":safeguarding"))
+        .forEach((k) => window.localStorage.removeItem(k));
+    } catch {
+      // storage unavailable
+    }
+  }, []);
+
+  // Redraw every minute, so a medicine becomes due and a new day starts without a refresh.
+  const [, setMinute] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setMinute((n) => n + 1), 60 * 1000);
+    return () => clearInterval(id);
+  }, []);
+  const ukToday = ukTodayISO();
+  const loadedDayRef = useRef(ukToday);
+  useEffect(() => {
+    if (loadedDayRef.current === ukToday) return;
+    loadedDayRef.current = ukToday;
+    loadTenantData();
+  }, [ukToday]);
+
+  const sessionRef = useRef(null);
+  useEffect(() => {
+    // Not when empty: that would wipe the saved sign-in while a page refresh is still restoring it.
+    if (session) sessionRef.current = session;
+  }, [session]);
+  const refreshPromiseRef = useRef(null);
+  const renewedAtRef = useRef(0);
+
+  // One renewal at a time, shared by every open tab, because a renewal token is meant to be used
+  // once. Returns null if the sign-in has ended. Throws if the connection failed.
+  const refreshSession = () => {
+    if (refreshPromiseRef.current) return refreshPromiseRef.current;
+    const renew = async () => {
+      const current = sessionRef.current;
+      if (!current?.refreshToken) return null;
+      let next = null;
+      try {
+        const stored = JSON.parse(window.localStorage.getItem(SESSION_STORAGE_KEY) || "null");
+        const renewedByAnotherTab =
+          stored?.userId === current.userId &&
+          stored.refreshToken !== current.refreshToken &&
+          stored.expiresAt - Date.now() / 1000 > 60;
+        if (renewedByAnotherTab) next = stored;
+      } catch {
+        // storage unavailable
+      }
+      if (!next) {
+        const r = await fetch(`${supabaseUrl}/auth/v1/token?grant_type=refresh_token`, {
+          method: "POST",
+          headers: { apikey: supabaseAnonKey, "Content-Type": "application/json" },
+          body: JSON.stringify({ refresh_token: current.refreshToken }),
+        });
+        if (r.status >= 500 || r.status === 429) throw new Error(`HTTP ${r.status}`);
+        if (!r.ok) return null;
+        const data = await r.json();
+        next = {
+          ...current,
+          accessToken: data.access_token,
+          refreshToken: data.refresh_token || current.refreshToken,
+          expiresAt: Math.floor(Date.now() / 1000) + Number(data.expires_in || 3600),
+        };
+        try {
+          window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(next));
+        } catch {
+          // storage unavailable: the renewed sign-in still works in this tab
+        }
+      }
+      sessionRef.current = next;
+      renewedAtRef.current = Date.now();
+      setSession((prev) => (prev ? next : prev));
+      return next;
+    };
+    const locks = window.navigator?.locks;
+    refreshPromiseRef.current = (
+      locks ? locks.request("apcare_session_refresh", renew) : renew()
+    ).finally(() => {
+      refreshPromiseRef.current = null;
+    });
+    return refreshPromiseRef.current;
+  };
+
+  // Renew the sign-in 5 minutes before it expires while the app stays open.
+  useEffect(() => {
+    if (!session?.refreshToken || !session?.expiresAt) return;
+    const ms = Math.max(5000, session.expiresAt * 1000 - Date.now() - 5 * 60 * 1000);
+    const timer = setTimeout(() => refreshSession().catch(() => {}), ms);
+    return () => clearTimeout(timer);
+  }, [session?.expiresAt, session?.refreshToken]);
+
+  // Like fetch, but an expired sign-in is renewed once and the request sent again.
+  const fetchWithRenewal = async (url, options = {}) => {
+    const send = (accessToken) =>
+      fetch(url, { ...options, headers: { ...options.headers, Authorization: `Bearer ${accessToken}` } });
+    const res = await fetch(url, options);
+    if (res.status !== 401 || !sessionRef.current?.refreshToken) return res;
+    // Another request may have renewed it already. Then this one only needs the new token.
+    const { accessToken } = sessionRef.current;
+    if (options.headers?.Authorization !== `Bearer ${accessToken}`) {
+      const retry = await send(accessToken);
+      if (retry.status !== 401) return retry;
+    }
+    // A token renewed seconds ago is being refused for another reason, so renewing again cannot help.
+    if (Date.now() - renewedAtRef.current < 10000) return res;
+    const renewed = await refreshSession().catch(() => null);
+    return renewed ? send(renewed.accessToken) : res;
+  };
+
+  const loadingRef = useRef(false);
+  const loadAgainRef = useRef(false);
+  const changedRef = useRef(false); // something was saved, or arrived live, while a load was running
+  const rereadRef = useRef(0);
+  const hasLoadedRef = useRef(false);
 
   const supabaseFetch = async (path, options = {}, tokenOverride = null) => {
-    const token = tokenOverride || session?.accessToken;
-    const res = await fetch(`${supabaseUrl}${path}`, {
+    const isSave = options.method && options.method !== "GET" && !path.includes("/rpc/get_");
+    if (isSave && loadingRef.current) changedRef.current = true;
+    const token = tokenOverride || sessionRef.current?.accessToken || session?.accessToken;
+    const res = await fetchWithRenewal(`${supabaseUrl}${path}`, {
       ...options,
       headers: {
         apikey: supabaseAnonKey,
@@ -677,6 +978,7 @@ export default function App() {
       },
     });
     const text = await res.text();
+    if (isSave && loadingRef.current) changedRef.current = true;
     if (!res.ok) {
       const err = new Error(`HTTP ${res.status}`);
       err.status = res.status;
@@ -711,12 +1013,13 @@ export default function App() {
   };
 
   const realtimeStatus = useFloorRealtime({
-    enabled: Boolean(hasLiveEnv && session?.accessToken && profile?.setting_id && !isLocked),
+    enabled: Boolean(hasLiveEnv && isStaff && session?.accessToken && profile?.setting_id && !isLocked),
     supabaseUrl,
     supabaseAnonKey,
     accessToken: session?.accessToken,
     settingId: profile?.setting_id,
     onTableChange: (table, eventType, record, oldRecord) => {
+      if (loadingRef.current) changedRef.current = true;
       if (table === "child_attendance") {
         setChildAttendance((prev) => applyRealtimeRow(prev, eventType, record, oldRecord));
       } else if (table === "staff_attendance") {
@@ -763,15 +1066,42 @@ export default function App() {
             }
       );
     }
-  }, [activeTab]);
+  }, [activeTab, ukToday]);
 
   const loadTenantData = async (activeSession = session, activeProfile = profile) => {
     if (!hasLiveEnv || !activeSession?.accessToken || !activeProfile?.setting_id) {
       setInitialLoading(false);
       return;
     }
+    // Parents load their own page. Without this, a parent's browser was also sent the whole nursery's records.
+    if (!STAFF_ROLES.includes(String(activeProfile.role || "").toLowerCase())) {
+      const rows = await supabaseFetch(
+        `/rest/v1/settings?id=eq.${activeProfile.setting_id}&select=id,name`,
+        {},
+        activeSession.accessToken
+      ).catch(() => null);
+      if (Array.isArray(rows) && rows[0]) setSettingInfo(rows[0]);
+      setInitialLoading(false);
+      return;
+    }
+    // One load at a time, so an older, slower load can never replace newer data.
+    if (loadingRef.current) {
+      loadAgainRef.current = true;
+      return;
+    }
+    loadingRef.current = true;
+    changedRef.current = false;
     const settingId = activeProfile.setting_id;
-    const tok = activeSession.accessToken;
+    const tok = sessionRef.current?.accessToken || activeSession.accessToken;
+    const failedSections = [];
+    // Returns null on failure so the previous data stays on screen instead of an empty list.
+    // 403 means this role is not allowed the table, which is expected, so it stays empty.
+    const failed = (label, emptyValue = []) => (err) => {
+      if (err?.status === 403) return emptyValue;
+      console.error(`Load failed (${label}):`, err);
+      failedSections.push(label);
+      return null;
+    };
     setSyncing(true);
     try {
       const [
@@ -781,7 +1111,6 @@ export default function App() {
         cAttRows,
         sAttRows,
         sleepRows,
-        sleepCheckRows,
         consentRows,
         medLogRows,
         accRows,
@@ -792,109 +1121,155 @@ export default function App() {
         invRows,
         msgRows,
       ] = await Promise.all([
-        supabaseFetch(`/rest/v1/settings?id=eq.${settingId}&select=id,name,regulator_urn,sleep_check_interval_minutes`, {}, tok).catch(() => []),
-        supabaseFetch(`/rest/v1/rooms?setting_id=eq.${settingId}&order=created_at.asc`, {}, tok).catch(() => []),
+        supabaseFetch(`/rest/v1/settings?id=eq.${settingId}&select=id,name,regulator_urn,sleep_check_interval_minutes`, {}, tok).catch(failed("setting")),
+        supabaseFetch(`/rest/v1/rooms?setting_id=eq.${settingId}&order=created_at.asc`, {}, tok).catch(failed("rooms")),
         supabaseFetch(
           `/rest/v1/children?setting_id=eq.${settingId}&archived=eq.false&select=${CHILDREN_SAFE_SELECT}&order=first_name.asc`,
           {},
           tok
-        ).catch(() => []),
-        supabaseFetch(`/rest/v1/child_attendance?setting_id=eq.${settingId}&order=signed_in_at.desc&limit=200`, {}, tok).catch(() => []),
-        supabaseFetch(`/rest/v1/staff_attendance?setting_id=eq.${settingId}&order=signed_in_at.desc&limit=200`, {}, tok).catch(() => []),
-        supabaseFetch(`/rest/v1/sleep_logs?setting_id=eq.${settingId}&order=created_at.desc&limit=100`, {}, tok).catch(() => []),
-        supabaseFetch(`/rest/v1/sleep_checks?setting_id=eq.${settingId}&order=checked_at.desc&limit=200`, {}, tok).catch(() => []),
-        supabaseFetch(`/rest/v1/medication_consents?setting_id=eq.${settingId}&order=created_at.desc&limit=100`, {}, tok).catch(() => []),
-        supabaseFetch(`/rest/v1/medication_logs?setting_id=eq.${settingId}&order=created_at.desc&limit=100`, {}, tok).catch(() => []),
-        supabaseFetch(`/rest/v1/accident_reports?setting_id=eq.${settingId}&order=created_at.desc&limit=100`, {}, tok).catch(() => []),
-        supabaseFetch(`/rest/v1/child_observations?setting_id=eq.${settingId}&order=created_at.desc&limit=100`, {}, tok).catch(() => []),
-        supabaseFetch(`/rest/v1/ilp_plans?setting_id=eq.${settingId}&order=created_at.desc&limit=100`, {}, tok).catch(() => []),
-        supabaseFetch(`/rest/v1/two_year_checks?setting_id=eq.${settingId}&order=created_at.desc&limit=100`, {}, tok).catch(() => []),
-        supabaseFetch(`/rest/v1/safeguarding_records?setting_id=eq.${settingId}&order=created_at.desc&limit=100`, {}, tok).catch(() => []),
-        supabaseFetch(`/rest/v1/invoices?setting_id=eq.${settingId}&order=created_at.desc&limit=100`, {}, tok).catch(() => []),
-        supabaseFetch(`/rest/v1/messages?setting_id=eq.${settingId}&order=created_at.desc&limit=100`, {}, tok).catch(() => []),
+        ).catch(failed("children")),
+        supabaseFetch(`/rest/v1/child_attendance?setting_id=eq.${settingId}&order=signed_in_at.desc&limit=200`, {}, tok).catch(failed("child attendance")),
+        supabaseFetch(`/rest/v1/staff_attendance?setting_id=eq.${settingId}&order=signed_in_at.desc&limit=200`, {}, tok).catch(failed("staff attendance")),
+        supabaseFetch(`/rest/v1/sleep_logs?setting_id=eq.${settingId}&order=created_at.desc&limit=100`, {}, tok).catch(failed("sleep sessions")),
+        supabaseFetch(`/rest/v1/medication_consents?setting_id=eq.${settingId}&order=created_at.desc&limit=100`, {}, tok).catch(failed("medicine consents")),
+        supabaseFetch(`/rest/v1/medication_logs?setting_id=eq.${settingId}&order=created_at.desc&limit=100`, {}, tok).catch(failed("medicine doses")),
+        supabaseFetch(`/rest/v1/accident_reports?setting_id=eq.${settingId}&order=created_at.desc&limit=100`, {}, tok).catch(failed("accidents")),
+        supabaseFetch(`/rest/v1/child_observations?setting_id=eq.${settingId}&order=created_at.desc&limit=100`, {}, tok).catch(failed("observations")),
+        supabaseFetch(`/rest/v1/ilp_plans?setting_id=eq.${settingId}&order=created_at.desc&limit=100`, {}, tok).catch(failed("SEND plans")),
+        supabaseFetch(`/rest/v1/two_year_checks?setting_id=eq.${settingId}&order=created_at.desc&limit=100`, {}, tok).catch(failed("two-year checks")),
+        supabaseFetch(`/rest/v1/safeguarding_records?setting_id=eq.${settingId}&order=created_at.desc&limit=100`, {}, tok).catch(failed("safeguarding")),
+        supabaseFetch(`/rest/v1/invoices?setting_id=eq.${settingId}&order=created_at.desc&limit=100`, {}, tok).catch(failed("invoices")),
+        supabaseFetch(`/rest/v1/messages?setting_id=eq.${settingId}&order=created_at.desc&limit=100`, {}, tok).catch(failed("messages")),
       ]);
 
-      const fetchOpts = { supabaseUrl, supabaseAnonKey, accessToken: tok };
+      const fetchOpts = {
+        supabaseUrl,
+        supabaseAnonKey,
+        accessToken: sessionRef.current?.accessToken || tok,
+        fetchImpl: fetchWithRenewal,
+      };
       const [openChildRes, openStaffRes, activeSleepRes, activeConsentRes, openSgRes] =
         await Promise.all([
           fetchAllActiveRows({
             ...fetchOpts,
             basePath: `/rest/v1/child_attendance?setting_id=eq.${settingId}&signed_out_at=is.null&order=signed_in_at.desc`,
-          }).catch(() => ({ rows: [] })),
+          }).catch(failed("open child sign-ins", { rows: [] })),
           fetchAllActiveRows({
             ...fetchOpts,
             basePath: `/rest/v1/staff_attendance?setting_id=eq.${settingId}&signed_out_at=is.null&order=signed_in_at.desc`,
-          }).catch(() => ({ rows: [] })),
+          }).catch(failed("open staff sign-ins", { rows: [] })),
           fetchAllActiveRows({
             ...fetchOpts,
             basePath: `/rest/v1/sleep_logs?setting_id=eq.${settingId}&ended_at=is.null&order=created_at.desc`,
-          }).catch(() => ({ rows: [] })),
+          }).catch(failed("active sleeps", { rows: [] })),
           fetchAllActiveRows({
             ...fetchOpts,
             basePath: `/rest/v1/medication_consents?setting_id=eq.${settingId}&voided_at=is.null&order=created_at.desc`,
-          }).catch(() => ({ rows: [] })),
+          }).catch(failed("active consents", { rows: [] })),
           fetchAllActiveRows({
             ...fetchOpts,
             basePath: `/rest/v1/safeguarding_records?setting_id=eq.${settingId}&or=(status.is.null,status.neq.Closed)&order=created_at.desc`,
-          }).catch(() => ({ rows: [] })),
+          }).catch(failed("open safeguarding", { rows: [] })),
         ]);
 
-      const openVisitors = await supabaseFetch(
-        `/rest/v1/visitor_logs?setting_id=eq.${settingId}&signed_out_at=is.null&order=signed_in_at.desc`,
-        {},
-        tok
-      ).catch(() => []);
-      setVisitorLogs(Array.isArray(openVisitors) ? openVisitors : []);
-
-      try {
-        const activeRoleLower = String(activeProfile.role || "").toLowerCase();
-        const canReadScr =
-          activeRoleLower === "site_owner" ||
-          activeRoleLower === "setting_manager_dsl" ||
-          activeRoleLower === "manager";
-        if (canReadScr) {
-          const scrRows = await supabaseFetch(
-            `/rest/v1/scr_entries?setting_id=eq.${settingId}&order=archived.asc,staff_name.asc`,
-            {},
-            tok
-          );
-          setStaffList(Array.isArray(scrRows) ? scrRows : []);
-        } else {
-          setStaffList([]);
-        }
-
-        const pfaRows = await supabaseFetch(
-          "/rest/v1/rpc/get_floor_pfa_status",
-          { method: "POST" },
-          tok
-        ).catch(() => []);
-        setFloorPfaList(Array.isArray(pfaRows) ? pfaRows : []);
-        setStaffLoadError("");
-      } catch (e) {
-        console.error("Failed to load scr_entries:", e);
-        setStaffList([]);
-        setFloorPfaList([]);
-        setStaffLoadError("SCR unavailable");
-      }
-
-      if (Array.isArray(settingsRows) && settingsRows[0]) setSettingInfo(settingsRows[0]);
-      setRooms(Array.isArray(roomRows) ? roomRows : []);
-      setChildrenRoster(Array.isArray(childRows) ? childRows : []);
-      setChildAttendance(mergeUniqueById(openChildRes.rows, Array.isArray(cAttRows) ? cAttRows : []));
-      setStaffAttendance(mergeUniqueById(openStaffRes.rows, Array.isArray(sAttRows) ? sAttRows : []));
-      setSleepLogs(mergeUniqueById(activeSleepRes.rows, Array.isArray(sleepRows) ? sleepRows : []));
-      setSleepChecks(Array.isArray(sleepCheckRows) ? sleepCheckRows : []);
-      setMedConsents(mergeUniqueById(activeConsentRes.rows, Array.isArray(consentRows) ? consentRows : []));
-      setMedLogs(Array.isArray(medLogRows) ? medLogRows : []);
-      setAccidentReports(Array.isArray(accRows) ? accRows : []);
-      setObservations(Array.isArray(obsRows) ? obsRows : []);
-      setIlpPlans(Array.isArray(ilpRows) ? ilpRows : []);
-      setTwoYearChecks(Array.isArray(tycRows) ? tycRows : []);
-      setSafeguardingRecords(mergeUniqueById(openSgRes.rows, Array.isArray(sgRows) ? sgRows : []));
-      setInvoices(Array.isArray(invRows) ? invRows : []);
-      setMessages(Array.isArray(msgRows) ? msgRows : []);
-
+      // Every check for the sleeps loaded above. With a fixed limit, older sleeps looked unchecked.
+      const firstSleep = Math.min(
+        ...(sleepRows || []).map((s) => new Date(s.started_at || s.created_at).getTime()).filter(Number.isFinite)
+      );
       const activeRoleLower = String(activeProfile.role || "").toLowerCase();
+      const canReadScr =
+        activeRoleLower === "site_owner" ||
+        activeRoleLower === "setting_manager_dsl" ||
+        activeRoleLower === "manager";
+      const [sleepCheckRes, openVisitors, openRollCalls, scrRows, pfaRows] = await Promise.all([
+        Number.isFinite(firstSleep)
+          ? fetchAllActiveRows({
+              ...fetchOpts,
+              basePath: `/rest/v1/sleep_checks?setting_id=eq.${settingId}&checked_at=gte.${new Date(firstSleep).toISOString()}&order=checked_at.desc`,
+            }).catch(failed("sleep checks", { rows: [] }))
+          : { rows: [] },
+        supabaseFetch(
+          `/rest/v1/visitor_logs?setting_id=eq.${settingId}&signed_out_at=is.null&order=signed_in_at.desc`,
+          {},
+          tok
+        ).catch(failed("visitors")),
+        supabaseFetch(`/rest/v1/roll_calls?setting_id=eq.${settingId}&ended_at=is.null`, {}, tok).catch(
+          failed("roll call")
+        ),
+        canReadScr
+          ? supabaseFetch(
+              `/rest/v1/scr_entries?setting_id=eq.${settingId}&order=archived.asc,staff_name.asc`,
+              {},
+              tok
+            ).catch(failed("staff records"))
+          : [],
+        supabaseFetch("/rest/v1/rpc/get_floor_pfa_status", { method: "POST" }, tok).catch(
+          failed("staff list and first aid cover")
+        ),
+      ]);
+      // Resume today's roll call if one is still open, e.g. after a refresh or on another tablet.
+      const startedAt = (rc) => String(rc.started_at || rc.created_at || "");
+      const openRc = (Array.isArray(openRollCalls) ? openRollCalls : [])
+        .filter((rc) => !isPreviousUkDay(startedAt(rc)) && !endedRollCallsRef.current.has(rc.id))
+        .sort((x, y) => startedAt(y).localeCompare(startedAt(x)))[0];
+      const rollCallRows = openRc
+        ? await supabaseFetch(`/rest/v1/roll_call_entries?roll_call_id=eq.${openRc.id}`, {}, tok).catch(
+            failed("roll call entries")
+          )
+        : null;
+
+      // Rows read before a change would put old data back on screen, so read them again instead.
+      if (changedRef.current && hasLoadedRef.current && rereadRef.current < 3) {
+        rereadRef.current += 1;
+        loadAgainRef.current = true;
+        return;
+      }
+      rereadRef.current = 0;
+      hasLoadedRef.current = true;
+      if (changedRef.current) loadAgainRef.current = true;
+
+      // With no children listed, resume only if no child was in when it started (a staff-only drill).
+      // Otherwise the list failed to save, and "0 of 0 children" would look as if everyone is safe.
+      const startedMs = openRc ? new Date(startedAt(openRc)).getTime() : 0;
+      const childrenWereIn =
+        !(startedMs > 0) ||
+        !openChildRes ||
+        !Array.isArray(cAttRows) ||
+        [...openChildRes.rows, ...cAttRows].some(
+          (r) =>
+            new Date(r.signed_in_at).getTime() <= startedMs &&
+            (!r.signed_out_at || new Date(r.signed_out_at).getTime() > startedMs)
+        );
+
+      if (Array.isArray(openVisitors)) setVisitorLogs(openVisitors);
+      if (
+        Array.isArray(rollCallRows) &&
+        (rollCallRows.length > 0 || !childrenWereIn) &&
+        !endedRollCallsRef.current.has(openRc.id)
+      ) {
+        setActiveRollCall(openRc);
+        setRollCallEntries(rollCallRows);
+      }
+      if (sleepRows && sleepCheckRes) setSleepChecks(sleepCheckRes.rows);
+      if (Array.isArray(scrRows)) setStaffList(scrRows);
+      if (Array.isArray(pfaRows)) setFloorPfaList(pfaRows);
+      setStaffLoadError(scrRows && pfaRows ? "" : "Staff details could not be loaded");
+      if (Array.isArray(settingsRows) && settingsRows[0]) setSettingInfo(settingsRows[0]);
+      if (Array.isArray(roomRows)) setRooms(roomRows);
+      if (Array.isArray(childRows)) setChildrenRoster(childRows);
+      if (openChildRes && Array.isArray(cAttRows)) setChildAttendance(mergeUniqueById(openChildRes.rows, cAttRows));
+      if (openStaffRes && Array.isArray(sAttRows)) setStaffAttendance(mergeUniqueById(openStaffRes.rows, sAttRows));
+      if (activeSleepRes && Array.isArray(sleepRows)) setSleepLogs(mergeUniqueById(activeSleepRes.rows, sleepRows));
+      if (activeConsentRes && Array.isArray(consentRows)) setMedConsents(mergeUniqueById(activeConsentRes.rows, consentRows));
+      if (Array.isArray(medLogRows)) setMedLogs(medLogRows);
+      if (Array.isArray(accRows)) setAccidentReports(accRows);
+      if (Array.isArray(obsRows)) setObservations(obsRows);
+      if (Array.isArray(ilpRows)) setIlpPlans(ilpRows);
+      if (Array.isArray(tycRows)) setTwoYearChecks(tycRows);
+      if (openSgRes && Array.isArray(sgRows)) setSafeguardingRecords(mergeUniqueById(openSgRes.rows, sgRows));
+      if (Array.isArray(invRows)) setInvoices(invRows);
+      if (Array.isArray(msgRows)) setMessages(msgRows);
+
       if (activeRoleLower === "site_owner" || activeRoleLower === "setting_manager_dsl") {
         try {
           const auditRows = await supabaseFetch(
@@ -910,12 +1285,18 @@ export default function App() {
       } else {
         setAuditLogs([]);
       }
+      setLoadFailures(failedSections);
     } catch (e) {
       console.error("Tenant hydration failed:", e);
       showToast("error", formatError(e));
     } finally {
       setSyncing(false);
       setInitialLoading(false);
+      loadingRef.current = false;
+      if (loadAgainRef.current) {
+        loadAgainRef.current = false;
+        setTimeout(() => loadTenantData(activeSession, activeProfile), 250);
+      }
     }
   };
 
@@ -957,6 +1338,7 @@ export default function App() {
         email: data.user?.email,
       };
       window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(nextSession));
+      sessionRef.current = nextSession;
       const profileRows = await supabaseFetch(
         `/rest/v1/profiles?id=eq.${nextSession.userId}&select=id,setting_id,full_name,role`,
         {},
@@ -964,9 +1346,12 @@ export default function App() {
       );
       const nextProfile = Array.isArray(profileRows) ? profileRows[0] : null;
       if (!nextProfile?.setting_id) {
+        sessionRef.current = null;
+        window.localStorage.removeItem(SESSION_STORAGE_KEY);
         setAuthError("No setting is assigned to this account.");
         return;
       }
+      setIsLocked(false);
       setSession(nextSession);
       setProfile(nextProfile);
       setInitialLoading(true);
@@ -977,6 +1362,17 @@ export default function App() {
     } finally {
       setAuthLoading(false);
     }
+  };
+
+  // Used by the lock screen before a PIN can be created or replaced.
+  const verifyCurrentPassword = async (password) => {
+    const res = await fetch(`${supabaseUrl}/auth/v1/token?grant_type=password`, {
+      method: "POST",
+      headers: { apikey: supabaseAnonKey, "Content-Type": "application/json" },
+      body: JSON.stringify({ email: session?.email, password }),
+    });
+    if (res.status >= 500 || res.status === 429) throw new Error(`HTTP ${res.status}`);
+    return res.ok;
   };
 
   const handleQuickLock = () => setIsLocked(true);
@@ -995,45 +1391,63 @@ export default function App() {
     } catch (e) {
       console.error("Logout failed:", e);
     } finally {
-      window.localStorage.removeItem(SESSION_STORAGE_KEY);
-      setIsLocked(false);
-      setSession(null);
-      setProfile(null);
-      setSettingInfo(null);
-      setRooms([]);
-      setChildrenRoster([]);
-      setStaffList([]);
-      setChildAttendance([]);
-      setStaffAttendance([]);
-      setAuthPassword("");
-      if (reasonMsg) setAuthError(reasonMsg);
+      try {
+        window.localStorage.removeItem(SESSION_STORAGE_KEY);
+        window.localStorage.removeItem(LOCKED_STORAGE_KEY);
+        window.localStorage.removeItem(LAST_ACTIVE_STORAGE_KEY);
+        Object.keys(window.localStorage)
+          .filter((k) => k.startsWith(DRAFT_KEY_PREFIX))
+          .forEach((k) => window.localStorage.removeItem(k));
+        if (reasonMsg) window.sessionStorage.setItem(LOGOUT_REASON_KEY, reasonMsg);
+      } catch {
+        // ignore storage errors
+      }
+      // A full reload guarantees no form text or records stay in memory for the next user.
+      window.location.reload();
     }
   };
 
+  // Today only. Earlier open sign-ins are listed separately and never count as present.
   const openChildAttMap = useMemo(() => {
     const map = {};
     for (const row of childAttendance) {
-      if (!row.signed_out_at && !map[row.child_id]) {
+      if (!row.signed_out_at && !isPreviousUkDay(row.signed_in_at) && !map[row.child_id]) {
         map[row.child_id] = row;
       }
     }
     return map;
-  }, [childAttendance]);
+  }, [childAttendance, ukToday]);
 
-  const openStaffAttList = useMemo(
-    () => staffAttendance.filter((r) => !r.signed_out_at),
-    [staffAttendance]
-  );
+  // One entry per person, so an accidental second sign-in never counts as a second adult.
+  const openStaffAttList = useMemo(() => {
+    const seen = new Set();
+    return staffAttendance.filter((r) => {
+      if (r.signed_out_at || isPreviousUkDay(r.signed_in_at) || seen.has(r.staff_id)) return false;
+      seen.add(r.staff_id);
+      return true;
+    });
+  }, [staffAttendance, ukToday]);
 
   const staleChildAtt = useMemo(
-    () => Object.values(openChildAttMap).filter((r) => isPreviousUkDay(r.signed_in_at)),
-    [openChildAttMap]
+    () => childAttendance.filter((r) => !r.signed_out_at && isPreviousUkDay(r.signed_in_at)),
+    [childAttendance, ukToday]
   );
 
   const staleStaffAtt = useMemo(
-    () => openStaffAttList.filter((r) => isPreviousUkDay(r.signed_in_at)),
-    [openStaffAttList]
+    () => staffAttendance.filter((r) => !r.signed_out_at && isPreviousUkDay(r.signed_in_at)),
+    [staffAttendance, ukToday]
   );
+
+  // Practitioners cannot read the SCR, so their staff details come from the first aid list.
+  const staffById = useMemo(() => {
+    const map = new Map();
+    for (const st of [...floorPfaList, ...staffList]) map.set(st.id, { ...map.get(st.id), ...st });
+    return map;
+  }, [staffList, floorPfaList]);
+  const countsInRatio = (staffId) => {
+    const st = staffById.get(staffId);
+    return Boolean(st) && !st.archived && !st.supervised_only;
+  };
 
   const hasSignedInPfaHolder = useMemo(() => {
     const signedInIds = new Set(openStaffAttList.map((r) => r.staff_id));
@@ -1050,6 +1464,11 @@ export default function App() {
   }, [openStaffAttList, staffList, floorPfaList]);
 
   const sleepCheckIntervalMin = Number(settingInfo?.sleep_check_interval_minutes || 10);
+
+  const tycChild = childrenRoster.find((c) => c.id === tycForm.childId);
+  const tycAgeMonths = tycChild ? calculateAgeInMonths(tycChild.date_of_birth) : null;
+  const enrolAgeBand = getChildAgeBand(enrolForm.dob);
+  const enrolRoom = rooms.find((r) => r.id === enrolForm.roomId);
 
   const filteredChildren = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -1109,6 +1528,18 @@ export default function App() {
     } catch (err) {
       console.error("Close stale attendance failed:", err);
       showToast("error", formatError(err));
+    }
+  };
+
+  // Ignores a second tap while the first is still being saved.
+  const savingRef = useRef(new Set());
+  const once = async (key, save) => {
+    if (savingRef.current.has(key)) return;
+    savingRef.current.add(key);
+    try {
+      await save();
+    } finally {
+      savingRef.current.delete(key);
     }
   };
 
@@ -1189,13 +1620,16 @@ export default function App() {
           p_photo_id_checked: isUnauthorisedCollector ? signOutPhotoIdChecked : false,
         }),
       });
+      if (!updatedRow?.signed_out_at) {
+        throw new Error(updatedRow?.message || "Sign-out was not confirmed. The child is still signed in.");
+      }
 
       setChildAttendance((prev) =>
         prev.map((r) =>
           r.id === openRow.id
             ? {
                 ...r,
-                signed_out_at: updatedRow?.signed_out_at || new Date().toISOString(),
+                signed_out_at: updatedRow.signed_out_at,
                 collected_by: finalCollector,
                 override_used: requiresOverride,
                 override_reason: requiresOverride ? signOutReason.trim() : null,
@@ -1283,22 +1717,38 @@ export default function App() {
         }),
       });
       const childRow = Array.isArray(created) ? created[0] : null;
+      // The child is saved by now. If the PIN fails, say so, but do not leave the form filled in:
+      // pressing Enrol again would add the child twice.
+      let pinProblem = "";
       if (childRow && enrolForm.initialPin) {
-        await supabaseFetch("/rest/v1/rpc/set_child_collection_pin", {
-          method: "POST",
-          body: JSON.stringify({ p_child_id: childRow.id, p_pin: enrolForm.initialPin }),
-        });
+        try {
+          await supabaseFetch("/rest/v1/rpc/set_child_collection_pin", {
+            method: "POST",
+            body: JSON.stringify({ p_child_id: childRow.id, p_pin: enrolForm.initialPin }),
+          });
+        } catch (err) {
+          console.error("Initial PIN failed:", err);
+          pinProblem = formatError(err);
+        }
       }
       if (childRow) {
         setChildrenRoster((prev) => [...prev, childRow]);
       }
       await appendAudit(
         "Enrolment",
-        `Enrolled ${enrolForm.firstName.trim()} ${enrolForm.last_name.trim()} (DOB ${enrolForm.dob}, ${contactsPayload.emergency_contacts.length} emergency contacts)`
+        `Enrolled ${enrolForm.firstName.trim()} ${enrolForm.lastName.trim()} (DOB ${enrolForm.dob}, ${contactsPayload.emergency_contacts.length} emergency contacts)`
       );
       enrolDraft.clearDraft(INITIAL_ENROL_FORM);
       enrolContactsDraft.clearDraft(createEmptyContactsState(true));
-      showToast("success", "Child enrolled (EYFS 2026 para 3.99 compliant).");
+      setEnrolPin("");
+      if (pinProblem) {
+        showToast(
+          "error",
+          `${enrolForm.firstName.trim()} is enrolled, but the collection PIN was not saved. A manager can set it from the child's profile. (${pinProblem})`
+        );
+      } else {
+        showToast("success", "Child enrolled (EYFS 2026 para 3.99 compliant).");
+      }
     } catch (err) {
       console.error("Enrol failed:", err);
       setEnrolError(formatError(err));
@@ -1329,6 +1779,10 @@ export default function App() {
   const handleUpdateChild = async (e, contactPayload = null) => {
     e.preventDefault();
     if (!profileChild || !editChildForm) return;
+    if (!editChildForm.allergies.trim()) {
+      showToast("error", "Allergies cannot be blank. Enter the allergy, or type \"No known allergies\" to confirm there are none.");
+      return;
+    }
     setEditChildBusy(true);
     try {
       const payload = {
@@ -1336,7 +1790,7 @@ export default function App() {
         last_name: editChildForm.lastName.trim(),
         date_of_birth: editChildForm.dob,
         room_id: editChildForm.roomId || null,
-        allergies: editChildForm.allergies.trim() || "No known allergies",
+        allergies: editChildForm.allergies.trim(),
         ...(contactPayload || {}),
       };
       await supabaseFetch(`/rest/v1/children?id=eq.${profileChild.id}`, {
@@ -1390,7 +1844,6 @@ export default function App() {
         method: "POST",
         body: JSON.stringify({ p_child_id: profileChild.id, p_pin: newPin1 }),
       });
-      await appendAudit("Security", `Reset collection PIN for ${profileChild.first_name} ${profileChild.last_name}`);
       setNewPin1("");
       setNewPin2("");
       showToast("success", "Collection PIN updated.");
@@ -1495,6 +1948,20 @@ export default function App() {
     }
   };
 
+  const handleMarkDoseParentInformed = async (log) => {
+    try {
+      const updated = await supabaseFetch("/rest/v1/rpc/mark_dose_parent_informed", {
+        method: "POST",
+        body: JSON.stringify({ p_log_id: log.id }),
+      });
+      setMedLogs((prev) => prev.map((l) => (l.id === log.id ? { ...l, ...updated } : l)));
+      showToast("success", "Recorded that the parent has been informed.");
+    } catch (err) {
+      console.error("Mark parent informed failed:", err);
+      showToast("error", formatError(err));
+    }
+  };
+
   const handleSaveAccident = async (e) => {
     e.preventDefault();
     setAccError("");
@@ -1593,8 +2060,10 @@ export default function App() {
       const roomChildrenIn = childrenRoster.filter(
         (c) => c.room_id === roomId && Boolean(openChildAttMap[c.id])
       ).length;
-      const roomStaffIn = openStaffAttList.filter((r) => r.room_id === roomId).length;
-      if (roomChildrenIn > 0 && roomStaffIn <= 1) {
+      const othersCounting = openStaffAttList.filter(
+        (r) => r.room_id === roomId && r.id !== attRow.id && countsInRatio(r.staff_id)
+      ).length;
+      if (roomChildrenIn > 0 && othersCounting === 0) {
         const rm = rooms.find((r) => r.id === roomId);
         setStaffSignOutConfirm({
           attRow,
@@ -1637,7 +2106,9 @@ export default function App() {
       });
       const rc = Array.isArray(created) ? created[0] : null;
       if (rc) {
-        const signedInIds = Object.keys(openChildAttMap);
+        const signedInIds = [
+          ...new Set([...Object.keys(openChildAttMap), ...staleChildAtt.map((r) => r.child_id)]),
+        ];
         const entriesPayload = signedInIds.map((cid) => ({ roll_call_id: rc.id, child_id: cid }));
         if (entriesPayload.length > 0) {
           await supabaseFetch("/rest/v1/roll_call_entries", {
@@ -1647,15 +2118,6 @@ export default function App() {
         }
         setActiveRollCall(rc);
         setRollCallEntries(entriesPayload.map((e) => ({ ...e, accounted_at: null })));
-        setRollCallStaffAccounted({});
-        setRollCallVisitors(
-          visitorLogs
-            .filter((v) => !v.signed_out_at)
-            .map((v) => ({
-              name: v.organisation ? `${v.visitor_name} (${v.organisation})` : v.visitor_name,
-              accounted: false,
-            }))
-        );
         await appendAudit(
           "Safety",
           `Started fire roll call (${isDrill ? "DRILL" : "REAL EMERGENCY"} · ${plural(signedInIds.length, "child", "children")} signed in)`
@@ -1712,6 +2174,7 @@ export default function App() {
         "Safety",
         `Ended fire roll call (${rollCallEntries.length - missing.length}/${rollCallEntries.length} children, ${staffAccountedList.length} staff, ${visitorsAccountedList.length} visitors accounted for)`
       );
+      endedRollCallsRef.current.add(activeRollCall.id);
       setActiveRollCall(null);
       setRollCallEntries([]);
       setRollCallEndConfirm(false);
@@ -2250,13 +2713,30 @@ export default function App() {
     );
   }
 
-  if (isLocked) {
+  // Drawn for parents as well as staff: without it, a parent saw no message when a save worked or failed.
+  const toastView = toast && (
+    <div
+      aria-live="polite"
+      className={`fixed bottom-4 left-1/2 -translate-x-1/2 sm:left-auto sm:translate-x-0 sm:right-6 sm:bottom-6 z-50 max-w-sm w-[calc(100%-2rem)] rounded-xl px-4 py-3 shadow-lg border text-sm flex items-center justify-between gap-3 ${
+        toast.tone === "success" ? "bg-emerald-900 text-white border-emerald-800" : "bg-red-900 text-white border-red-800"
+      }`}
+    >
+      <span>{toast.message}</span>
+      <button type="button" onClick={() => setToast(null)} className="text-xs font-semibold underline shrink-0">Dismiss</button>
+    </div>
+  );
+
+  if (isStaff && isLocked) {
     return (
       <StaffPinLock
         userId={session.userId}
         staffName={profile?.full_name || session.email}
         settingName={settingInfo?.name}
-        onUnlock={() => setIsLocked(false)}
+        onUnlock={() => {
+          setIsLocked(false);
+          loadTenantData();
+        }}
+        onVerifyPassword={verifyCurrentPassword}
         onFullLogout={handleFullLogout}
       />
     );
@@ -2264,15 +2744,40 @@ export default function App() {
 
   if (roleLower === "parent") {
     return (
-      <ParentPortalShell
-        session={session}
-        profile={profile}
-        settingInfo={settingInfo}
-        supabaseFetch={supabaseFetch}
-        onSignOut={() => handleFullLogout()}
-        showToast={showToast}
-        formatError={formatError}
-      />
+      <>
+        <ParentPortalShell
+          session={session}
+          profile={profile}
+          settingInfo={settingInfo}
+          supabaseFetch={supabaseFetch}
+          onSignOut={() => handleFullLogout()}
+          showToast={showToast}
+          formatError={formatError}
+        />
+        {toastView}
+      </>
+    );
+  }
+
+  // No staff or parent role: say so, instead of showing the staff screens with no records in them.
+  if (!isStaff) {
+    return (
+      <div className="min-h-screen bg-[#F5F4F0] flex items-center justify-center p-4 font-sans text-stone-900">
+        <div className="w-full max-w-md rounded-2xl border border-stone-200 bg-white p-6 shadow-sm space-y-3">
+          <h1 className="text-lg font-semibold">This account is not set up yet</h1>
+          <p className="text-sm text-stone-600">
+            You are signed in as {profile?.full_name || session.email}, but the account has no staff or
+            parent role, so no records can be shown. Ask the nursery manager to set your role.
+          </p>
+          <button
+            type="button"
+            onClick={() => handleFullLogout()}
+            className="min-h-[44px] px-4 rounded-lg bg-[#0B5D44] text-white text-sm font-medium"
+          >
+            Sign out
+          </button>
+        </div>
+      </div>
     );
   }
 
@@ -2371,6 +2876,16 @@ export default function App() {
       </header>
 
       <main className="max-w-[1360px] mx-auto px-4 py-6 space-y-6">
+        {loadFailures.length > 0 && (
+          <section role="alert" className="rounded-2xl border-2 border-[#B42318] bg-red-50 p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="text-sm text-red-900">
+              <strong>Some records could not be loaded.</strong> This screen may be missing or out-of-date information. Do not rely on it for allergies, medicines, ratios or headcounts. Affected: {loadFailures.join(", ")}.
+            </div>
+            <button type="button" onClick={() => loadTenantData()} disabled={syncing} className="min-h-[44px] px-4 rounded-lg bg-[#B42318] text-white text-sm font-medium">
+              {syncing ? "Retrying..." : "Retry"}
+            </button>
+          </section>
+        )}
         {(staleChildAtt.length > 0 || staleStaffAtt.length > 0) && (
           <section className="rounded-2xl border-2 border-amber-500 bg-amber-50 p-4 flex flex-wrap items-center justify-between gap-3">
             <div className="text-sm text-amber-950">
@@ -2435,7 +2950,7 @@ export default function App() {
               </p>
               <div className="flex flex-wrap gap-2">
                 {openStaffAttList.map((sa) => {
-                  const st = staffList.find((x) => x.id === sa.staff_id);
+                  const st = staffById.get(sa.staff_id);
                   const ok = Boolean(rollCallStaffAccounted[sa.staff_id]);
                   return (
                     <button
@@ -2451,7 +2966,7 @@ export default function App() {
                         ok ? "bg-emerald-700 text-white border-emerald-800" : "bg-white text-stone-900 border-red-300"
                       }`}
                     >
-                      {st?.staff_name || "Staff"} {ok ? "✓ Safe" : "· Tap"}
+                      {st?.staff_name || "Unknown staff member"} {ok ? "✓ Safe" : "· Tap"}
                     </button>
                   );
                 })}
@@ -2514,10 +3029,15 @@ export default function App() {
             ))}
           </div>
         ) : (
-          <>
+          <ErrorBoundary key={activeTab} sectionName="this screen">
             {activeTab === "floor" && (
               <div className="space-y-6">
-                {signedInChildCount > 0 && !hasSignedInPfaHolder && (
+                {signedInChildCount > 0 && staffLoadError && staffById.size === 0 && (
+                  <div className="rounded-2xl border-2 border-amber-500 bg-amber-50 p-4 text-sm text-amber-950 font-medium">
+                    First aid cover and ratios could not be checked, because staff details did not load. Check in person.
+                  </div>
+                )}
+                {signedInChildCount > 0 && !hasSignedInPfaHolder && !(staffLoadError && staffById.size === 0) && (
                   <div className="rounded-2xl border-2 border-[#B42318] bg-red-50 p-4 text-sm text-red-900 font-medium">
                     CRITICAL SAFETY ALERT (EYFS 2026 para 3.37): Children are signed in, but no currently signed-in staff member has a valid Paediatric First Aid (PFA) certificate in the SCR.
                   </div>
@@ -2556,13 +3076,20 @@ export default function App() {
                       const roomChildrenDisplayed = filteredChildren.filter((c) => c.room_id === room.id);
                       const roomInCount = roomChildrenInUnfiltered.length;
                       const roomStaffAtt = openStaffAttList.filter((s) => s.room_id === room.id);
-                      const roomStaffProfiles = roomStaffAtt
-                        .map((sa) => staffList.find((st) => st.id === sa.staff_id))
-                        .filter(Boolean);
-                      const roomStaffCount = roomStaffAtt.length;
-                      const requiredStaff = requiredStaffForChildren(roomChildrenInUnfiltered, roomStaffProfiles);
+                      // Supervised-only staff are shown but never count towards the ratio. Nor does
+                      // anyone whose details are missing: the card asks for a check instead.
+                      const countingStaff = roomStaffAtt
+                        .filter((sa) => countsInRatio(sa.staff_id))
+                        .map((sa) => staffById.get(sa.staff_id));
+                      const roomStaffCount = countingStaff.length;
+                      const roomSupervisedCount = roomStaffAtt.filter(
+                        (sa) => staffById.get(sa.staff_id)?.supervised_only
+                      ).length;
+                      const unknownStaffCount = roomStaffAtt.length - roomStaffCount - roomSupervisedCount;
+                      const requiredStaff = requiredStaffForChildren(roomChildrenInUnfiltered, countingStaff);
                       const needsStaff = Math.max(0, requiredStaff - roomStaffCount);
-                      const isZeroStaffCritical = roomInCount > 0 && roomStaffCount === 0;
+                      const checkRatio = needsStaff > 0 && unknownStaffCount > 0;
+                      const isZeroStaffCritical = roomInCount > 0 && roomStaffCount === 0 && !checkRatio;
 
                       return (
                         <section
@@ -2575,13 +3102,15 @@ export default function App() {
                             <div>
                               <h2 className="text-base font-semibold">{room.name}</h2>
                               <p className="text-xs text-stone-500">
-                                {AGE_BAND_LABELS[room.age_band] || room.age_band} · {roomInCount} in · {roomStaffCount} staff
+                                {AGE_BAND_LABELS[room.age_band] || room.age_band} · {roomInCount} in · {roomStaffCount} staff{roomSupervisedCount > 0 ? ` + ${roomSupervisedCount} supervised` : ""}{unknownStaffCount > 0 ? ` + ${unknownStaffCount} unknown` : ""}
                               </p>
                             </div>
                             <span
                               className={`text-xs font-medium px-2.5 py-1 rounded-full ${
                                 roomInCount === 0
                                   ? "bg-stone-100 text-stone-600"
+                                  : checkRatio
+                                  ? "bg-amber-100 text-amber-950 font-semibold"
                                   : isZeroStaffCritical
                                   ? "bg-[#B42318] text-white font-semibold"
                                   : needsStaff > 0
@@ -2591,6 +3120,8 @@ export default function App() {
                             >
                               {roomInCount === 0
                                 ? "No children in"
+                                : checkRatio
+                                ? "Check ratio: staff details missing"
                                 : isZeroStaffCritical
                                 ? `CRITICAL: 0 staff (${requiredStaff} needed)`
                                 : needsStaff > 0
@@ -2664,7 +3195,7 @@ export default function App() {
                                     ) : (
                                       <button
                                         type="button"
-                                        onClick={() => handleChildSignIn(child)}
+                                        onClick={() => once(`in:${child.id}`, () => handleChildSignIn(child))}
                                         className="min-h-[44px] px-3 rounded-lg bg-[#0B5D44] text-white text-sm font-medium hover:bg-[#094a36]"
                                       >
                                         Sign in
@@ -2726,6 +3257,7 @@ export default function App() {
                   supabaseUrl={supabaseUrl}
                   supabaseAnonKey={supabaseAnonKey}
                   accessToken={session?.accessToken}
+                  fetchImpl={fetchWithRenewal}
                   emptyMessage="No child attendance records yet."
                   renderContent={(pageRows) => (
                     <div className="overflow-x-auto">
@@ -2815,6 +3347,10 @@ export default function App() {
                       <input id="itmp-flag" type="checkbox" checked={itmpForm.flagForDiscussion} onChange={(e) => setItmpForm({ ...itmpForm, flagForDiscussion: e.target.checked })} />
                       <label htmlFor="itmp-flag" className="text-sm">Flag for discussion (SENCO / Parents)</label>
                     </div>
+                    <div>
+                      <label htmlFor="itmp-barrier" className="block text-xs font-medium mb-1">Barrier to learning, if any</label>
+                      <input id="itmp-barrier" value={itmpForm.barrierNote} onChange={(e) => setItmpForm({ ...itmpForm, barrierNote: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
+                    </div>
                     {itmpForm.childId && ilpPlans.filter((p) => p.child_id === itmpForm.childId).length > 0 && (
                       <div>
                         <label htmlFor="itmp-ilp" className="block text-xs font-medium mb-1">One-click link to this child's active ILP target</label>
@@ -2853,7 +3389,11 @@ export default function App() {
                             </div>
                           </div>
                           <p className="text-xs text-stone-700"><strong>Notice:</strong> {o.notice || o.what_child_can_do}</p>
+                          {o.recognise && <p className="text-xs text-stone-700"><strong>Recognise:</strong> {o.recognise}</p>}
                           {(o.respond || o.next_steps) && <p className="text-xs text-stone-700"><strong>Respond / Next steps:</strong> {o.respond || o.next_steps}</p>}
+                          {o.reflect && <p className="text-xs text-stone-700"><strong>Reflect:</strong> {o.reflect}</p>}
+                          {o.barrier_note && <p className="text-xs text-stone-700"><strong>Barrier:</strong> {o.barrier_note}</p>}
+                          <p className="text-xs text-stone-500">{o.practitioner ? `${o.practitioner} · ` : ""}{formatDateTimeUK(o.created_at)}</p>
                         </div>
                       );
                     })
@@ -2895,6 +3435,10 @@ export default function App() {
                       </div>
                     </div>
                     <div>
+                      <label htmlFor="apdr-assess" className="block text-xs font-medium mb-1">Assessment summary</label>
+                      <textarea id="apdr-assess" rows={2} value={apdrForm.assessSummary} onChange={(e) => setApdrForm({ ...apdrForm, assessSummary: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
+                    </div>
+                    <div>
                       <label htmlFor="apdr-strengths" className="block text-xs font-medium mb-1">Child's strengths &amp; interests *</label>
                       <textarea id="apdr-strengths" rows={2} required value={apdrForm.strengths} onChange={(e) => setApdrForm({ ...apdrForm, strengths: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
                     </div>
@@ -2919,6 +3463,10 @@ export default function App() {
                         <label htmlFor="apdr-review-date" className="block text-xs font-medium mb-1">Review date</label>
                         <input id="apdr-review-date" type="date" value={apdrForm.reviewDate} onChange={(e) => setApdrForm({ ...apdrForm, reviewDate: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
                       </div>
+                    </div>
+                    <div>
+                      <label htmlFor="apdr-outcome" className="block text-xs font-medium mb-1">Review outcome</label>
+                      <textarea id="apdr-outcome" rows={2} value={apdrForm.reviewOutcome} onChange={(e) => setApdrForm({ ...apdrForm, reviewOutcome: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
                     </div>
                     <button type="submit" disabled={apdrBusy} className="min-h-[44px] px-4 rounded-lg bg-[#0B5D44] text-white text-sm font-medium">
                       {apdrBusy ? "Saving..." : "Save APDR cycle"}
@@ -2946,6 +3494,7 @@ export default function App() {
                           </div>
                           {p.strengths && <p className="text-xs text-stone-700"><strong>Strengths:</strong> {p.strengths}</p>}
                           {p.targets && <p className="text-xs text-stone-700"><strong>Targets:</strong> {p.targets}</p>}
+                          <p className="text-xs text-stone-500">Lead: {p.responsible_lead || "not set"} · Review: {p.review_date || "no date set"}</p>
                         </button>
                       );
                     })
@@ -2978,6 +3527,24 @@ export default function App() {
                         <input id="tyc-date" type="date" value={tycForm.completedDate} onChange={(e) => setTycForm({ ...tycForm, completedDate: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
                       </div>
                     </div>
+                    {tycAgeMonths !== null &&
+                      (tycAgeMonths < ENGLAND_EYFS_2026.thresholds.twoYearCheckMinMonths ||
+                        tycAgeMonths > ENGLAND_EYFS_2026.thresholds.twoYearCheckMaxMonths) && (
+                        <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-950">
+                          {tycChild.first_name} is {tycAgeMonths} months old. This check is for children aged 24 to 36 months.
+                        </p>
+                      )}
+                    {ilpPlans.some((p) => p.child_id === tycForm.childId) && (
+                      <div>
+                        <label htmlFor="tyc-apdr" className="block text-xs font-medium mb-1">Link to a SEND plan (optional)</label>
+                        <select id="tyc-apdr" value={tycForm.linkedApdrId} onChange={(e) => setTycForm({ ...tycForm, linkedApdrId: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white">
+                          <option value="">None</option>
+                          {ilpPlans
+                            .filter((p) => p.child_id === tycForm.childId)
+                            .map((p) => <option key={p.id} value={p.id}>{p.area_of_need} ({p.apdr_stage})</option>)}
+                        </select>
+                      </div>
+                    )}
                     <div>
                       <label htmlFor="tyc-pv" className="block text-xs font-medium mb-1">Parents' Voice</label>
                       <textarea id="tyc-pv" rows={2} value={tycForm.parentVoice} onChange={(e) => setTycForm({ ...tycForm, parentVoice: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
@@ -3042,6 +3609,12 @@ export default function App() {
                           {(pa.communication_language || pa.communication) && (
                             <p className="text-xs text-stone-700"><strong>C&amp;L:</strong> {pa.communication_language || pa.communication}</p>
                           )}
+                          {check.parents_voice?.summary && <p className="text-xs text-stone-700"><strong>Parents' Voice:</strong> {check.parents_voice.summary}</p>}
+                          {check.delay_concerns && <p className="text-xs text-amber-900"><strong>Delay or SEN concerns:</strong> {check.delay_concerns}</p>}
+                          <p className="text-xs text-stone-500">
+                            By {check.practitioner || "not recorded"}
+                            {check.health_visitor_date ? ` · Health Visitor: ${check.health_visitor_date}` : ""}
+                          </p>
                         </button>
                       );
                     })
@@ -3109,6 +3682,27 @@ export default function App() {
                       </div>
                     </div>
                     <div>
+                      <label htmlFor="mc-reason" className="block text-xs font-medium mb-1">Reason for medicine</label>
+                      <input id="mc-reason" value={marConsentForm.reason} onChange={(e) => setMarConsentForm({ ...marConsentForm, reason: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
+                    </div>
+                    <div>
+                      <label htmlFor="mc-times" className="block text-xs font-medium mb-1">Due times (comma separated, 24-hour, e.g. 09:00, 13:00)</label>
+                      <input id="mc-times" value={marConsentForm.doseTimes} onChange={(e) => setMarConsentForm({ ...marConsentForm, doseTimes: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
+                    </div>
+                    <label className="flex items-center gap-2 text-sm">
+                      <input type="checkbox" checked={marConsentForm.isPrescribed} onChange={(e) => setMarConsentForm({ ...marConsentForm, isPrescribed: e.target.checked })} />
+                      Prescribed medicine?
+                    </label>
+                    {marConsentForm.isPrescribed && (
+                      <div>
+                        <label htmlFor="mc-prescriber" className="block text-xs font-medium mb-1">Prescribed by *</label>
+                        <select id="mc-prescriber" required value={marConsentForm.prescriberRole} onChange={(e) => setMarConsentForm({ ...marConsentForm, prescriberRole: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white">
+                          <option value="">Select...</option>
+                          {PRESCRIBERS.map((p) => <option key={p} value={p}>{p}</option>)}
+                        </select>
+                      </div>
+                    )}
+                    <div>
                       <label htmlFor="mc-parent" className="block text-xs font-medium mb-1">Signed by parent / carer *</label>
                       <input id="mc-parent" required value={marConsentForm.signedByParent} onChange={(e) => setMarConsentForm({ ...marConsentForm, signedByParent: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
                     </div>
@@ -3150,9 +3744,12 @@ export default function App() {
                           .filter((c) => !c.voided_at && (!c.valid_to || c.valid_to >= ukTodayISO()))
                           .map((c) => {
                             const ch = childrenRoster.find((x) => x.id === c.child_id);
+                            const last = medLogs.find((l) => !l.voided_at && String(l.consent_id) === String(c.id));
                             return (
                               <option key={c.id} value={c.id}>
                                 {ch ? `${ch.first_name} ${ch.last_name}` : "Child"} — {c.medicine_name} ({c.authorised_dose})
+                                {last ? ` · last dose ${formatDateTimeUK(last.created_at)}` : " · no recent dose"}
+                                {c.valid_to ? ` · until ${c.valid_to}` : ""}
                               </option>
                             );
                           })}
@@ -3275,6 +3872,7 @@ export default function App() {
                   medLogs={medLogs}
                   setMedLogs={setMedLogs}
                   isManagerOrDsl={isManagerOrDsl}
+                  onMarkDoseParentInformed={(log) => once(`informed:${log.id}`, () => handleMarkDoseParentInformed(log))}
                   profile={profile}
                   supabaseFetch={supabaseFetch}
                   showToast={showToast}
@@ -3296,6 +3894,11 @@ export default function App() {
                           <p className="text-stone-700"><strong>Location:</strong> {a.location || "—"}</p>
                           <p className="text-stone-700"><strong>Summary:</strong> {a.injury_summary || a.description}</p>
                           <p className="text-stone-700"><strong>First aid:</strong> {a.first_aid_given || a.first_aid}</p>
+                          <p className="text-stone-700">
+                            <strong>Parent informed:</strong>{" "}
+                            {a.parent_informed_at ? `${formatDateTimeUK(a.parent_informed_at)} by ${a.parent_informed_by || "not recorded"}` : "Not yet recorded"}
+                            {a.guardian_signed ? ` · Acknowledged${a.signed_by_name ? ` (${a.signed_by_name})` : ""}` : ""}
+                          </p>
                         </div>
                       ))}
                     </div>
@@ -3315,6 +3918,7 @@ export default function App() {
                     onClear={() => {
                       enrolDraft.clearDraft(INITIAL_ENROL_FORM);
                       enrolContactsDraft.clearDraft(createEmptyContactsState(true));
+                      setEnrolPin("");
                     }}
                   />
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -3342,6 +3946,12 @@ export default function App() {
                       </select>
                     </div>
                   </div>
+                  {enrolAgeBand && enrolRoom?.age_band && enrolAgeBand !== enrolRoom.age_band && (
+                    <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-950">
+                      Check the room: this child is in the {AGE_BAND_LABELS[enrolAgeBand]} age group, but {enrolRoom.name} is for{" "}
+                      {AGE_BAND_LABELS[enrolRoom.age_band] || enrolRoom.age_band}.
+                    </p>
+                  )}
                   <div className="space-y-2 rounded-xl border border-stone-200 p-3">
                     <label className="flex items-center gap-2 text-sm font-medium">
                       <input
@@ -3366,14 +3976,16 @@ export default function App() {
                   </div>
                   <div>
                     <label htmlFor="enrol-weaning" className="block text-sm font-medium mb-1">
-                      Weaning / eating stage (EYFS 3.67)
+                      Weaning / eating stage, agreed with the parent (EYFS 3.67) *
                     </label>
                     <select
                       id="enrol-weaning"
-                      value={enrolForm.weaningStage || "Family foods (choking-safe prep)"}
+                      required
+                      value={enrolForm.weaningStage}
                       onChange={(e) => setEnrolForm({ ...enrolForm, weaningStage: e.target.value })}
                       className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white"
                     >
+                      <option value="">Select stage...</option>
                       <option value="Milk only (under 6m)">Milk only (under 6m)</option>
                       <option value="First tastes / smooth purees">First tastes / smooth purees</option>
                       <option value="Mashed & soft finger foods">Mashed &amp; soft finger foods</option>
@@ -3386,23 +3998,29 @@ export default function App() {
                     requireMinimums={true}
                     idPrefix="enrol"
                   />
-                  <div>
-                    <label htmlFor="enrol-pin" className="block text-sm font-medium mb-1">
-                      Initial 4-digit Collection PIN (optional — never saved in drafts)
-                    </label>
-                    <input
-                      id="enrol-pin"
-                      name="collection-pin"
-                      type="text"
-                      inputMode="numeric"
-                      pattern="[0-9]{4}"
-                      maxLength={4}
-                      autoComplete="one-time-code"
-                      value={enrolForm.initialPin}
-                      onChange={(e) => setEnrolForm({ ...enrolForm, initialPin: e.target.value.replace(/\D/g, "").slice(0, 4) })}
-                      className="pin-masked w-36 min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm"
-                    />
-                  </div>
+                  {isManagerOrDsl ? (
+                    <div>
+                      <label htmlFor="enrol-pin" className="block text-sm font-medium mb-1">
+                        Initial 4-digit Collection PIN (optional — never saved in drafts)
+                      </label>
+                      <input
+                        id="enrol-pin"
+                        name="collection-pin"
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]{4}"
+                        maxLength={4}
+                        autoComplete="one-time-code"
+                        value={enrolForm.initialPin}
+                        onChange={(e) => setEnrolPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                        className="pin-masked w-36 min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm"
+                      />
+                    </div>
+                  ) : (
+                    <p className="text-xs text-stone-500">
+                      A manager or DSL sets the collection PIN from the child's profile.
+                    </p>
+                  )}
                   {enrolError && <p className="text-sm text-red-700">{enrolError}</p>}
                   <button type="submit" disabled={enrolBusy} className="min-h-[44px] px-5 rounded-lg bg-[#0B5D44] text-white text-sm font-medium">
                     {enrolBusy ? "Enrolling..." : "Enrol child"}
@@ -3422,7 +4040,7 @@ export default function App() {
                   openStaffAttList={openStaffAttList}
                   staffRoomChoice={staffRoomChoice}
                   setStaffRoomChoice={setStaffRoomChoice}
-                  onStaffSignIn={handleStaffSignIn}
+                  onStaffSignIn={(st, roomId) => once(`in:${st.id}`, () => handleStaffSignIn(st, roomId))}
                   onStaffSignOut={handleStaffSignOut}
                   profile={profile}
                   isManagerOrDsl={isManagerOrDsl}
@@ -3431,6 +4049,47 @@ export default function App() {
                   showToast={showToast}
                   formatError={formatError}
                 />
+
+                {isManagerOrDsl && (
+                  <PagedHistoryPanel
+                    title="Staff Attendance Register"
+                    table="staff_attendance"
+                    settingId={profile?.setting_id}
+                    orderColumn="signed_in_at"
+                    dateColumn="signed_in_at"
+                    pageSize={25}
+                    refreshKey={staffAttendance.length}
+                    supabaseUrl={supabaseUrl}
+                    supabaseAnonKey={supabaseAnonKey}
+                    accessToken={session?.accessToken}
+                    fetchImpl={fetchWithRenewal}
+                    emptyMessage="No staff attendance records yet."
+                    renderContent={(pageRows) => (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs border-collapse">
+                          <thead>
+                            <tr className="border-b border-stone-200 text-stone-500">
+                              <th className="py-2 pr-3 font-medium">Staff member</th>
+                              <th className="py-2 pr-3 font-medium">Room</th>
+                              <th className="py-2 pr-3 font-medium">Signed in</th>
+                              <th className="py-2 font-medium">Signed out</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-stone-100">
+                            {pageRows.map((row) => (
+                              <tr key={row.id}>
+                                <td className="py-2 pr-3 font-medium text-stone-900">{staffById.get(row.staff_id)?.staff_name || "Unknown"}</td>
+                                <td className="py-2 pr-3 text-stone-600">{rooms.find((r) => r.id === row.room_id)?.name || "—"}</td>
+                                <td className="py-2 pr-3 text-stone-700">{formatDateTimeUK(row.signed_in_at)}</td>
+                                <td className="py-2 text-stone-700">{row.signed_out_at ? formatDateTimeUK(row.signed_out_at) : "Not signed out"}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  />
+                )}
 
                 {isSiteOwnerOrDsl && (
                   <section className="rounded-2xl bg-white border-2 border-red-200 p-5 space-y-4">
@@ -3476,6 +4135,23 @@ export default function App() {
                         <label htmlFor="sg-action" className="block text-xs font-medium mb-1">Action taken</label>
                         <textarea id="sg-action" rows={2} value={sgForm.actionTaken} onChange={(e) => setSgForm({ ...sgForm, actionTaken: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
                       </div>
+                      <fieldset className="sm:col-span-2 flex flex-wrap gap-4 text-sm">
+                        <legend className="text-xs font-medium mb-1">Referred to</legend>
+                        {REFERRAL_OPTIONS.map(([key, , label]) => (
+                          <label key={key} className="flex items-center gap-2 min-h-[44px]">
+                            <input type="checkbox" checked={sgForm[key]} onChange={(e) => setSgForm({ ...sgForm, [key]: e.target.checked })} />
+                            {label}
+                          </label>
+                        ))}
+                      </fieldset>
+                      <div>
+                        <label htmlFor="sg-ref-notes" className="block text-xs font-medium mb-1">Referral reference / notes</label>
+                        <input id="sg-ref-notes" value={sgForm.referralNotes} onChange={(e) => setSgForm({ ...sgForm, referralNotes: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
+                      </div>
+                      <div>
+                        <label htmlFor="sg-outcome" className="block text-xs font-medium mb-1">Outcome / next steps</label>
+                        <input id="sg-outcome" value={sgForm.outcome} onChange={(e) => setSgForm({ ...sgForm, outcome: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
+                      </div>
                       <div className="sm:col-span-2">
                         <button type="submit" disabled={sgBusy} className="min-h-[44px] px-4 rounded-lg bg-[#B42318] text-white text-sm font-medium">
                           {sgBusy ? "Saving..." : "Log safeguarding concern"}
@@ -3494,6 +4170,9 @@ export default function App() {
                             <span className="text-stone-500">{rec.incident_date || formatDateTimeUK(rec.created_at)}</span>
                           </div>
                           <p className="text-stone-800">{rec.chronology_note}</p>
+                          {rec.action_taken && <p className="text-stone-700"><strong>Action taken:</strong> {rec.action_taken}</p>}
+                          <p className="text-stone-700"><strong>Referred to:</strong> {describeReferrals(rec.referrals)}</p>
+                          {rec.outcome && <p className="text-stone-700"><strong>Outcome:</strong> {rec.outcome}</p>}
                         </div>
                       ))}
                     </div>
@@ -3512,6 +4191,7 @@ export default function App() {
                     supabaseUrl={supabaseUrl}
                     supabaseAnonKey={supabaseAnonKey}
                     accessToken={session?.accessToken}
+                    fetchImpl={fetchWithRenewal}
                     emptyMessage="No audit entries recorded yet."
                     renderContent={(pageRows) => (
                       <div className="overflow-x-auto">
@@ -3614,39 +4294,41 @@ export default function App() {
                     </select>
                   </div>
 
-                  {/* Collection PIN form: NEVER drafted */}
-                  <form onSubmit={handlePortalRotatePin} className="border-t border-stone-200 pt-4 space-y-3">
-                    <h3 className="text-sm font-semibold">Update 4-digit Collection PIN (no draft saving)</h3>
-                    <div className="grid grid-cols-2 gap-3">
-                      <input
-                        name="collection-pin"
-                        type="text"
-                        inputMode="numeric"
-                        pattern="[0-9]{4}"
-                        maxLength={4}
-                        autoComplete="one-time-code"
-                        placeholder="New PIN"
-                        value={portalPin1}
-                        onChange={(e) => setPortalPin1(e.target.value.replace(/\D/g, "").slice(0, 4))}
-                        className="pin-masked min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm"
-                      />
-                      <input
-                        name="collection-pin"
-                        type="text"
-                        inputMode="numeric"
-                        pattern="[0-9]{4}"
-                        maxLength={4}
-                        autoComplete="one-time-code"
-                        placeholder="Confirm PIN"
-                        value={portalPin2}
-                        onChange={(e) => setPortalPin2(e.target.value.replace(/\D/g, "").slice(0, 4))}
-                        className="pin-masked min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm"
-                      />
-                    </div>
-                    <button type="submit" disabled={!portalChildId} className="min-h-[44px] px-4 rounded-lg bg-[#0B5D44] text-white text-sm font-medium disabled:opacity-50">
-                      Update Collection PIN
-                    </button>
-                  </form>
+                  {/* Collection PIN form: NEVER drafted. Managers only, as on the child profile. */}
+                  {isManagerOrDsl && (
+                    <form onSubmit={handlePortalRotatePin} className="border-t border-stone-200 pt-4 space-y-3">
+                      <h3 className="text-sm font-semibold">Update 4-digit Collection PIN (no draft saving)</h3>
+                      <div className="grid grid-cols-2 gap-3">
+                        <input
+                          name="collection-pin"
+                          type="text"
+                          inputMode="numeric"
+                          pattern="[0-9]{4}"
+                          maxLength={4}
+                          autoComplete="one-time-code"
+                          placeholder="New PIN"
+                          value={portalPin1}
+                          onChange={(e) => setPortalPin1(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                          className="pin-masked min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm"
+                        />
+                        <input
+                          name="collection-pin"
+                          type="text"
+                          inputMode="numeric"
+                          pattern="[0-9]{4}"
+                          maxLength={4}
+                          autoComplete="one-time-code"
+                          placeholder="Confirm PIN"
+                          value={portalPin2}
+                          onChange={(e) => setPortalPin2(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                          className="pin-masked min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm"
+                        />
+                      </div>
+                      <button type="submit" disabled={!portalChildId} className="min-h-[44px] px-4 rounded-lg bg-[#0B5D44] text-white text-sm font-medium disabled:opacity-50">
+                        Update Collection PIN
+                      </button>
+                    </form>
+                  )}
 
                   <form onSubmit={handleShareHomeVoice} className="border-t border-stone-200 pt-4 space-y-3">
                     <h3 className="text-sm font-semibold">Share Home Voice Note</h3>
@@ -3705,7 +4387,7 @@ export default function App() {
                 formatError={formatError}
               />
             )}
-          </>
+          </ErrorBoundary>
         )}
       </main>
 
@@ -3823,6 +4505,14 @@ export default function App() {
       )}
 
       {profileChild && (
+        <ErrorBoundary
+          key={profileChild.id}
+          sectionName="the child profile"
+          onError={() => {
+            setProfileChild(null);
+            showToast("error", "The child profile could not be opened. Nothing was changed. Tell your manager.");
+          }}
+        >
         <ChildProfileModal
           child={profileChild}
           rooms={rooms}
@@ -3854,6 +4544,7 @@ export default function App() {
           onResetPin={handleResetPin}
           onClose={() => setProfileChild(null)}
         />
+        </ErrorBoundary>
       )}
 
       {selectedApdr && apdrEditForm && (
@@ -3879,9 +4570,10 @@ export default function App() {
               ))}
             </div>
             <form onSubmit={handleUpdateApdr} className="space-y-3">
-              <textarea rows={2} required value={apdrEditForm.strengths} onChange={(e) => setApdrEditForm({ ...apdrEditForm, strengths: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
-              <textarea rows={2} required value={apdrEditForm.targets} onChange={(e) => setApdrEditForm({ ...apdrEditForm, targets: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
-              <textarea rows={2} required value={apdrEditForm.strategies} onChange={(e) => setApdrEditForm({ ...apdrEditForm, strategies: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
+              {APDR_EDIT_FIELDS.map(([key, label, kind, required]) => (
+                <EditField key={key} id={`apdr-edit-${key}`} label={label} kind={kind} required={required} value={apdrEditForm[key]} onChange={(v) => setApdrEditForm({ ...apdrEditForm, [key]: v })} />
+              ))}
+              <HistoryList items={selectedApdr.history} />
               <div className="flex justify-end gap-2">
                 <button type="button" onClick={() => setSelectedApdr(null)} className="min-h-[44px] px-4 rounded-lg border border-stone-300 text-sm">Close</button>
                 <button type="submit" disabled={apdrEditBusy} className="min-h-[44px] px-4 rounded-lg bg-[#0B5D44] text-white text-sm font-medium">Save changes</button>
@@ -3899,9 +4591,19 @@ export default function App() {
               <button type="button" onClick={() => setSelectedTyc(null)} className="text-sm text-stone-500 px-2 py-1">Close</button>
             </div>
             <form onSubmit={handleUpdateTwoYearCheck} className="space-y-3">
-              <textarea rows={2} value={tycEditForm.clSummary} onChange={(e) => setTycEditForm({ ...tycEditForm, clSummary: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
-              <textarea rows={2} value={tycEditForm.pdSummary} onChange={(e) => setTycEditForm({ ...tycEditForm, pdSummary: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
-              <textarea rows={2} value={tycEditForm.psedSummary} onChange={(e) => setTycEditForm({ ...tycEditForm, psedSummary: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
+              {TYC_EDIT_FIELDS.map(([key, label, kind, required]) => (
+                <EditField key={key} id={`tyc-edit-${key}`} label={label} kind={kind} required={required} value={tycEditForm[key]} onChange={(v) => setTycEditForm({ ...tycEditForm, [key]: v })} />
+              ))}
+              <div>
+                <label htmlFor="tyc-edit-linked" className="block text-xs font-medium mb-1">Linked SEND plan</label>
+                <select id="tyc-edit-linked" value={tycEditForm.linkedApdrId} onChange={(e) => setTycEditForm({ ...tycEditForm, linkedApdrId: e.target.value })} className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm">
+                  <option value="">None</option>
+                  {ilpPlans
+                    .filter((p) => p.child_id === selectedTyc.child_id)
+                    .map((p) => <option key={p.id} value={p.id}>{p.area_of_need} ({p.apdr_stage})</option>)}
+                </select>
+              </div>
+              <HistoryList items={selectedTyc.history} />
               <div className="flex justify-end gap-2">
                 <button type="button" onClick={() => setSelectedTyc(null)} className="min-h-[44px] px-4 rounded-lg border border-stone-300 text-sm">Close</button>
                 <button type="submit" disabled={tycEditBusy} className="min-h-[44px] px-4 rounded-lg bg-[#0B5D44] text-white text-sm font-medium">Save changes</button>
@@ -3934,6 +4636,14 @@ export default function App() {
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
           <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl space-y-4">
             <h2 className="text-base font-semibold text-[#B42318]">Children still unaccounted for!</h2>
+            <ul className="list-disc pl-5 text-sm text-stone-800">
+              {rollCallEntries
+                .filter((e) => !e.accounted_at)
+                .map((e) => {
+                  const c = childrenRoster.find((x) => x.id === e.child_id);
+                  return <li key={e.child_id}>{c ? `${c.first_name} ${c.last_name}` : "Child"}</li>;
+                })}
+            </ul>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setRollCallEndConfirm(false)} className="min-h-[44px] px-4 rounded-lg border border-stone-300 text-sm">Return</button>
               <button type="button" onClick={() => handleEndRollCall(true)} className="min-h-[44px] px-4 rounded-lg bg-[#B42318] text-white text-sm font-medium">End anyway</button>
@@ -3947,8 +4657,10 @@ export default function App() {
           <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl space-y-4">
             <h2 className="text-base font-semibold text-[#B42318]">Confirm leaving room unstaffed</h2>
             <p className="text-sm text-stone-700">
-              <strong>{staffSignOutConfirm.staffName}</strong> is the last signed-in staff member in{" "}
-              <strong>{staffSignOutConfirm.roomName}</strong>.
+              Signing out <strong>{staffSignOutConfirm.staffName}</strong> leaves{" "}
+              <strong>{staffSignOutConfirm.roomName}</strong> with{" "}
+              {plural(staffSignOutConfirm.childrenCount, "child", "children")} and no staff who count
+              towards the ratio.
             </p>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setStaffSignOutConfirm(null)} className="min-h-[44px] px-4 rounded-lg border border-stone-300 text-sm">Cancel</button>
@@ -3960,17 +4672,7 @@ export default function App() {
         </div>
       )}
 
-      {toast && (
-        <div
-          aria-live="polite"
-          className={`fixed bottom-4 left-1/2 -translate-x-1/2 sm:left-auto sm:translate-x-0 sm:right-6 sm:bottom-6 z-50 max-w-sm w-[calc(100%-2rem)] rounded-xl px-4 py-3 shadow-lg border text-sm flex items-center justify-between gap-3 ${
-            toast.tone === "success" ? "bg-emerald-900 text-white border-emerald-800" : "bg-red-900 text-white border-red-800"
-          }`}
-        >
-          <span>{toast.message}</span>
-          <button type="button" onClick={() => setToast(null)} className="text-xs font-semibold underline shrink-0">Dismiss</button>
-        </div>
-      )}
+      {toastView}
     </div>
   );
 }

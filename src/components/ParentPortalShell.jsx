@@ -6,29 +6,23 @@ import SuggestedActivities from "./SuggestedActivities";
 // Strictly scoped to linked children (enforced by Postgres RLS).
 // ============================================================================
 
-const PARENT_SAFE_SELECT = [
-  "id",
-  "setting_id",
-  "first_name",
-  "last_name",
-  "date_of_birth",
-  "room_id",
-  "allergies",
-  "weaning_stage",
-  "expected_days",
-].join(",");
-
-function ukTodayISO() {
+function ukDateISO(value) {
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "";
   try {
     return new Intl.DateTimeFormat("en-CA", {
       timeZone: "Europe/London",
       year: "numeric",
       month: "2-digit",
       day: "2-digit",
-    }).format(new Date());
+    }).format(d);
   } catch {
-    return new Date().toISOString().slice(0, 10);
+    return d.toISOString().slice(0, 10);
   }
+}
+
+function ukTodayISO() {
+  return ukDateISO(Date.now());
 }
 
 function formatDateTimeUK(value) {
@@ -60,6 +54,7 @@ export default function ParentPortalShell({
   formatError,
 }) {
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [linkedChildren, setLinkedChildren] = useState([]);
   const [selectedChildId, setSelectedChildId] = useState("");
   const [attendance, setAttendance] = useState([]);
@@ -86,41 +81,22 @@ export default function ParentPortalShell({
     }
     setLoading(true);
     try {
-      const [childrenRows, attRows, obsRows, msgRows] = await Promise.all([
-        supabaseFetch(
-          "/rest/v1/children?archived=eq.false&select=" +
-            PARENT_SAFE_SELECT +
-            "&order=first_name.asc"
-        ).catch(() => []),
-        supabaseFetch(
-          "/rest/v1/child_attendance?order=signed_in_at.desc&limit=30"
-        ).catch(() => []),
-        supabaseFetch(
-          "/rest/v1/child_observations?order=created_at.desc&limit=40"
-        ).catch(() => []),
-        supabaseFetch("/rest/v1/messages?order=created_at.desc&limit=50").catch(
-          () => []
-        ),
-      ]);
-
-      const kids = Array.isArray(childrenRows) ? childrenRows : [];
+      // The database sends only what this page shows. Parents cannot read the full child record,
+      // because it holds the other parent's contact details.
+      const page = await supabaseFetch("/rest/v1/rpc/get_parent_portal", { method: "POST" });
+      const kids = page.children;
       setLinkedChildren(kids);
       setSelectedChildId((prev) =>
         prev && kids.some((k) => k.id === prev) ? prev : kids[0]?.id || ""
       );
-      setAttendance(Array.isArray(attRows) ? attRows : []);
-      setObservations(Array.isArray(obsRows) ? obsRows : []);
-      setMessages(Array.isArray(msgRows) ? msgRows : []);
+      setAttendance(page.attendance);
+      setObservations(page.observations);
+      setMessages(page.messages);
+      setLoadFailed(false);
     } catch (err) {
+      // Keeps what was on screen and says so, instead of looking like "no records"
       console.error("Parent portal load failed:", err);
-      if (typeof showToast === "function") {
-        showToast(
-          "error",
-          typeof formatError === "function"
-            ? formatError(err)
-            : "Could not load your child's portal."
-        );
-      }
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
@@ -141,7 +117,10 @@ export default function ParentPortalShell({
   );
 
   const openAttendance = useMemo(
-    () => childAttendance.find((r) => !r.signed_out_at) || null,
+    // Today only: a sign-in left open from an earlier day does not mean the child is here.
+    () =>
+      childAttendance.find((r) => !r.signed_out_at && ukDateISO(r.signed_in_at) === ukTodayISO()) ||
+      null,
     [childAttendance]
   );
 
@@ -346,6 +325,21 @@ export default function ParentPortalShell({
           </button>
         </div>
 
+        {loadFailed && !loading && (
+          <section
+            role="alert"
+            className="rounded-2xl border-2 border-[#B42318] bg-red-50 p-4 flex flex-wrap items-center justify-between gap-3 text-sm text-red-900"
+          >
+            <span>Some information could not be loaded. Check your connection and try again.</span>
+            <button
+              type="button"
+              onClick={loadParentData}
+              className="min-h-[44px] px-4 rounded-lg bg-[#B42318] text-white font-medium"
+            >
+              Retry
+            </button>
+          </section>
+        )}
         {portalView === "activities" ? (
           <SuggestedActivities
             embedded={true}
@@ -355,7 +349,7 @@ export default function ParentPortalShell({
           />
         ) : loading ? (
           <div className="h-32 rounded-2xl bg-stone-200 animate-pulse" />
-        ) : linkedChildren.length === 0 ? (
+        ) : linkedChildren.length === 0 && loadFailed ? null : linkedChildren.length === 0 ? (
           <section className="rounded-2xl bg-white border border-stone-200 p-6 text-center space-y-2">
             <h2 className="text-base font-semibold">No child linked yet</h2>
             <p className="text-sm text-stone-600">
@@ -429,6 +423,11 @@ export default function ParentPortalShell({
                 )}
               </section>
             )}
+
+            <p className="text-xs text-stone-600">
+              Everyone linked to this child, including another parent or carer, can read these
+              messages and Home Voice notes.
+            </p>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               {/* Home Voice + Recent Observations */}

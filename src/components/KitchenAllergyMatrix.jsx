@@ -42,7 +42,7 @@ function classifyAllergy(rawAllergy) {
   if (!text || /^(none|none recorded|no known allergies|n\/a)$/i.test(text)) {
     return { hasAllergy: false, isSevere: false, label: "No known allergies" };
   }
-  const isSevere = /(severe|anaphylax|epipen|jext|auto-injector|emerade)/i.test(text);
+  const isSevere = /(severe|anaphyla|epi[\s-]?pen|adrenaline|jext|auto-?\s?injector|emerade)/i.test(text);
   return { hasAllergy: true, isSevere, label: text };
 }
 
@@ -187,7 +187,7 @@ export default function KitchenAllergyMatrix({
             Kitchen Allergy &amp; Weaning Matrix (Live — Signed-In Only)
           </h2>
           <p className="text-xs text-stone-500 mt-0.5">
-            {settingName} · {ukTodayDateLabel()} · Printed/checked {ukTimeNow()} · EYFS 2026 para 3.67
+            {settingName} · {ukTodayDateLabel()} · Printed/checked {ukTimeNow()} · EYFS 2026 para 3.65–3.68
           </p>
         </div>
 
@@ -262,7 +262,7 @@ export default function KitchenAllergyMatrix({
 
       {/* Choking-Safe Reminder */}
       <div className="rounded-xl bg-amber-50/70 border border-amber-200 px-3.5 py-2 text-xs text-amber-950">
-        <strong>Choking-safe prep (EYFS 2026 para 3.67):</strong> Always quarter grapes,
+        <strong>Choking-safe prep (EYFS 2026 para 3.68):</strong> Always quarter grapes,
         cherry tomatoes &amp; strawberries lengthways, remove pips/stones, and serve seated under
         close adult supervision.
       </div>

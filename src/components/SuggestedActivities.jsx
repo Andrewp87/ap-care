@@ -518,7 +518,7 @@ export const SUGGESTED_ACTIVITIES = [
     settingTip: "Check children's allergy matrix before every food activity! Prepare allergy-safe fruit on a separate colour-coded chopping board first.",
     homeTip: "Let your child help slice mushrooms, bananas, or boiled potatoes alongside you while preparing tea — kids eat far more adventurously when they prep it.",
     sendAdaptation: "Offer loop-handle adaptive cutters, seated stable posture, and pre-halved flat fruit halves so they don't roll away on the board.",
-    safetyNote: "EYFS 2026 para 3.67 choking safety: ALWAYS supervise seated eating, quarter grapes/strawberries/cherry tomatoes lengthways, avoid hard raw carrot/apple coins under 3, and check all family allergies.",
+    safetyNote: "EYFS 2026 para 3.68 choking safety: ALWAYS supervise seated eating, quarter grapes/strawberries/cherry tomatoes lengthways, avoid hard raw carrot/apple coins under 3, and check all family allergies.",
     whyItMatters: "Builds safe tool control, hand strength, food confidence, early hygiene habits, and real-world maths (halving, sharing, patterns).",
   },
   {

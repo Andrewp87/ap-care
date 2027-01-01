@@ -1,0 +1,22 @@
+# Runs on every change sent to GitHub, on any branch. Fails if a screen crashes or a field, button or column has disappeared.
+name: Screen check
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  screens:
+    name: Screen check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - run: npm install
+        working-directory: checks
+      - run: npx playwright install --with-deps chromium
+        working-directory: checks
+      - run: npm test
+        working-directory: checks

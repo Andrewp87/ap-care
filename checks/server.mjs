@@ -1,0 +1,166 @@
+// Serves the built app and stands in for Supabase, with invented data. Nothing is saved.
+import http from "http";
+import fs from "fs";
+import path from "path";
+import { fileURLToPath } from "url";
+
+const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), "dist");
+// The browser is told it is this moment too, so the result does not depend on the day the check runs
+export const NOW = new Date("2026-10-14T10:00:00Z");
+const at = (hours = 0) => new Date(NOW.getTime() + hours * 3600e3).toISOString();
+const S = "s1";
+
+export const ROLES = {
+  S: "site_owner",
+  D: "setting_manager_dsl",
+  M: "manager",
+  F: "floor_practitioner",
+  P: "parent",
+};
+
+const data = {
+  settings: [{ id: S, name: "Sample Nursery", regulator_urn: "EY000000", sleep_check_interval_minutes: 10, dsl_name: "Dana Lead" }],
+  rooms: [
+    { id: "r1", name: "Acorns", age_band: "under2", target_ratio: 3 },
+    { id: "r2", name: "Oaks", age_band: "age3plus", target_ratio: 8 },
+  ],
+  children: [
+    {
+      id: "c1", first_name: "Ann", last_name: "Sample", date_of_birth: "2025-06-01", room_id: "r1", allergies: "Peanut (severe)",
+      weaning_stage: "Mashed & soft finger foods", guardian_name: "Mum Sample", guardian_phone: "07700900000", lives_with: "Both parents",
+      authorised_collectors: ["Mum Sample"], expected_days: ["Mon"], archived: false,
+      parents_details: [{ name: "Mum Sample", phone: "07700900000", address: "1 Sample Road", parental_responsibility: true }],
+      other_pr_contacts: [{ name: "Dad Sample", relationship: "Father", phone: "07700900001", address: "2 Sample Road" }],
+      emergency_contacts: [{ name: "Gran", phone: "07700900002", relationship: "Gran", priority: 1 }, { name: "Dad", phone: "07700900001", priority: 2 }],
+      authorised_collectors_structured: [{ name: "Mum Sample", relationship: "Mother", phone: "07700900000" }],
+    },
+    { id: "c2", first_name: "Ben", last_name: "Sample", date_of_birth: "2025-05-01", room_id: "r1", allergies: "No known allergies", archived: false },
+    { id: "c3", first_name: "Cal", last_name: "Sample", date_of_birth: "2022-05-01", room_id: "r2", allergies: "No known allergies", archived: false },
+  ],
+  child_attendance: [
+    { id: "a1", child_id: "c1", room_id: "r1", signed_in_at: at(), signed_out_at: null },
+    { id: "a3", child_id: "c2", room_id: "r1", signed_in_at: at(), signed_out_at: null },
+    { id: "a2", child_id: "c1", room_id: "r1", signed_in_at: at(-50), signed_out_at: at(-44), collected_by: "Mum Sample" },
+  ],
+  staff_attendance: [
+    { id: "t1", staff_id: "p1", room_id: "r1", signed_in_at: at(), signed_out_at: null },
+    { id: "t2", staff_id: "p2", room_id: "r1", signed_in_at: at(-50), signed_out_at: at(-44) },
+  ],
+  scr_entries: [
+    {
+      id: "p1", staff_name: "Pat Sample", staff_role: "Practitioner", vetting_ref: "D1", start_date: "2024-01-01", qualification_level: "Level 3",
+      pfa_expiry_date: "2099-01-01", supervised_only: false, has_qts_eyps_eyts: false, archived: false, identity_checked: true, references_verified: true,
+    },
+    { id: "p2", staff_name: "Sue Sample", staff_role: "Apprentice", vetting_ref: "D2", pfa_expiry: "None", supervised_only: true, archived: false },
+  ],
+  medication_consents: [
+    {
+      id: "m1", child_id: "c1", medicine_name: "Calpol", authorised_dose: "5 ml", dose_amount: 5, dose_unit: "ml", min_interval_hours: 4,
+      max_doses_per_24h: 4, reason: "Teething", dose_times: [], is_prescribed: true, prescriber_type: "Doctor", valid_from: "2026-01-01",
+      valid_to: "2099-01-01", signed_by_parent: "Mum Sample",
+    },
+    {
+      id: "m2", child_id: "c1", medicine_name: "Old medicine", authorised_dose: "1 ml", signed_by_parent: "Mum Sample", dose_times: [],
+      voided_at: at(-1), void_reason: "Parent withdrew consent",
+    },
+  ],
+  medication_logs: [
+    { id: "l1", child_id: "c1", child_label: "Ann Sample", consent_id: "m1", medicine_name: "Calpol", dose_given: "5 ml", administered_by: "Pat Sample", witnessed_by: "Dana Lead", time_given: at(-50), created_at: at(-50) },
+    { id: "l2", child_id: "c1", child_label: "Ann Sample", consent_id: "m1", medicine_name: "Calpol", dose_given: "50 ml", administered_by: "Pat Sample", time_given: at(-60), created_at: at(-60), voided_at: at(-59), void_reason: "Incorrect dose" },
+  ],
+  accident_reports: [
+    { id: "x1", child_id: "c1", child_label: "Ann Sample", accident_date: "2026-01-05", accident_time: "10:15", location: "Garden", injury_summary: "Bumped knee", first_aid_given: "Cold pack", parent_informed_at: at(-50), parent_informed_by: "Pat Sample", guardian_signed: true, signed_by_name: "Mum Sample" },
+  ],
+  child_observations: [
+    { id: "o1", child_id: "c1", developmental_area: "Literacy", notice: "Stacked blocks", recognise: "Fine motor", respond: "Offer more", reflect: "Went well", flag_for_discussion: true, barrier_note: "Needs grip", practitioner: "Pat Sample", source_type: "practitioner" },
+    { id: "o2", child_id: "c1", developmental_area: "Literacy", notice: "Sang at home", parent_carer_contribution: "Sang at home", source_type: "parent", practitioner: "Mum Sample" },
+  ],
+  ilp_plans: [
+    { id: "i1", child_id: "c1", area_of_need: "Cognition and Learning", apdr_stage: "Plan", strengths: "Loves music", targets: "Two-word phrases", strategies: "Signs", provision_summary: "Weekly group", responsible_lead: "Sam Senco", review_date: "2027-02-01", review_outcome: "Good progress", history: [{ at: at(-50), stage: "Assess", by: "Dana Lead", note: "Created" }] },
+  ],
+  two_year_checks: [
+    { id: "y1", child_id: "c1", completed_date: "2026-01-05", practitioner: "Pat Sample", parents_voice: { summary: "Sleeps well" }, prime_areas: { communication_language: "Two words", physical_development: "Runs", psed: "Shares" }, delay_concerns: "Speech", health_visitor_date: "2027-01-10", history: [{ at: at(-50), by: "Pat Sample", note: "Created" }] },
+  ],
+  safeguarding_records: [
+    { id: "g1", child_id: "c1", child_initials: "A.S.", category: "Physical / Injury", chronology_note: "Bruise noticed", anatomical_zone: "Left arm", action_taken: "Told DSL", referrals: { children_social_care: true, notes: "REF1" }, outcome: "Awaiting reply", status: "Open", incident_date: "2026-01-05" },
+  ],
+  invoices: [{ id: "n1", child_id: "c1", invoice_number: "INV-1", family_label: "Sample family", net_due: 120.5, status: "Due" }],
+  messages: [{ id: "e1", child_id: "c1", sender_name: "Dana Lead", message_text: "Hello" }],
+  audit_logs: [{ id: "u1", actor_name: "Dana Lead", category: "Attendance", action_description: "Signed in Ann Sample" }],
+  sleep_logs: [
+    { id: "z2", child_id: "c1", child_label: "Ann Sample", cot_identifier: "Cot 1", is_active: true, started_at: at(-0.1), ended_at: null, policy_interval_minutes: 10 },
+    { id: "z1", child_id: "c1", child_label: "Ann Sample", cot_identifier: "Cot 1", is_active: false, started_at: at(-50), ended_at: at(-49), policy_interval_minutes: 10 },
+  ],
+  sleep_checks: [{ id: "k1", sleep_log_id: "z1", checked_at: at(-49.5), position: "Back", breathing_normal: true }],
+  visitor_logs: [{ id: "v1", visitor_name: "Vic Visitor", organisation: "Boiler Co", purpose: "Contractor", signed_in_at: at(), signed_out_at: null }],
+  roll_calls: [],
+  roll_call_entries: [],
+};
+for (const rows of Object.values(data)) for (const row of rows) Object.assign(row, { setting_id: S, created_at: row.created_at || at(-50) });
+
+// What the database rules allow each role to read
+const HIDDEN = {
+  F: ["safeguarding_records", "audit_logs", "scr_entries"],
+  M: ["safeguarding_records", "audit_logs"],
+};
+const PARENT_MAY_READ = ["settings", "messages"];
+
+function rowsFor(role, table, query) {
+  if (table === "profiles") {
+    return [{ id: `u-${role}`, setting_id: S, full_name: "Sample User", role: ROLES[role] }];
+  }
+  if (HIDDEN[role]?.includes(table) || (role === "P" && !PARENT_MAY_READ.includes(table))) return [];
+  let rows = data[table] || [];
+  if (role === "P" && table === "messages") rows = rows.filter((r) => r.child_id === "c1");
+  for (const [key, value] of query) {
+    if (value === "is.null") rows = rows.filter((r) => !r[key]);
+    if (value.startsWith("eq.") && key !== "setting_id") rows = rows.filter((r) => String(r[key]) === value.slice(3));
+  }
+  return rows;
+}
+
+export function startServer(port) {
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url, "http://localhost");
+    let body = "";
+    req.on("data", (chunk) => (body += chunk));
+    req.on("end", () => {
+      const json = (status, value, headers = {}) => {
+        res.writeHead(status, { "content-type": "application/json", ...headers });
+        res.end(JSON.stringify(value));
+      };
+      if (url.pathname === "/api/auth/v1/token") {
+        const role = JSON.parse(body).email?.[0] || "D";
+        return json(200, { access_token: role, refresh_token: role, expires_in: 3600, user: { id: `u-${role}`, email: `${role}@sample.test` } });
+      }
+      if (url.pathname.startsWith("/api/auth/")) return json(200, {});
+      if (url.pathname === "/api/rest/v1/rpc/get_floor_pfa_status") {
+        return json(200, data.scr_entries.map((s) => ({ ...s, pfa_status: s.pfa_expiry_date ? "valid" : "expired" })));
+      }
+      if (url.pathname === "/api/rest/v1/rpc/get_parent_portal") {
+        const ofAnn = (rows) => rows.filter((r) => r.child_id === "c1");
+        return json(200, {
+          children: data.children.filter((r) => r.id === "c1"),
+          attendance: ofAnn(data.child_attendance).filter((r) => !r.signed_out_at),
+          observations: ofAnn(data.child_observations).filter((r) => !r.flag_for_discussion),
+          messages: ofAnn(data.messages),
+        });
+      }
+      if (url.pathname.startsWith("/api/rest/v1/")) {
+        if (req.method !== "GET") {
+          const sent = [JSON.parse(body || "{}")].flat();
+          return json(201, sent.map((row, i) => ({ id: `new${i}`, created_at: at(), ...row })));
+        }
+        const role = (req.headers.authorization || "").replace("Bearer ", "");
+        const rows = rowsFor(role, url.pathname.split("/").pop(), url.searchParams);
+        return json(200, rows, { "content-range": `0-${Math.max(0, rows.length - 1)}/${rows.length}` });
+      }
+      let file = path.join(DIST, url.pathname);
+      if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(DIST, "index.html");
+      const type = { ".js": "text/javascript", ".css": "text/css" }[path.extname(file)] || "text/html";
+      res.writeHead(200, { "content-type": type });
+      res.end(fs.readFileSync(file));
+    });
+  });
+  return new Promise((resolve) => server.listen(port, () => resolve(server)));
+}

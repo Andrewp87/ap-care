@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { analyzeSleepSession } from "../lib/sleepGaps";
+import { describeReferrals } from "../lib/referrals";
 // ============================================================================
 // AP Care — Unified Child Profile Modal (Task 4.4 + Phase 1.2 EYFS para 3.99)
 // - Displays parents/carers, others with PR, who child lives with,
@@ -1018,7 +1019,7 @@ export default function ChildProfileModal({
       id: "health",
       label:
         "Health & Sleep (" +
-        (childConsents.length + childAccidents.length) +
+        (childConsents.length + childAccidents.length + childSleeps.length) +
         ")",
     },
     {
@@ -1449,11 +1450,6 @@ export default function ChildProfileModal({
                             Voided ({formatDateTimeUK(c.voided_at)}): {c.void_reason || "No reason"}
                           </p>
                         )}
-                        {l.voided_at && (
-                          <p className="text-[#B42318] font-semibold">
-                            Voided ({formatDateTimeUK(l.voided_at)}): {l.void_reason || "No reason"}
-                          </p>
-                        )}
                       </div>
                     ))}
                   </div>
@@ -1484,6 +1480,11 @@ export default function ChildProfileModal({
                           {l.witnessed_by ? " · Witness: " + l.witnessed_by : ""}
                           {" · " + formatDateTimeUK(l.time_given || l.created_at)}
                         </p>
+                        {l.voided_at && (
+                          <p className="text-[#B42318] font-semibold">
+                            Voided ({formatDateTimeUK(l.voided_at)}): {l.void_reason || "No reason"}
+                          </p>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -1546,7 +1547,37 @@ export default function ChildProfileModal({
                   </p>
                 ) : (
                   <div className="space-y-2">
-                    
+                    {childSleeps.map((s) => {
+                      const a = analyzeSleepSession(
+                        s,
+                        (sleepChecks || []).filter((chk) => chk.sleep_log_id === s.id),
+                        sleepCheckIntervalMin
+                      );
+                      return (
+                        <div
+                          key={s.id}
+                          className="rounded-lg bg-stone-50 border border-stone-200 p-3 text-xs space-y-1"
+                        >
+                          <p className="font-semibold text-stone-900">
+                            {formatDateTimeUK(s.started_at || s.created_at)}
+                            {s.ended_at ? " to " + formatDateTimeUK(s.ended_at) : " · Asleep now"}
+                          </p>
+                          <p className="text-stone-600">
+                            {s.cot_identifier || "Cot"} · {a.totalDurationMinutes} min · Checks:{" "}
+                            {a.checkCount} (
+                            {a.usingCurrentPolicyFallback ? "using current policy interval" : "policy"}
+                            : every {a.intervalMinutes} min)
+                          </p>
+                          {a.isFlagged && (
+                            <p className="text-[#B42318] font-semibold">
+                              {a.noChecksRecorded
+                                ? "No checks recorded"
+                                : "Missed checks: " + a.missedIntervalsCount + " · Longest gap: " + a.longestGapMinutes + " min"}
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </section>
@@ -1728,6 +1759,14 @@ export default function ChildProfileModal({
                       {rec.action_taken && (
                         <p className="text-stone-700">
                           <strong>Action taken:</strong> {rec.action_taken}
+                        </p>
+                      )}
+                      <p className="text-stone-700">
+                        <strong>Referred to:</strong> {describeReferrals(rec.referrals)}
+                      </p>
+                      {rec.anatomical_zone && !/^none/i.test(rec.anatomical_zone) && (
+                        <p className="text-stone-700">
+                          <strong>Body map:</strong> {rec.anatomical_zone}
                         </p>
                       )}
                       {rec.outcome && (

@@ -40,6 +40,19 @@ function removeStorage(key) {
   }
 }
 
+// Filled in by the app, not the user, so they do not make a blank form a draft.
+const AUTO_FILLED = new Set([
+  "_key",
+  "date",
+  "accidentTime",
+  "parentInformedDate",
+  "parentInformedTime",
+  "completedDate",
+  "validFrom",
+]);
+const userContent = (value) =>
+  JSON.stringify(value, (key, val) => (AUTO_FILLED.has(key) ? undefined : val));
+
 /**
  * Checks whether a draft object contains any meaningful user-entered content
  * compared to the initial blank state.
@@ -47,7 +60,7 @@ function removeStorage(key) {
 function hasMeaningfulContent(current, initial) {
   if (current === initial) return false;
   try {
-    return JSON.stringify(current) !== JSON.stringify(initial);
+    return userContent(current) !== userContent(initial);
   } catch {
     return false;
   }
@@ -91,13 +104,28 @@ export function useLocalDraft(
     return saved?.savedAt || null;
   });
 
-  // Track mount so we don't needlessly rewrite on the very first render
-  const didMountRef = useRef(false);
+  // The key only becomes usable once the user's profile has loaded, which is after the first
+  // render. Load that user's saved draft at that point.
+  const loadedKeyRef = useRef(enabled && draftKey ? draftKey : null);
+  const skipNextSaveRef = useRef(true);
 
   useEffect(() => {
-    if (!enabled || !draftKey) return;
-    if (!didMountRef.current) {
-      didMountRef.current = true;
+    if (!enabled || !draftKey || loadedKeyRef.current === draftKey) return;
+    loadedKeyRef.current = draftKey;
+    skipNextSaveRef.current = true;
+    const saved = readStorage(draftKey);
+    const usable = Boolean(
+      saved && saved.data && hasMeaningfulContent(saved.data, initialRef.current)
+    );
+    setState(usable ? saved.data : initialRef.current);
+    setRestoredFromDraft(usable);
+    setLastSavedAt(usable ? saved.savedAt || null : null);
+  }, [draftKey, enabled]);
+
+  useEffect(() => {
+    if (!enabled || !draftKey || loadedKeyRef.current !== draftKey) return;
+    if (skipNextSaveRef.current) {
+      skipNextSaveRef.current = false;
       return;
     }
 

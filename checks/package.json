@@ -1,0 +1,16 @@
+{
+  "name": "ap-care-checks",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "npm run code && npm run screens",
+    "code": "cd .. && eslint -c checks/eslint.config.js src",
+    "screens": "node screens.mjs",
+    "accept": "node screens.mjs --accept"
+  },
+  "dependencies": {
+    "eslint": "^9.17.0",
+    "eslint-plugin-react": "^7.37.0",
+    "playwright": "^1.49.0"
+  }
+}
