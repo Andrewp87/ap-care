@@ -124,6 +124,8 @@ function rowsFor(role, table, query) {
   return rows;
 }
 
+import { resolveSchemaForRestPath } from "../src/lib/dbSchema.js";
+
 export function startServer(port) {
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, "http://localhost");
@@ -134,6 +136,17 @@ export function startServer(port) {
         res.writeHead(status, { "content-type": "application/json", ...headers });
         res.end(JSON.stringify(value));
       };
+      if (url.pathname.startsWith("/api/rest/v1/")) {
+        const expectedSchema = resolveSchemaForRestPath(url.pathname.replace(/^\/api/, ""));
+        const acceptProfile = req.headers["accept-profile"];
+        const contentProfile = req.headers["content-profile"];
+        if (expectedSchema && acceptProfile !== expectedSchema) {
+          return json(400, { message: `Missing or wrong Accept-Profile header for ${url.pathname}: expected ${expectedSchema}, got ${acceptProfile}` });
+        }
+        if (expectedSchema && req.method !== "GET" && req.method !== "HEAD" && contentProfile !== expectedSchema) {
+          return json(400, { message: `Missing or wrong Content-Profile header for ${url.pathname}: expected ${expectedSchema}, got ${contentProfile}` });
+        }
+      }
       if (url.pathname === "/api/auth/v1/token") {
         const role = JSON.parse(body).email?.[0] || "D";
         return json(200, { access_token: role, refresh_token: role, expires_in: 3600, user: { id: `u-${role}`, email: `${role}@sample.test` } });

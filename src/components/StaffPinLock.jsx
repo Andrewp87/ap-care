@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import BRAND from "../config/brand";
 
 const LEGACY_PIN_STORAGE_PREFIX = "apcare_staff_pin_hash_v1_";
 
@@ -189,14 +190,14 @@ export default function StaffPinLock({
       <div className="w-full max-w-sm rounded-2xl border border-stone-200 bg-white p-6 shadow-sm space-y-5">
         <div className="flex items-center gap-3">
           <div className="h-10 w-10 rounded-xl bg-[#0B5D44] text-white font-bold flex items-center justify-center text-sm shrink-0">
-            AP
+            {BRAND.mark}
           </div>
           <div>
             <h1 className="text-base font-semibold leading-tight">
               {mode === "setup" ? "Set Quick-Unlock PIN" : "Screen Locked"}
             </h1>
             <p className="text-xs text-stone-500">
-              {settingName || "AP Care"} · {staffName || "Staff"}
+              {settingName || BRAND.name} · {staffName || "Staff"}
             </p>
           </div>
         </div>

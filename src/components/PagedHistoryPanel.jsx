@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { ukDayEndUtcIso, ukDayStartUtcIso } from "../lib/ukTime";
+import { schemaHeadersForRestPath } from "../lib/dbSchema";
 
 // ============================================================================
 // AP Care — Phase 1.5: Paged & Date-Filtered History Panel
@@ -88,7 +89,8 @@ export default function PagedHistoryPanel({
           params.push(`${encodeURIComponent(dateColumn)}=lte.${encodeURIComponent(toVal)}`);
         }
 
-        const res = await fetchImpl(`${supabaseUrl}/rest/v1/${table}?${params.join("&")}`, {
+        const restPath = `/rest/v1/${table}`;
+        const res = await fetchImpl(`${supabaseUrl}${restPath}?${params.join("&")}`, {
           method: "GET",
           signal: controller.signal,
           headers: {
@@ -96,6 +98,7 @@ export default function PagedHistoryPanel({
             Authorization: `Bearer ${accessToken}`,
             "Content-Type": "application/json",
             Prefer: "count=exact",
+            ...schemaHeadersForRestPath(restPath, "GET"),
           },
         });
 

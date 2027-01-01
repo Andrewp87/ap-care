@@ -4,6 +4,8 @@ import DraftBanner from "./components/DraftBanner";
 import StaffPinLock from "./components/StaffPinLock";
 import ErrorBoundary from "./components/ErrorBoundary";
 import ENGLAND_EYFS_2026 from "./config/compliance/englandEyfs2026";
+import BRAND from "./config/brand";
+import { schemaHeadersForRestPath } from "./lib/dbSchema";
 import { checkRoomQualifications } from "./lib/qualifications";
 import {
   REFERRAL_OPTIONS,
@@ -1094,6 +1096,7 @@ export default function App() {
         apikey: supabaseAnonKey,
         Authorization: token ? `Bearer ${token}` : undefined,
         "Content-Type": "application/json",
+        ...schemaHeadersForRestPath(path, options.method || "GET"),
         ...(options.headers || {}),
       },
     });
@@ -3569,11 +3572,11 @@ export default function App() {
         <div className="w-full max-w-md rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
           <div className="flex items-center gap-3 mb-6">
             <div className="h-10 w-10 rounded-xl bg-[#0B5D44] text-white font-bold flex items-center justify-center text-sm">
-              AP
+              {BRAND.mark}
             </div>
             <div>
-              <h1 className="text-lg font-semibold leading-tight">AP Care</h1>
-              <p className="text-xs text-stone-500">EYFS Floor &amp; Compliance Portal</p>
+              <h1 className="text-lg font-semibold leading-tight">{BRAND.name}</h1>
+              <p className="text-xs text-stone-500">{BRAND.tagline}</p>
             </div>
           </div>
 
@@ -3856,14 +3859,14 @@ export default function App() {
         <div className="max-w-[1360px] mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="h-10 w-10 rounded-xl bg-[#0B5D44] text-white font-bold flex items-center justify-center text-sm shrink-0">
-              AP
+              {BRAND.mark}
             </div>
             <div>
               <h1 className="text-base font-semibold leading-tight">
                 {settingInfo?.name || "Loading setting..."}
               </h1>
               <p className="text-xs text-stone-500">
-                {ukTodayISO()} · {profile?.full_name || session.email} · {profile?.role || "staff"}
+                {BRAND.name} · {ukTodayISO()} · {profile?.full_name || session.email} · {profile?.role || "staff"}
               </p>
             </div>
           </div>

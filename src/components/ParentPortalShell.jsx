@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import BRAND from "../config/brand";
 import SuggestedActivities from "./SuggestedActivities";
 // ============================================================================
 // AP Care — Dedicated Parent Portal Shell (Task 4.6)
@@ -265,14 +266,14 @@ export default function ParentPortalShell({
         <div className="max-w-4xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="h-10 w-10 rounded-xl bg-[#0B5D44] text-white font-bold flex items-center justify-center text-sm shrink-0">
-              AP
+              {BRAND.mark}
             </div>
             <div>
               <h1 className="text-base font-semibold leading-tight">
-                {settingInfo?.name || "AP Care"} — Parent Portal
+                {settingInfo?.name || BRAND.name} — Parent Portal
               </h1>
               <p className="text-xs text-stone-500">
-                {profile?.full_name || session?.email} · Parent Account
+                {profile?.full_name || session?.email} · Parent Account · {BRAND.name}
               </p>
             </div>
           </div>
