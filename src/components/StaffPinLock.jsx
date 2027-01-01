@@ -1,48 +1,88 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 
-const PIN_STORAGE_PREFIX = "apcare_staff_pin_hash_v1_";
-const MAX_PIN_ATTEMPTS = 5;
+const LEGACY_PIN_STORAGE_PREFIX = "apcare_staff_pin_hash_v1_";
 
-async function sha256Hex(text) {
-  const data = new TextEncoder().encode(text);
-  const hashBuffer = await crypto.subtle.digest("SHA-256", data);
-  return Array.from(new Uint8Array(hashBuffer))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-}
-
-export function hasStaffPin(userId) {
-  if (!userId || typeof window === "undefined") return false;
-  return Boolean(window.localStorage.getItem(PIN_STORAGE_PREFIX + userId));
-}
-
-export function clearStaffPin(userId) {
+export function clearLegacyLocalPin(userId) {
   if (!userId || typeof window === "undefined") return;
-  window.localStorage.removeItem(PIN_STORAGE_PREFIX + userId);
+  try {
+    window.localStorage.removeItem(LEGACY_PIN_STORAGE_PREFIX + userId);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function formatUkTime(isoValue) {
+  if (!isoValue) return "";
+  const d = new Date(isoValue);
+  if (Number.isNaN(d.getTime())) return "";
+  try {
+    return new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Europe/London",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).format(d);
+  } catch {
+    return "";
+  }
 }
 
 export default function StaffPinLock({
   userId,
   staffName,
   settingName,
+  supabaseFetch,
   onUnlock,
   onVerifyPassword,
   onFullLogout,
 }) {
-  const alreadyHasPin = hasStaffPin(userId);
-  const [mode, setMode] = useState(alreadyHasPin ? "unlock" : "setup");
+  const [mode, setMode] = useState("loading"); // "loading" | "setup" | "unlock"
   const [password, setPassword] = useState("");
   const [pin1, setPin1] = useState("");
   const [pin2, setPin2] = useState("");
-  const [attempts, setAttempts] = useState(0);
+  const [lockedUntil, setLockedUntil] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    clearLegacyLocalPin(userId);
+    let cancelled = false;
+    (async () => {
+      if (typeof supabaseFetch !== "function") {
+        if (!cancelled) setMode("setup");
+        return;
+      }
+      try {
+        const res = await supabaseFetch("/rest/v1/rpc/get_staff_lock_pin_status", {
+          method: "POST",
+          body: JSON.stringify({}),
+        });
+        if (cancelled) return;
+        if (res && res.has_pin) {
+          setMode("unlock");
+          if (res.locked_out && res.locked_until) {
+            setLockedUntil(res.locked_until);
+          }
+        } else {
+          setMode("setup");
+        }
+      } catch {
+        if (!cancelled) {
+          setMode("unlock");
+          setError("Could not reach the server to check lock PIN status. Check Wi-Fi or sign out.");
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, supabaseFetch]);
 
   const handleSetupPin = async (e) => {
     e.preventDefault();
     setError("");
-    if (!/^\d{4}$/.test(pin1)) {
-      setError("Enter a 4-digit numeric PIN.");
+    if (!/^\d{4,6}$/.test(pin1)) {
+      setError("Enter a 4 to 6 digit numeric PIN.");
       return;
     }
     if (pin1 !== pin2) {
@@ -55,7 +95,7 @@ export default function StaffPinLock({
       try {
         passwordOk = await onVerifyPassword(password);
       } catch {
-        setError("Your password could not be checked. Setting a first PIN needs Wi-Fi.");
+        setError("Your password could not be checked. Setting a PIN needs Wi-Fi.");
         return;
       }
       setPassword("");
@@ -63,13 +103,16 @@ export default function StaffPinLock({
         setError("Password not recognised. You need your password to set a PIN.");
         return;
       }
-      const hash = await sha256Hex(userId + ":" + pin1);
-      window.localStorage.setItem(PIN_STORAGE_PREFIX + userId, hash);
+      await supabaseFetch("/rest/v1/rpc/set_staff_lock_pin", {
+        method: "POST",
+        body: JSON.stringify({ p_pin: pin1 }),
+      });
       setPin1("");
       setPin2("");
+      setLockedUntil(null);
       setMode("unlock");
-    } catch {
-      setError("Could not save PIN on this device.");
+    } catch (err) {
+      setError(err?.message || "Could not save PIN on the server. Check Wi-Fi and try again.");
     } finally {
       setBusy(false);
     }
@@ -78,39 +121,67 @@ export default function StaffPinLock({
   const handleUnlock = async (e) => {
     e.preventDefault();
     setError("");
-    if (!/^\d{4}$/.test(pin1)) {
-      setError("Enter your 4-digit staff PIN.");
+    if (!/^\d{4,6}$/.test(pin1)) {
+      setError("Enter your 4 to 6 digit staff PIN.");
       return;
     }
     setBusy(true);
     try {
-      const storedHash = window.localStorage.getItem(PIN_STORAGE_PREFIX + userId);
-      const enteredHash = await sha256Hex(userId + ":" + pin1);
-      if (storedHash && enteredHash === storedHash) {
-        setPin1("");
-        setAttempts(0);
+      const res = await supabaseFetch("/rest/v1/rpc/verify_staff_lock_pin", {
+        method: "POST",
+        body: JSON.stringify({ p_pin: pin1 }),
+      });
+      setPin1("");
+      if (res && res.ok) {
+        setLockedUntil(null);
         onUnlock();
         return;
       }
-      const nextAttempts = attempts + 1;
-      setAttempts(nextAttempts);
-      setPin1("");
-      if (nextAttempts >= MAX_PIN_ATTEMPTS) {
-        clearStaffPin(userId);
-        onFullLogout("Too many incorrect PIN attempts. Signed out for safety.");
+      if (res && res.has_pin === false) {
+        setMode("setup");
+        setError("No staff PIN is set on the server yet. Set one below.");
         return;
       }
+      if (res && res.locked_out) {
+        setLockedUntil(res.locked_until || null);
+        const untilStr = formatUkTime(res.locked_until);
+        setError(
+          untilStr
+            ? `Too many incorrect PIN attempts. PIN unlock is locked until ${untilStr}. You can still sign out and use your password.`
+            : "Too many incorrect PIN attempts. PIN unlock is temporarily locked. You can sign out and use your password."
+        );
+        return;
+      }
+      const rem = typeof res?.remaining_attempts === "number" ? res.remaining_attempts : null;
       setError(
-        "Incorrect PIN (" +
-          nextAttempts +
-          "/" +
-          MAX_PIN_ATTEMPTS +
-          " attempts before full sign-out)."
+        rem !== null
+          ? `Incorrect PIN (${rem} ${rem === 1 ? "attempt" : "attempts"} left before temporary lockout).`
+          : "Incorrect PIN. Try again."
       );
+    } catch (err) {
+      setError(err?.message || "Could not verify PIN on the server. Check Wi-Fi or sign out.");
     } finally {
       setBusy(false);
     }
   };
+
+  const handleForgotPin = async () => {
+    setBusy(true);
+    try {
+      if (typeof supabaseFetch === "function") {
+        await supabaseFetch("/rest/v1/rpc/clear_staff_lock_pin", {
+          method: "POST",
+          body: JSON.stringify({}),
+        }).catch(() => {});
+      }
+    } finally {
+      setBusy(false);
+      clearLegacyLocalPin(userId);
+      onFullLogout("PIN cleared. Sign in with your password to set a new PIN.");
+    }
+  };
+
+  const isLockedOut = Boolean(lockedUntil && new Date(lockedUntil).getTime() > Date.now());
 
   return (
     <div className="min-h-screen bg-[#F5F4F0] flex items-center justify-center p-4 font-sans text-stone-900">
@@ -122,7 +193,7 @@ export default function StaffPinLock({
           </div>
           <div>
             <h1 className="text-base font-semibold leading-tight">
-              {mode === "setup" ? "Set 4-Digit Quick-Unlock PIN" : "Screen Locked"}
+              {mode === "setup" ? "Set Quick-Unlock PIN" : "Screen Locked"}
             </h1>
             <p className="text-xs text-stone-500">
               {settingName || "AP Care"} · {staffName || "Staff"}
@@ -130,11 +201,15 @@ export default function StaffPinLock({
           </div>
         </div>
 
-        {mode === "setup" ? (
+        {mode === "loading" ? (
+          <p className="text-xs text-stone-500 py-4 text-center">
+            Checking lock screen status…
+          </p>
+        ) : mode === "setup" ? (
           <form onSubmit={handleSetupPin} className="space-y-4">
             <p className="text-xs text-stone-600">
-              Set a 4-digit PIN for this device so you can quickly unlock after locking or a
-              5-minute idle timeout without re-typing your full password.
+              Set a 4 to 6 digit PIN stored securely on the server so you can unlock after locking
+              or a 5-minute idle timeout. No child records are loaded while locked.
             </p>
             <div>
               <label htmlFor="staff-password" className="block text-xs font-medium mb-1">
@@ -152,38 +227,38 @@ export default function StaffPinLock({
             </div>
             <div>
               <label htmlFor="staff-pin-1" className="block text-xs font-medium mb-1">
-                New 4-digit PIN
+                New PIN (4–6 digits)
               </label>
               <input
                 id="staff-pin-1"
                 name="staff-quick-pin"
                 type="text"
                 inputMode="numeric"
-                pattern="[0-9]{4}"
-                maxLength={4}
+                pattern="[0-9]{4,6}"
+                maxLength={6}
                 autoComplete="one-time-code"
                 autoFocus
                 required
                 value={pin1}
-                onChange={(e) => setPin1(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                onChange={(e) => setPin1(e.target.value.replace(/\D/g, "").slice(0, 6))}
                 className="pin-masked w-full min-h-[48px] rounded-lg border border-stone-300 px-3 text-lg tracking-widest text-center"
               />
             </div>
             <div>
               <label htmlFor="staff-pin-2" className="block text-xs font-medium mb-1">
-                Confirm 4-digit PIN
+                Confirm PIN
               </label>
               <input
                 id="staff-pin-2"
                 name="staff-quick-pin-confirm"
                 type="text"
                 inputMode="numeric"
-                pattern="[0-9]{4}"
-                maxLength={4}
+                pattern="[0-9]{4,6}"
+                maxLength={6}
                 autoComplete="one-time-code"
                 required
                 value={pin2}
-                onChange={(e) => setPin2(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                onChange={(e) => setPin2(e.target.value.replace(/\D/g, "").slice(0, 6))}
                 className="pin-masked w-full min-h-[48px] rounded-lg border border-stone-300 px-3 text-lg tracking-widest text-center"
               />
             </div>
@@ -203,28 +278,34 @@ export default function StaffPinLock({
         ) : (
           <form onSubmit={handleUnlock} className="space-y-4">
             <p className="text-xs text-stone-600">
-              All child and setting records are hidden while locked. Enter your 4-digit PIN to
-              resume.
+              All child and nursery records are hidden and not loaded while locked. Enter your staff
+              PIN to resume.
             </p>
             <div>
               <label htmlFor="staff-pin-unlock" className="block text-xs font-medium mb-1">
-                4-digit Staff PIN
+                Staff PIN (4–6 digits)
               </label>
               <input
                 id="staff-pin-unlock"
                 name="staff-quick-pin"
                 type="text"
                 inputMode="numeric"
-                pattern="[0-9]{4}"
-                maxLength={4}
+                pattern="[0-9]{4,6}"
+                maxLength={6}
                 autoComplete="one-time-code"
                 autoFocus
                 required
+                disabled={isLockedOut}
                 value={pin1}
-                onChange={(e) => setPin1(e.target.value.replace(/\D/g, "").slice(0, 4))}
-                className="pin-masked w-full min-h-[48px] rounded-lg border border-stone-300 px-3 text-lg tracking-widest text-center"
+                onChange={(e) => setPin1(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                className="pin-masked w-full min-h-[48px] rounded-lg border border-stone-300 px-3 text-lg tracking-widest text-center disabled:bg-stone-100"
               />
             </div>
+            {isLockedOut && !error && (
+              <p className="rounded-lg bg-red-50 border border-red-200 p-2.5 text-xs text-red-800">
+                PIN unlock is locked until {formatUkTime(lockedUntil) || "shortly"} after too many incorrect attempts.
+              </p>
+            )}
             {error && (
               <p className="rounded-lg bg-red-50 border border-red-200 p-2.5 text-xs text-red-800">
                 {error}
@@ -232,7 +313,7 @@ export default function StaffPinLock({
             )}
             <button
               type="submit"
-              disabled={busy}
+              disabled={busy || isLockedOut}
               className="w-full min-h-[48px] rounded-lg bg-[#0B5D44] text-white text-sm font-medium hover:bg-[#094a36] disabled:opacity-50"
             >
               {busy ? "Checking..." : "Unlock"}
@@ -251,10 +332,8 @@ export default function StaffPinLock({
           {mode === "unlock" && (
             <button
               type="button"
-              onClick={() => {
-                clearStaffPin(userId);
-                onFullLogout("PIN cleared. Sign in with your password to set a new PIN.");
-              }}
+              disabled={busy}
+              onClick={handleForgotPin}
               className="text-stone-500 hover:text-stone-800"
             >
               Forgot PIN?

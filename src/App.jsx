@@ -501,7 +501,9 @@ export default function App() {
   });
   const [authLoading, setAuthLoading] = useState(false);
   const [isLocked, setIsLockedState] = useState(readInitialLock);
+  const isLockedRef = useRef(isLocked);
   const setIsLocked = (next) => {
+    isLockedRef.current = Boolean(next);
     try {
       if (next) window.localStorage.setItem(LOCKED_STORAGE_KEY, "1");
       else {
@@ -794,8 +796,12 @@ export default function App() {
           }
           setSession(updatedSession);
           setProfile(nextProfile);
-          setInitialLoading(true);
-          await loadTenantData(updatedSession, nextProfile);
+          if (!isLockedRef.current) {
+            setInitialLoading(true);
+            await loadTenantData(updatedSession, nextProfile);
+          } else {
+            setInitialLoading(false);
+          }
         }
       } catch (err) {
         if (err?.status === 401 || err instanceof SyntaxError) {
@@ -888,7 +894,10 @@ export default function App() {
   // Locking or signing out in one tab applies to every open tab.
   useEffect(() => {
     const onStorage = (e) => {
-      if (e.key === LOCKED_STORAGE_KEY && e.newValue === "1") setIsLockedState(true);
+      if (e.key === LOCKED_STORAGE_KEY && e.newValue === "1") {
+        isLockedRef.current = true;
+        setIsLockedState(true);
+      }
       if (e.key === SESSION_STORAGE_KEY && !e.newValue && sessionRef.current) window.location.reload();
     };
     window.addEventListener("storage", onStorage);
@@ -1123,8 +1132,12 @@ export default function App() {
     }
   }, [activeTab, ukToday]);
 
-  const loadTenantData = async (activeSession = session, activeProfile = profile) => {
+  const loadTenantData = async (activeSession = session, activeProfile = profile, options = {}) => {
     if (!hasLiveEnv || !activeSession?.accessToken || !activeProfile?.setting_id) {
+      setInitialLoading(false);
+      return;
+    }
+    if (isLockedRef.current && !options.forceUnlock) {
       setInitialLoading(false);
       return;
     }
@@ -3307,9 +3320,11 @@ export default function App() {
         userId={session.userId}
         staffName={profile?.full_name || session.email}
         settingName={settingInfo?.name}
+        supabaseFetch={supabaseFetch}
         onUnlock={() => {
           setIsLocked(false);
-          loadTenantData();
+          setInitialLoading(true);
+          loadTenantData(session, profile, { forceUnlock: true });
         }}
         onVerifyPassword={verifyCurrentPassword}
         onFullLogout={handleFullLogout}

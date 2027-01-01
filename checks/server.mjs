@@ -265,6 +265,22 @@ export function startServer(port) {
           created_at: at(),
         });
       }
+      if (url.pathname === "/api/rest/v1/rpc/get_staff_lock_pin_status") {
+        return json(200, { has_pin: true, failed_attempts: 0, locked_out: false, locked_until: null, remaining_attempts: 5 });
+      }
+      if (url.pathname === "/api/rest/v1/rpc/set_staff_lock_pin") {
+        return json(200, { ok: true, has_pin: true });
+      }
+      if (url.pathname === "/api/rest/v1/rpc/verify_staff_lock_pin") {
+        const p = JSON.parse(body || "{}");
+        if (String(p.p_pin || "") === "1234") {
+          return json(200, { ok: true, has_pin: true, locked_out: false, locked_until: null, remaining_attempts: 5 });
+        }
+        return json(200, { ok: false, has_pin: true, locked_out: false, locked_until: null, failed_attempts: 1, remaining_attempts: 4 });
+      }
+      if (url.pathname === "/api/rest/v1/rpc/clear_staff_lock_pin") {
+        return json(200, { ok: true, has_pin: false });
+      }
       if (url.pathname.startsWith("/api/rest/v1/")) {
         if (req.method !== "GET") {
           const sent = [JSON.parse(body || "{}")].flat();
