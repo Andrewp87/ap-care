@@ -397,16 +397,19 @@ export default function SaferSleepPanel({
 
   const handleEndSleep = async (sleepLog) => {
     if (!sleepLog?.id || typeof supabaseFetch !== "function") return;
-    const nowIso = new Date().toISOString();
+    const fallbackIso = new Date().toISOString();
     try {
-      await supabaseFetch(`/rest/v1/sleep_logs?id=eq.${sleepLog.id}`, {
+      const updated = await supabaseFetch(`/rest/v1/sleep_logs?id=eq.${sleepLog.id}`, {
         method: "PATCH",
+        headers: { Prefer: "return=representation" },
         body: JSON.stringify({
           is_active: false,
-          ended_at: nowIso,
+          ended_at: fallbackIso,
           last_check_summary: "Woke up / session ended",
         }),
       });
+      const serverRow = Array.isArray(updated) && updated[0] ? updated[0] : null;
+      const endedAt = serverRow?.ended_at || fallbackIso;
       if (typeof setSleepLogs === "function") {
         setSleepLogs((prev) =>
           prev.map((s) =>
@@ -414,7 +417,7 @@ export default function SaferSleepPanel({
               ? {
                   ...s,
                   is_active: false,
-                  ended_at: nowIso,
+                  ended_at: endedAt,
                   last_check_summary: "Woke up / session ended",
                 }
               : s
@@ -489,7 +492,7 @@ export default function SaferSleepPanel({
       .filter(Boolean)
       .join(" · ");
 
-    const nowIso = new Date().toISOString();
+    const fallbackIso = new Date().toISOString();
     setCheckBusy(true);
     try {
       const created = await supabaseFetch("/rest/v1/sleep_checks", {
@@ -498,7 +501,7 @@ export default function SaferSleepPanel({
         body: JSON.stringify({
           setting_id: profile.setting_id,
           sleep_log_id: checkTarget.id,
-          checked_at: nowIso,
+          checked_at: fallbackIso,
           checked_by: profile.id,
           position: checkForm.position,
           breathing_normal: checkForm.breathingNormal,
@@ -507,25 +510,30 @@ export default function SaferSleepPanel({
           notes: combinedNotes || null,
         }),
       });
-      if (Array.isArray(created) && created[0] && typeof setSleepChecks === "function") {
-        setSleepChecks((prev) => [created[0], ...prev]);
+      const serverCheck = Array.isArray(created) && created[0] ? created[0] : null;
+      if (serverCheck && typeof setSleepChecks === "function") {
+        setSleepChecks((prev) => [serverCheck, ...prev]);
       }
 
       const summaryText = `${checkForm.position} · Breathing ${
         checkForm.breathingNormal ? "normal" : "concern"
       }`;
-      await supabaseFetch(`/rest/v1/sleep_logs?id=eq.${checkTarget.id}`, {
+      const serverCheckIso = serverCheck?.checked_at || fallbackIso;
+      const updatedLog = await supabaseFetch(`/rest/v1/sleep_logs?id=eq.${checkTarget.id}`, {
         method: "PATCH",
+        headers: { Prefer: "return=representation" },
         body: JSON.stringify({
-          last_check_at: nowIso,
+          last_check_at: serverCheckIso,
           last_check_summary: summaryText,
         }),
       });
+      const serverLogRow = Array.isArray(updatedLog) && updatedLog[0] ? updatedLog[0] : null;
+      const lastCheckIso = serverLogRow?.last_check_at || serverCheckIso;
       if (typeof setSleepLogs === "function") {
         setSleepLogs((prev) =>
           prev.map((s) =>
             s.id === checkTarget.id
-              ? { ...s, last_check_at: nowIso, last_check_summary: summaryText }
+              ? { ...s, last_check_at: lastCheckIso, last_check_summary: summaryText }
               : s
           )
         );

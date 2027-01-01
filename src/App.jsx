@@ -1627,41 +1627,54 @@ export default function App() {
   );
 
   const handleCloseStaleAttendance = async () => {
-    const nowIso = new Date().toISOString();
+    const fallbackIso = new Date().toISOString();
     try {
+      const closedChildMap = new Map();
       for (const row of staleChildAtt) {
-        await supabaseFetch(`/rest/v1/child_attendance?id=eq.${row.id}`, {
+        const updated = await supabaseFetch(`/rest/v1/child_attendance?id=eq.${row.id}`, {
           method: "PATCH",
+          headers: { Prefer: "return=representation" },
           body: JSON.stringify({
-            signed_out_at: nowIso,
+            signed_out_at: fallbackIso,
             signed_out_by: profile.id,
-            collected_by: "End-of-day close-down (previous day)",
+            signed_out_time_unknown: true,
+            collected_by: "Closed from earlier day (time unknown)",
           }),
         });
-      }
-      for (const row of staleStaffAtt) {
-        await supabaseFetch(`/rest/v1/staff_attendance?id=eq.${row.id}`, {
-          method: "PATCH",
-          body: JSON.stringify({ signed_out_at: nowIso }),
+        const srv = Array.isArray(updated) && updated[0] ? updated[0] : null;
+        closedChildMap.set(row.id, {
+          signed_out_at: srv?.signed_out_at || fallbackIso,
+          signed_out_time_unknown: true,
+          collected_by: srv?.collected_by || "Closed from earlier day (time unknown)",
         });
       }
-      const staleChildIds = new Set(staleChildAtt.map((r) => r.id));
-      const staleStaffIds = new Set(staleStaffAtt.map((r) => r.id));
+      const closedStaffMap = new Map();
+      for (const row of staleStaffAtt) {
+        const updated = await supabaseFetch(`/rest/v1/staff_attendance?id=eq.${row.id}`, {
+          method: "PATCH",
+          headers: { Prefer: "return=representation" },
+          body: JSON.stringify({
+            signed_out_at: fallbackIso,
+            signed_out_time_unknown: true,
+          }),
+        });
+        const srv = Array.isArray(updated) && updated[0] ? updated[0] : null;
+        closedStaffMap.set(row.id, {
+          signed_out_at: srv?.signed_out_at || fallbackIso,
+          signed_out_time_unknown: true,
+        });
+      }
       setChildAttendance((prev) =>
-        prev.map((r) =>
-          staleChildIds.has(r.id)
-            ? { ...r, signed_out_at: nowIso, collected_by: "End-of-day close-down (previous day)" }
-            : r
-        )
+        prev.map((r) => (closedChildMap.has(r.id) ? { ...r, ...closedChildMap.get(r.id) } : r))
       );
       setStaffAttendance((prev) =>
-        prev.map((r) => (staleStaffIds.has(r.id) ? { ...r, signed_out_at: nowIso } : r))
+        prev.map((r) => (closedStaffMap.has(r.id) ? { ...r, ...closedStaffMap.get(r.id) } : r))
       );
       await appendAudit(
         "Attendance",
-        `Closed ${staleChildAtt.length} stale child and ${staleStaffAtt.length} stale staff sign-ins from previous day(s)`
+        `Closed ${staleChildAtt.length} stale child and ${staleStaffAtt.length} stale staff sign-ins from previous day(s) as time unknown`
       );
-      showToast("success", "Previous-day open sign-ins closed.");
+      showToast("success", "Previous-day open sign-ins closed as time unknown.");
     } catch (err) {
       console.error("Close stale attendance failed:", err);
       showToast("error", formatError(err));
@@ -3882,7 +3895,11 @@ export default function App() {
                                 <td className="py-2 pr-3 text-stone-700">{formatDateTimeUK(row.signed_in_at)}</td>
                                 <td className="py-2 pr-3 text-stone-700">
                                   {row.signed_out_at ? (
-                                    formatDateTimeUK(row.signed_out_at)
+                                    row.signed_out_time_unknown ? (
+                                      <span className="text-amber-800 font-medium">Time unknown</span>
+                                    ) : (
+                                      formatDateTimeUK(row.signed_out_at)
+                                    )
                                   ) : (
                                     <span className="text-emerald-700 font-medium">In setting</span>
                                   )}
@@ -4880,7 +4897,13 @@ export default function App() {
                                 <td className="py-2 pr-3 font-medium text-stone-900">{staffById.get(row.staff_id)?.staff_name || "Unknown"}</td>
                                 <td className="py-2 pr-3 text-stone-600">{rooms.find((r) => r.id === row.room_id)?.name || "—"}</td>
                                 <td className="py-2 pr-3 text-stone-700">{formatDateTimeUK(row.signed_in_at)}</td>
-                                <td className="py-2 text-stone-700">{row.signed_out_at ? formatDateTimeUK(row.signed_out_at) : "Not signed out"}</td>
+                                <td className="py-2 text-stone-700">
+                                  {row.signed_out_at
+                                    ? row.signed_out_time_unknown
+                                      ? <span className="text-amber-800 font-medium">Time unknown</span>
+                                      : formatDateTimeUK(row.signed_out_at)
+                                    : "Not signed out"}
+                                </td>
                               </tr>
                             ))}
                           </tbody>
