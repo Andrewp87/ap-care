@@ -6,6 +6,8 @@
 // - Never silently swallows errors
 // ============================================================================
 
+import { schemaHeadersForRestPath } from "./dbSchema";
+
 /**
  * Extracts the exact total row count from a PostgREST Content-Range header.
  * Examples: "0-24/250" -> 250, "star/0" -> 0, "0-0/1" -> 1
@@ -36,6 +38,7 @@ export async function fetchWithExactCount({
       Authorization: accessToken ? `Bearer ${accessToken}` : undefined,
       "Content-Type": "application/json",
       Prefer: "count=exact",
+      ...schemaHeadersForRestPath(path, "GET"),
     },
   });
 
