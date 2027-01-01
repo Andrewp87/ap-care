@@ -1540,6 +1540,21 @@ export default function ChildProfileModal({
                         <p className="text-stone-700">
                           <strong>First aid:</strong> {a.first_aid_given}
                         </p>
+                        {(a.staff_involved || a.witnesses) && (
+                          <p className="text-stone-600">
+                            {a.staff_involved && (
+                              <>
+                                <strong>Staff involved:</strong> {a.staff_involved}
+                              </>
+                            )}
+                            {a.staff_involved && a.witnesses ? " · " : ""}
+                            {a.witnesses && (
+                              <>
+                                <strong>Witnesses:</strong> {a.witnesses}
+                              </>
+                            )}
+                          </p>
+                        )}
                         {a.serious_ofsted && (
                           <p className="text-red-800 font-semibold">
                             Serious Ofsted notification — Deadline:{" "}
@@ -1628,6 +1643,11 @@ export default function ChildProfileModal({
                             {p.apdr_stage}
                           </span>
                         </div>
+                        {p.assess?.summary && (
+                          <p className="text-stone-700">
+                            <strong>Assessment summary:</strong> {p.assess.summary}
+                          </p>
+                        )}
                         {p.targets && (
                           <p className="text-stone-700">
                             <strong>Targets:</strong> {p.targets}

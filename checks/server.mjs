@@ -69,14 +69,14 @@ const data = {
     { id: "l2", child_id: "c1", child_label: "Ann Sample", consent_id: "m1", medicine_name: "Calpol", dose_given: "50 ml", administered_by: "Pat Sample", time_given: at(-60), created_at: at(-60), voided_at: at(-59), void_reason: "Incorrect dose" },
   ],
   accident_reports: [
-    { id: "x1", child_id: "c1", child_label: "Ann Sample", accident_date: "2026-01-05", accident_time: "10:15", location: "Garden", injury_summary: "Bumped knee", first_aid_given: "Cold pack", parent_informed_at: at(-50), parent_informed_by: "Pat Sample", guardian_signed: true, signed_by_name: "Mum Sample" },
+    { id: "x1", child_id: "c1", child_label: "Ann Sample", accident_date: "2026-01-05", accident_time: "10:15", location: "Garden", injury_summary: "Bumped knee", first_aid_given: "Cold pack", staff_involved: "Pat Sample", witnesses: "Dana Lead", parent_informed_at: at(-50), parent_informed_by: "Pat Sample", guardian_signed: true, signed_by_name: "Mum Sample" },
   ],
   child_observations: [
     { id: "o1", child_id: "c1", developmental_area: "Literacy", notice: "Stacked blocks", recognise: "Fine motor", respond: "Offer more", reflect: "Went well", flag_for_discussion: true, barrier_note: "Needs grip", practitioner: "Pat Sample", source_type: "practitioner" },
     { id: "o2", child_id: "c1", developmental_area: "Literacy", notice: "Sang at home", parent_carer_contribution: "Sang at home", source_type: "parent", practitioner: "Mum Sample" },
   ],
   ilp_plans: [
-    { id: "i1", child_id: "c1", area_of_need: "Cognition and Learning", apdr_stage: "Plan", strengths: "Loves music", targets: "Two-word phrases", strategies: "Signs", provision_summary: "Weekly group", responsible_lead: "Sam Senco", review_date: "2027-02-01", review_outcome: "Good progress", history: [{ at: at(-50), stage: "Assess", by: "Dana Lead", note: "Created" }] },
+    { id: "i1", child_id: "c1", area_of_need: "Cognition and Learning", apdr_stage: "Plan", assess: { summary: "Observed expressive language delay in group time" }, strengths: "Loves music", targets: "Two-word phrases", strategies: "Signs", provision_summary: "Weekly group", responsible_lead: "Sam Senco", review_date: "2027-02-01", review_outcome: "Good progress", history: [{ at: at(-50), stage: "Assess", by: "Dana Lead", note: "Created" }] },
   ],
   two_year_checks: [
     { id: "y1", child_id: "c1", completed_date: "2026-01-05", practitioner: "Pat Sample", parents_voice: { summary: "Sleeps well" }, prime_areas: { communication_language: "Two words", physical_development: "Runs", psed: "Shares" }, delay_concerns: "Speech", health_visitor_date: "2027-01-10", history: [{ at: at(-50), by: "Pat Sample", note: "Created" }] },
@@ -84,7 +84,7 @@ const data = {
   safeguarding_records: [
     { id: "g1", child_id: "c1", child_initials: "A.S.", category: "Physical / Injury", chronology_note: "Bruise noticed", anatomical_zone: "Left arm", action_taken: "Told DSL", referrals: { children_social_care: true, notes: "REF1" }, outcome: "Awaiting reply", status: "Open", incident_date: "2026-01-05" },
   ],
-  invoices: [{ id: "n1", child_id: "c1", invoice_number: "INV-1", family_label: "Sample family", net_due: 120.5, status: "Due" }],
+  invoices: [{ id: "n1", child_id: "c1", invoice_number: "INV-1", family_label: "Sample family", gross_fee: 240, funded_deduction: 99.5, tfc_credit: 20, net_due: 120.5, status: "Due" }],
   messages: [{ id: "e1", child_id: "c1", sender_name: "Dana Lead", message_text: "Hello" }],
   audit_logs: [{ id: "u1", actor_name: "Dana Lead", category: "Attendance", action_description: "Signed in Ann Sample" }],
   sleep_logs: [
@@ -93,6 +93,8 @@ const data = {
   ],
   sleep_checks: [{ id: "k1", sleep_log_id: "z1", checked_at: at(-49.5), position: "Back", breathing_normal: true }],
   visitor_logs: [{ id: "v1", visitor_name: "Vic Visitor", organisation: "Boiler Co", purpose: "Contractor", signed_in_at: at(), signed_out_at: null }],
+  absence_follow_ups: [],
+  provision_records: [],
   roll_calls: [],
   roll_call_entries: [],
 };

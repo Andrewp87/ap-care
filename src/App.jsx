@@ -33,6 +33,8 @@ import FloorRiskBadges from "./components/FloorRiskBadges";
 import SettingsTab from "./components/SettingsTab";
 import ParentPortalShell from "./components/ParentPortalShell";
 import SuggestedActivities from "./components/SuggestedActivities";
+import AbsenceFollowUpPanel from "./components/AbsenceFollowUpPanel";
+import SendProvisionsPanel from "./components/SendProvisionsPanel";
 import SaferSleepPanel from "./components/SaferSleepPanel";
 import MedicationRecordsPanel from "./components/MedicationRecordsPanel";
 import { fetchAllActiveRows, mergeUniqueById } from "./lib/pagedFetch";
@@ -419,6 +421,7 @@ function makeInitialAccForm() {
 
 const APDR_EDIT_FIELDS = [
   ["areaOfNeed", "Area of need", SEND_AREAS],
+  ["assessSummary", "Assessment summary", "area"],
   ["strengths", "Child's strengths & interests *", "area", true],
   ["targets", "Targets / desired outcomes *", "area", true],
   ["strategies", "Strategies & adjustments *", "area", true],
@@ -548,6 +551,8 @@ export default function App() {
   const [messages, setMessages] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
   const [visitorLogs, setVisitorLogs] = useState([]);
+  const [absenceFollowUps, setAbsenceFollowUps] = useState([]);
+  const [provisionRecords, setProvisionRecords] = useState([]);
 
   // Fire Roll Call & Staff Sign-Out Confirm (offline-first, persisted on device)
   const [activeRollCall, setActiveRollCall] = useState(null);
@@ -1250,7 +1255,7 @@ export default function App() {
         activeRoleLower === "site_owner" ||
         activeRoleLower === "setting_manager_dsl" ||
         activeRoleLower === "manager";
-      const [sleepCheckRes, openVisitors, openRollCalls, scrRows, pfaRows] = await Promise.all([
+      const [sleepCheckRes, openVisitors, openRollCalls, scrRows, pfaRows, absenceRows, provisionRows] = await Promise.all([
         Number.isFinite(firstSleep)
           ? fetchAllActiveRows({
               ...fetchOpts,
@@ -1275,6 +1280,16 @@ export default function App() {
         supabaseFetch("/rest/v1/rpc/get_floor_pfa_status", { method: "POST" }, tok).catch(
           failed("staff list and first aid cover")
         ),
+        supabaseFetch(
+          `/rest/v1/absence_follow_ups?setting_id=eq.${settingId}&order=created_at.desc&limit=50`,
+          {},
+          tok
+        ).catch(() => []),
+        supabaseFetch(
+          `/rest/v1/provision_records?setting_id=eq.${settingId}&order=created_at.desc&limit=50`,
+          {},
+          tok
+        ).catch(() => []),
       ]);
       // Resume today's roll call if one is still open, e.g. after a refresh or on another tablet.
       const startedAt = (rc) => String(rc.started_at || rc.created_at || "");
@@ -1400,6 +1415,8 @@ export default function App() {
       if (openSgRes && Array.isArray(sgRows)) setSafeguardingRecords(mergeUniqueById(openSgRes.rows, sgRows));
       if (Array.isArray(invRows)) setInvoices(invRows);
       if (Array.isArray(msgRows)) setMessages(msgRows);
+      if (Array.isArray(absenceRows)) setAbsenceFollowUps(absenceRows);
+      if (Array.isArray(provisionRows)) setProvisionRecords(provisionRows);
 
       if (activeRoleLower === "site_owner" || activeRoleLower === "setting_manager_dsl") {
         try {
@@ -2812,6 +2829,7 @@ export default function App() {
     setApdrEditForm({
       apdrStage: plan.apdr_stage || "Assess",
       areaOfNeed: plan.area_of_need || SEND_AREAS[0],
+      assessSummary: plan.assess?.summary || "",
       strengths: plan.strengths || "",
       targets: plan.targets || "",
       strategies: plan.strategies || "",
@@ -2849,6 +2867,10 @@ export default function App() {
     const payload = {
       apdr_stage: targetStage,
       area_of_need: apdrEditForm.areaOfNeed,
+      assess: {
+        ...(selectedApdr.assess && typeof selectedApdr.assess === "object" ? selectedApdr.assess : {}),
+        summary: apdrEditForm.assessSummary.trim() || apdrEditForm.strengths.trim(),
+      },
       strengths: apdrEditForm.strengths.trim(),
       targets: apdrEditForm.targets.trim(),
       strategies: apdrEditForm.strategies.trim(),
@@ -3874,6 +3896,18 @@ export default function App() {
                   embedded={true}
                 />
 
+                <AbsenceFollowUpPanel
+                  childrenRoster={childrenRoster}
+                  openChildAttMap={openChildAttMap}
+                  absenceFollowUps={absenceFollowUps}
+                  setAbsenceFollowUps={setAbsenceFollowUps}
+                  profile={profile}
+                  supabaseFetch={supabaseFetch}
+                  appendAudit={appendAudit}
+                  showToast={showToast}
+                  formatError={formatError}
+                />
+
                 <PagedHistoryPanel
                   title="Child Attendance Register"
                   table="child_attendance"
@@ -4124,6 +4158,7 @@ export default function App() {
                             <p className="text-sm font-semibold">{c ? `${c.first_name} ${c.last_name}` : "Child"} · {p.area_of_need}</p>
                             <span className="text-xs bg-emerald-100 text-emerald-900 px-2 py-0.5 rounded-full">{p.apdr_stage}</span>
                           </div>
+                          {p.assess?.summary && <p className="text-xs text-stone-700"><strong>Assessment summary:</strong> {p.assess.summary}</p>}
                           {p.strengths && <p className="text-xs text-stone-700"><strong>Strengths:</strong> {p.strengths}</p>}
                           {p.targets && <p className="text-xs text-stone-700"><strong>Targets:</strong> {p.targets}</p>}
                           <p className="text-xs text-stone-500">Lead: {p.responsible_lead || "not set"} · Review: {p.review_date || "no date set"}</p>
@@ -4132,6 +4167,18 @@ export default function App() {
                     })
                   )}
                 </section>
+
+                <SendProvisionsPanel
+                  childrenRoster={childrenRoster}
+                  sendAreas={SEND_AREAS}
+                  provisionRecords={provisionRecords}
+                  setProvisionRecords={setProvisionRecords}
+                  profile={profile}
+                  supabaseFetch={supabaseFetch}
+                  appendAudit={appendAudit}
+                  showToast={showToast}
+                  formatError={formatError}
+                />
               </div>
             )}
 
@@ -4656,6 +4703,13 @@ export default function App() {
                                 <p className="text-stone-700"><strong>Location:</strong> {a.location || "—"}</p>
                                 <p className="text-stone-700"><strong>Summary:</strong> {a.injury_summary || a.description}</p>
                                 <p className="text-stone-700"><strong>First aid:</strong> {a.first_aid_given || a.first_aid}</p>
+                                {(a.staff_involved || a.witnesses) && (
+                                  <p className="text-stone-600">
+                                    {a.staff_involved && <><strong>Staff involved:</strong> {a.staff_involved}</>}
+                                    {a.staff_involved && a.witnesses ? " · " : ""}
+                                    {a.witnesses && <><strong>Witnesses:</strong> {a.witnesses}</>}
+                                  </p>
+                                )}
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                   <p className={isUninformed ? "text-amber-950 font-medium" : "text-stone-700"}>
                                     <strong>Parent informed:</strong>{" "}
@@ -5315,14 +5369,30 @@ export default function App() {
 
                 <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
                   <h2 className="text-base font-semibold">Invoices ({invoices.length})</h2>
-                  {invoices.map((inv) => (
-                    <div key={inv.id} className="rounded-xl border border-stone-200 p-4 text-xs space-y-1.5">
-                      <p className="text-sm font-semibold text-stone-900">
-                        {inv.invoice_number} · {inv.family_label}
-                      </p>
-                      <p className="text-stone-600">Net due: {formatMoneyGBP(inv.net_due)} · {inv.status}</p>
+                  {invoices.length === 0 ? (
+                    <p className="text-sm text-stone-500">No invoices issued yet.</p>
+                  ) : (
+                    <div className="space-y-3">
+                      {invoices.map((inv) => (
+                        <div key={inv.id} className="rounded-xl border border-stone-200 p-4 text-xs space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-sm font-semibold text-stone-900">
+                              {inv.invoice_number} · {inv.family_label}
+                            </p>
+                            <span className="px-2 py-0.5 rounded-full bg-stone-100 text-stone-800 font-medium">
+                              {inv.status}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-2 gap-1 text-stone-600">
+                            <span>Gross fee: {formatMoneyGBP(inv.gross_fee)}</span>
+                            <span>Funded deduction: {formatMoneyGBP(inv.funded_deduction)}</span>
+                            <span>Tax-Free Childcare: {formatMoneyGBP(inv.tfc_credit)}</span>
+                            <span className="font-semibold text-stone-900">Net due: {formatMoneyGBP(inv.net_due)}</span>
+                          </div>
+                        </div>
+                      ))}
                     </div>
-                  ))}
+                  )}
                 </section>
               </div>
             )}
@@ -5416,7 +5486,32 @@ export default function App() {
               </div>
             )}
 
-            {activeTab === "activities" && <SuggestedActivities embedded={true} defaultContext="all" />}
+            {activeTab === "activities" && (
+              <SuggestedActivities
+                embedded={true}
+                defaultContext="all"
+                onStartObservation={(act) => {
+                  const matchedArea = EYFS_AREAS.includes(act?.eyfsArea) ? act.eyfsArea : EYFS_AREAS[0];
+                  setItmpForm({
+                    ...itmpForm,
+                    developmentalArea: matchedArea,
+                    notice: `Activity: ${act?.title || "Suggested activity"} — ${act?.summary || ""}`.trim(),
+                    respond: act?.settingTip || itmpForm.respond,
+                  });
+                  setActiveTab("itmp");
+                  showToast("success", `Pre-filled ITMP observation from "${act?.title || "Activity"}". Choose a child to save.`);
+                }}
+                onShareToParent={(act) => {
+                  const tip = act?.homeTip || act?.summary || "";
+                  setMsgForm({
+                    ...msgForm,
+                    text: `Activity idea to try at home — ${act?.title || "Activity"}: ${tip}`.trim(),
+                  });
+                  setActiveTab("families");
+                  showToast("success", `Pre-filled parent message with "${act?.title || "Activity"}". Choose a child to send.`);
+                }}
+              />
+            )}
 
             {activeTab === "settings" && (
               <SettingsTab
