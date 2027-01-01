@@ -69,14 +69,14 @@ const data = {
     { id: "l2", child_id: "c1", child_label: "Ann Sample", consent_id: "m1", medicine_name: "Calpol", dose_given: "50 ml", administered_by: "Pat Sample", time_given: at(-60), created_at: at(-60), voided_at: at(-59), void_reason: "Incorrect dose" },
   ],
   accident_reports: [
-    { id: "x1", child_id: "c1", child_label: "Ann Sample", accident_date: "2026-01-05", accident_time: "10:15", location: "Garden", injury_summary: "Bumped knee", first_aid_given: "Cold pack", parent_informed_at: at(-50), parent_informed_by: "Pat Sample", guardian_signed: true, signed_by_name: "Mum Sample" },
+    { id: "x1", child_id: "c1", child_label: "Ann Sample", accident_date: "2026-01-05", accident_time: "10:15", location: "Garden", injury_summary: "Bumped knee", first_aid_given: "Cold pack", staff_involved: "Pat Sample", witnesses: "Dana Lead", parent_informed_at: at(-50), parent_informed_by: "Pat Sample", guardian_signed: true, signed_by_name: "Mum Sample" },
   ],
   child_observations: [
     { id: "o1", child_id: "c1", developmental_area: "Literacy", notice: "Stacked blocks", recognise: "Fine motor", respond: "Offer more", reflect: "Went well", flag_for_discussion: true, barrier_note: "Needs grip", practitioner: "Pat Sample", source_type: "practitioner" },
     { id: "o2", child_id: "c1", developmental_area: "Literacy", notice: "Sang at home", parent_carer_contribution: "Sang at home", source_type: "parent", practitioner: "Mum Sample" },
   ],
   ilp_plans: [
-    { id: "i1", child_id: "c1", area_of_need: "Cognition and Learning", apdr_stage: "Plan", strengths: "Loves music", targets: "Two-word phrases", strategies: "Signs", provision_summary: "Weekly group", responsible_lead: "Sam Senco", review_date: "2027-02-01", review_outcome: "Good progress", history: [{ at: at(-50), stage: "Assess", by: "Dana Lead", note: "Created" }] },
+    { id: "i1", child_id: "c1", area_of_need: "Cognition and Learning", apdr_stage: "Plan", assess: { summary: "Observed expressive language delay in group time" }, strengths: "Loves music", targets: "Two-word phrases", strategies: "Signs", provision_summary: "Weekly group", responsible_lead: "Sam Senco", review_date: "2027-02-01", review_outcome: "Good progress", history: [{ at: at(-50), stage: "Assess", by: "Dana Lead", note: "Created" }] },
   ],
   two_year_checks: [
     { id: "y1", child_id: "c1", completed_date: "2026-01-05", practitioner: "Pat Sample", parents_voice: { summary: "Sleeps well" }, prime_areas: { communication_language: "Two words", physical_development: "Runs", psed: "Shares" }, delay_concerns: "Speech", health_visitor_date: "2027-01-10", history: [{ at: at(-50), by: "Pat Sample", note: "Created" }] },
@@ -84,7 +84,7 @@ const data = {
   safeguarding_records: [
     { id: "g1", child_id: "c1", child_initials: "A.S.", category: "Physical / Injury", chronology_note: "Bruise noticed", anatomical_zone: "Left arm", action_taken: "Told DSL", referrals: { children_social_care: true, notes: "REF1" }, outcome: "Awaiting reply", status: "Open", incident_date: "2026-01-05" },
   ],
-  invoices: [{ id: "n1", child_id: "c1", invoice_number: "INV-1", family_label: "Sample family", net_due: 120.5, status: "Due" }],
+  invoices: [{ id: "n1", child_id: "c1", invoice_number: "INV-1", family_label: "Sample family", gross_fee: 240, funded_deduction: 99.5, tfc_credit: 20, net_due: 120.5, status: "Due" }],
   messages: [{ id: "e1", child_id: "c1", sender_name: "Dana Lead", message_text: "Hello" }],
   audit_logs: [{ id: "u1", actor_name: "Dana Lead", category: "Attendance", action_description: "Signed in Ann Sample" }],
   sleep_logs: [
@@ -93,6 +93,8 @@ const data = {
   ],
   sleep_checks: [{ id: "k1", sleep_log_id: "z1", checked_at: at(-49.5), position: "Back", breathing_normal: true }],
   visitor_logs: [{ id: "v1", visitor_name: "Vic Visitor", organisation: "Boiler Co", purpose: "Contractor", signed_in_at: at(), signed_out_at: null }],
+  absence_follow_ups: [],
+  provision_records: [],
   roll_calls: [],
   roll_call_entries: [],
 };
@@ -107,8 +109,11 @@ const PARENT_MAY_READ = ["settings", "messages"];
 
 function rowsFor(role, table, query) {
   if (table === "profiles") {
+    if (role === "N" || role === "A" || role === "A2") return [];
+    if (role === "G") return [{ id: "u-G", setting_id: S, full_name: "Guard Sample", role: "guardian" }];
     return [{ id: `u-${role}`, setting_id: S, full_name: "Sample User", role: ROLES[role] }];
   }
+  if (role === "N" || role === "G" || role === "A" || role === "A2") return [];
   if (HIDDEN[role]?.includes(table) || (role === "P" && !PARENT_MAY_READ.includes(table))) return [];
   let rows = data[table] || [];
   if (role === "P" && table === "messages") rows = rows.filter((r) => r.child_id === "c1");
@@ -132,6 +137,40 @@ export function startServer(port) {
       if (url.pathname === "/api/auth/v1/token") {
         const role = JSON.parse(body).email?.[0] || "D";
         return json(200, { access_token: role, refresh_token: role, expires_in: 3600, user: { id: `u-${role}`, email: `${role}@sample.test` } });
+      }
+      if (url.pathname === "/api/auth/v1/recover") {
+        return json(200, {});
+      }
+      if (url.pathname === "/api/auth/v1/user") {
+        if (req.method === "PUT") return json(200, { id: "u-recovery", email: "user@sample.test" });
+        const role = (req.headers.authorization || "").replace("Bearer ", "");
+        const factors = role === "A" || role === "A2"
+          ? [{ id: "f-admin", factor_type: "totp", status: "verified", friendly_name: "AP Care Authenticator" }]
+          : [];
+        return json(200, { id: `u-${role}`, email: `${role}@sample.test`, factors });
+      }
+      if (url.pathname === "/api/auth/v1/factors" && req.method === "POST") {
+        return json(200, {
+          id: "f-new",
+          type: "totp",
+          totp: {
+            qr_code: "<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120'><rect width='120' height='120' fill='#eee'/></svg>",
+            secret: "JBSWY3DPEHPK3PXP",
+            uri: "otpauth://totp/APCare:user?secret=JBSWY3DPEHPK3PXP",
+          },
+        });
+      }
+      if (url.pathname.endsWith("/challenge") && url.pathname.startsWith("/api/auth/v1/factors/")) {
+        return json(200, { id: "ch-1" });
+      }
+      if (url.pathname.endsWith("/verify") && url.pathname.startsWith("/api/auth/v1/factors/")) {
+        const p = JSON.parse(body || "{}");
+        if (String(p.code || "") !== "123456") {
+          return json(400, { message: "Invalid 6-digit code." });
+        }
+        const role = (req.headers.authorization || "").replace("Bearer ", "");
+        const nextTok = role === "A" ? "A2" : role;
+        return json(200, { access_token: nextTok, refresh_token: nextTok, expires_in: 3600, user: { id: `u-${role}`, email: `${role}@sample.test` } });
       }
       if (url.pathname.startsWith("/api/auth/")) return json(200, {});
       if (url.pathname === "/api/rest/v1/rpc/get_floor_pfa_status") {
@@ -233,6 +272,91 @@ export function startServer(port) {
           guardian_signed: Boolean(p.p_guardian_signed),
           signed_by_name: p.p_signed_by_name || null,
         });
+      }
+      if (url.pathname === "/api/rest/v1/rpc/record_medication_dose_override_safe") {
+        const role = (req.headers.authorization || "").replace("Bearer ", "");
+        if (!["S", "D", "M"].includes(role)) {
+          return json(403, { message: "Only a manager, DSL or site owner can record a dose given outside consent limits." });
+        }
+        const p = JSON.parse(body || "{}");
+        const reason = String(p.p_override_reason || "").trim();
+        if (reason.length < 5) {
+          return json(400, { message: "Recording a dose given outside limits requires a clear reason (at least 5 characters)." });
+        }
+        const consent = data.medication_consents.find((c) => c.id === p.p_consent_id);
+        return json(200, {
+          id: "ml-override-1",
+          setting_id: S,
+          child_id: consent?.child_id || "c1",
+          child_label: "Ann Sample",
+          consent_id: p.p_consent_id,
+          medicine_name: consent?.medicine_name || "Medicine",
+          dose_given: `${p.p_dose_amount} ${p.p_dose_unit || ""}`.trim(),
+          dose_amount: p.p_dose_amount,
+          dose_unit: p.p_dose_unit,
+          administered_by: "Sample Manager",
+          witnessed_by: p.p_witnessed_by || null,
+          time_given: at(),
+          parent_informed_at: p.p_parent_informed_at || null,
+          is_limit_override: true,
+          override_reason: reason,
+          override_recorded_by: "Sample Manager",
+          created_at: at(),
+        });
+      }
+      if (url.pathname === "/api/rest/v1/rpc/get_staff_lock_pin_status") {
+        return json(200, { has_pin: true, failed_attempts: 0, locked_out: false, locked_until: null, remaining_attempts: 5 });
+      }
+      if (url.pathname === "/api/rest/v1/rpc/set_staff_lock_pin") {
+        return json(200, { ok: true, has_pin: true });
+      }
+      if (url.pathname === "/api/rest/v1/rpc/verify_staff_lock_pin") {
+        const p = JSON.parse(body || "{}");
+        if (String(p.p_pin || "") === "1234") {
+          return json(200, { ok: true, has_pin: true, locked_out: false, locked_until: null, remaining_attempts: 5 });
+        }
+        return json(200, { ok: false, has_pin: true, locked_out: false, locked_until: null, failed_attempts: 1, remaining_attempts: 4 });
+      }
+      if (url.pathname === "/api/rest/v1/rpc/clear_staff_lock_pin") {
+        return json(200, { ok: true, has_pin: false });
+      }
+      if (url.pathname === "/api/rest/v1/rpc/platform_status") {
+        const role = (req.headers.authorization || "").replace("Bearer ", "");
+        if (role === "A") return json(200, { admin: true, two_step: false });
+        if (role === "A2") return json(200, { admin: true, two_step: true });
+        return json(200, { admin: false, two_step: false });
+      }
+      if (url.pathname === "/api/rest/v1/rpc/platform_nurseries") {
+        const role = (req.headers.authorization || "").replace("Bearer ", "");
+        if (role !== "A2") return json(403, { message: "Only an AP Care administrator who has passed two-step sign-in can do this." });
+        return json(200, [
+          { id: S, name: "Sample Nursery", regulator_urn: "EY000000", children: 3, staff_logins: 4, parent_logins: 1 },
+        ]);
+      }
+      if (url.pathname === "/api/rest/v1/rpc/platform_save_nursery") {
+        const role = (req.headers.authorization || "").replace("Bearer ", "");
+        if (role !== "A2") return json(403, { message: "Only an AP Care administrator who has passed two-step sign-in can do this." });
+        return json(200, "s-new");
+      }
+      if (url.pathname === "/api/rest/v1/rpc/platform_accounts") {
+        const role = (req.headers.authorization || "").replace("Bearer ", "");
+        if (role !== "A2") return json(403, { message: "Only an AP Care administrator who has passed two-step sign-in can do this." });
+        return json(200, [
+          { id: "u-unassigned", full_name: "New Manager", email: "newmgr@sample.test", role: null, setting_id: null, nursery: null, last_sign_in_at: null },
+          { id: "u-D", full_name: "Dana Lead", email: "D@sample.test", role: "setting_manager_dsl", setting_id: S, nursery: "Sample Nursery", last_sign_in_at: at(-2) },
+        ]);
+      }
+      if (url.pathname === "/api/rest/v1/rpc/platform_set_account") {
+        const role = (req.headers.authorization || "").replace("Bearer ", "");
+        if (role !== "A2") return json(403, { message: "Only an AP Care administrator who has passed two-step sign-in can do this." });
+        return json(200, null);
+      }
+      if (url.pathname === "/api/rest/v1/rpc/platform_activity") {
+        const role = (req.headers.authorization || "").replace("Bearer ", "");
+        if (role !== "A2") return json(403, { message: "Only an AP Care administrator who has passed two-step sign-in can do this." });
+        return json(200, [
+          { created_at: at(-1), admin_email: "A@sample.test", action: "Added the nursery Sample Nursery", nursery: "Sample Nursery" },
+        ]);
       }
       if (url.pathname.startsWith("/api/rest/v1/")) {
         if (req.method !== "GET") {

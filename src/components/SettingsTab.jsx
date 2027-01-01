@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from "react";
+import TwoStepAuthPanel from "./TwoStepAuthPanel";
 
 // ============================================================================
 // AP Care — Settings & Rooms Management Tab
 // Self-contained component covering EYFS 2026 para 3.4 (Named DSL),
 // para 3.86 (Safer Sleep check interval), para 3.94 (Screen-Use Policy),
-// and Setting Room Management.
+// Two-Step Sign-in, and Setting Room Management.
 // ============================================================================
 
 const AGE_BAND_LABELS = {
@@ -25,6 +26,11 @@ export default function SettingsTab({
   rooms = null,
   setRooms = null,
   profile = null,
+  session = null,
+  supabaseUrl = "",
+  supabaseAnonKey = "",
+  onSessionTokenUpgraded = null,
+  onOpenPrivacyNotice = null,
   isManagerOrDsl = true,
   supabaseFetch = null,
   appendAudit = null,
@@ -353,6 +359,41 @@ export default function SettingsTab({
           </form>
         )}
       </section>
+
+      {!isStandalonePreview && session?.accessToken && (
+        <div className="lg:col-span-2 grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <TwoStepAuthPanel
+            mode="settings"
+            supabaseUrl={supabaseUrl}
+            supabaseAnonKey={supabaseAnonKey}
+            accessToken={session.accessToken}
+            email={session.email}
+            roleLabel={profile?.role ? String(profile.role).replace(/_/g, " ") : "managers"}
+            recommended={isManagerOrDsl}
+            onVerified={onSessionTokenUpgraded}
+            showToast={showToast}
+          />
+          <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3 flex flex-col justify-between">
+            <div className="space-y-1.5">
+              <h2 className="text-base font-semibold text-stone-900">Privacy Notice</h2>
+              <p className="text-xs text-stone-600">
+                Review the UK GDPR privacy notice template. Replace all marked placeholders before recording real children&apos;s data.
+              </p>
+            </div>
+            {typeof onOpenPrivacyNotice === "function" && (
+              <div>
+                <button
+                  type="button"
+                  onClick={onOpenPrivacyNotice}
+                  className="min-h-[44px] px-4 rounded-lg border border-stone-300 bg-white text-sm font-medium text-stone-800 hover:bg-stone-50"
+                >
+                  View Privacy Notice
+                </button>
+              </div>
+            )}
+          </section>
+        </div>
+      )}
     </div>
   );
 

@@ -1,4 +1,10 @@
 import React, { useMemo } from "react";
+import { classifyChildAllergies } from "../lib/allergies";
+import {
+  findNextDueSlot,
+  parseTimeToMinutes,
+  toUkMinutes,
+} from "../lib/medicationSchedule";
 
 // ============================================================================
 // AP Care — Floor Risk Badges Component (Task 4.5)
@@ -48,22 +54,11 @@ function ukMinutesNow() {
     }).formatToParts(new Date());
     const h = Number(parts.find((p) => p.type === "hour")?.value || 0);
     const m = Number(parts.find((p) => p.type === "minute")?.value || 0);
-    return h * 60 + m;
+    return (h === 24 ? 0 : h) * 60 + m;
   } catch {
     const d = new Date();
     return d.getHours() * 60 + d.getMinutes();
   }
-}
-
-function parseTimeToMinutes(timeStr) {
-  const match = String(timeStr || "")
-    .trim()
-    .match(/^(\d{1,2}):(\d{2})$/);
-  if (!match) return null;
-  const h = Number(match[1]);
-  const m = Number(match[2]);
-  if (h < 0 || h > 23 || m < 0 || m > 59) return null;
-  return h * 60 + m;
 }
 
 /**
@@ -194,11 +189,10 @@ export default function FloorRiskBadges({
       "."
     ).toUpperCase();
 
-  // 1. Allergy check
-  const allergyText = String(child.allergies || "").trim();
-  const hasAllergy = Boolean(
-    allergyText && !/^(none|none recorded|no known allergies)$/i.test(allergyText)
-  );
+  // 1. Allergy check (structured severity chosen by staff; legacy text flagged for confirmation)
+  const allergyInfo = classifyChildAllergies(child);
+  const hasAllergy = allergyInfo.hasAllergy;
+  const allergyText = allergyInfo.label;
 
   // 2. Medication status (due within 30 mins / overdue vs active PRN / given)
   const todayStr = ukTodayISO();
@@ -228,20 +222,23 @@ export default function FloorRiskBadges({
 
       if (parsedSlots.length === 0) continue;
 
-      const givenTodayCount = (medLogs || []).filter((l) => {
-        if (l.voided_at) return false;
-        const sameConsent =
-          String(l.consent_id || "") === String(consent.id) ||
-          (String(l.child_id) === childIdStr &&
-            String(l.medicine_name || l.medication_name || "").toLowerCase() ===
-              String(consent.medicine_name || "").toLowerCase());
-        if (!sameConsent) return false;
-        const logDate = toUkDateISO(l.created_at || l.time_given);
-        return logDate === todayStr;
-      }).length;
+      const givenTodayMinutes = (medLogs || [])
+        .filter((l) => {
+          if (l.voided_at) return false;
+          const sameConsent =
+            String(l.consent_id || "") === String(consent.id) ||
+            (String(l.child_id) === childIdStr &&
+              String(l.medicine_name || l.medication_name || "").toLowerCase() ===
+                String(consent.medicine_name || "").toLowerCase());
+          if (!sameConsent) return false;
+          const logDate = toUkDateISO(l.created_at || l.time_given);
+          return logDate === todayStr;
+        })
+        .map((l) => toUkMinutes(l.time_given || l.created_at))
+        .filter((m) => m !== null);
 
-      const nextSlot = parsedSlots[givenTodayCount];
-      if (nextSlot && nextSlot.mins <= nowMin + 30) {
+      const nextSlot = findNextDueSlot(parsedSlots, givenTodayMinutes, nowMin);
+      if (nextSlot) {
         return {
           tone: "due",
           label: "Med due: " + consent.medicine_name + " " + nextSlot.label,
@@ -286,8 +283,15 @@ export default function FloorRiskBadges({
   return (
     <>
       {hasAllergy && (
-        <span className="inline-flex items-center text-xs font-semibold bg-amber-100 text-amber-950 border border-amber-300 px-2 py-0.5 rounded-full">
+        <span
+          className={
+            allergyInfo.isSevere
+              ? "inline-flex items-center text-xs font-semibold bg-[#B42318] text-white px-2 py-0.5 rounded-full"
+              : "inline-flex items-center text-xs font-semibold bg-amber-100 text-amber-950 border border-amber-300 px-2 py-0.5 rounded-full"
+          }
+        >
           Allergy: {allergyText}
+          {allergyInfo.needsSeverityConfirm ? " · Severity needs confirming" : ""}
         </span>
       )}
 

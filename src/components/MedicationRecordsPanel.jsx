@@ -363,6 +363,7 @@ export default function MedicationRecordsPanel({
           <div className="space-y-2">
             {visibleDoses.slice(0, 25).map((l) => {
               const isVoided = Boolean(l.voided_at);
+              const isOverride = Boolean(l.is_limit_override);
               const medLabel = l.medicine_name || l.medication_name || "Medicine";
               const doseLabel = l.dose_given || l.dosage || "";
               const childLabel = l.child_label || childMap[String(l.child_id)] || "Child";
@@ -374,6 +375,8 @@ export default function MedicationRecordsPanel({
                     "rounded-xl border p-3 text-xs space-y-1.5 " +
                     (isVoided
                       ? "border-red-200 bg-red-50/40"
+                      : isOverride
+                      ? "border-amber-300 bg-amber-50/40"
                       : "border-stone-200 bg-white")
                   }
                 >
@@ -381,11 +384,16 @@ export default function MedicationRecordsPanel({
                     <div className="space-y-0.5">
                       <p
                         className={
-                          "font-semibold " +
+                          "font-semibold flex flex-wrap items-center gap-1.5 " +
                           (isVoided ? "line-through text-stone-500" : "text-stone-900")
                         }
                       >
-                        {childLabel} · {medLabel} ({doseLabel})
+                        <span>{childLabel} · {medLabel} ({doseLabel})</span>
+                        {isOverride && (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-200 text-amber-950 border border-amber-400 text-[11px] font-semibold no-underline">
+                            Recorded outside limits (Manager override)
+                          </span>
+                        )}
                       </p>
                       <p className="text-stone-600">
                         Given by: {l.administered_by || "Staff"}
@@ -436,6 +444,13 @@ export default function MedicationRecordsPanel({
                       )}
                     </div>
                   </div>
+
+                  {isOverride && (
+                    <div className="rounded-lg bg-amber-100/80 border border-amber-300 px-2.5 py-1.5 text-amber-950">
+                      <strong>Manager override reason:</strong> {l.override_reason || "Not recorded"}
+                      {l.override_recorded_by ? ` · Recorded by ${l.override_recorded_by}` : ""}
+                    </div>
+                  )}
 
                   {isVoided && (
                     <div className="rounded-lg bg-red-100/70 border border-red-200 px-2.5 py-1.5 text-red-950">

@@ -1,13 +1,12 @@
 import React, { useEffect, useState } from "react";
+import { ukDayEndUtcIso, ukDayStartUtcIso } from "../lib/ukTime";
 
 // ============================================================================
 // AP Care — Phase 1.5: Paged & Date-Filtered History Panel
 // - Queries Supabase REST directly with `Prefer: count=exact` so the heading
 //   always displays the exact database count (never capped at 100 or sliced)
 // - Built-in From / To date filter + Previous / Next paging (25 rows/page)
-// - Works for Attendance Register, Audit Log, Accident Reports, Observations,
-//   or any chronological table
-// - Self-contained so it compiles cleanly without relative imports
+// - Uses Europe/London day boundaries so summer (BST) dates are never 1 hour out
 // ============================================================================
 
 function parseContentRangeTotal(headerVal, fallbackLen = 0) {
@@ -78,14 +77,14 @@ export default function PagedHistoryPanel({
         if (fromDate) {
           const fromVal = dateColumnIsDateOnly
             ? fromDate
-            : `${fromDate}T00:00:00Z`;
+            : ukDayStartUtcIso(fromDate);
           params.push(`${encodeURIComponent(dateColumn)}=gte.${encodeURIComponent(fromVal)}`);
         }
 
         if (toDate) {
           const toVal = dateColumnIsDateOnly
             ? toDate
-            : `${toDate}T23:59:59.999Z`;
+            : ukDayEndUtcIso(toDate);
           params.push(`${encodeURIComponent(dateColumn)}=lte.${encodeURIComponent(toVal)}`);
         }
 

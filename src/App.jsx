@@ -4,6 +4,7 @@ import DraftBanner from "./components/DraftBanner";
 import StaffPinLock from "./components/StaffPinLock";
 import ErrorBoundary from "./components/ErrorBoundary";
 import ENGLAND_EYFS_2026 from "./config/compliance/englandEyfs2026";
+import { checkRoomQualifications } from "./lib/qualifications";
 import {
   REFERRAL_OPTIONS,
   SAFEGUARDING_STATUSES,
@@ -19,6 +20,12 @@ import {
   makeRollCallId,
   saveRollCallStore,
 } from "./lib/rollCallStorage";
+import {
+  normalizeStructuredAllergies,
+  summarizeAllergyEntries,
+  validateStructuredAllergies,
+} from "./lib/allergies";
+import AllergyEntriesEditor from "./components/AllergyEntriesEditor";
 import useFloorRealtime, { applyRealtimeRow } from "./hooks/useFloorRealtime";
 import GroupedNav from "./components/GroupedNav";
 import ChildProfileModal from "./components/ChildProfileModal";
@@ -26,6 +33,17 @@ import FloorRiskBadges from "./components/FloorRiskBadges";
 import SettingsTab from "./components/SettingsTab";
 import ParentPortalShell from "./components/ParentPortalShell";
 import SuggestedActivities from "./components/SuggestedActivities";
+import AbsenceFollowUpPanel from "./components/AbsenceFollowUpPanel";
+import SendProvisionsPanel from "./components/SendProvisionsPanel";
+import TwoStepAuthPanel from "./components/TwoStepAuthPanel";
+import PrivacyNoticeModal from "./components/PrivacyNoticeModal";
+import PlatformAdminPanel from "./components/PlatformAdminPanel";
+import {
+  fetchAuthUserFactors,
+  getTokenAal,
+  requestPasswordReset,
+  updatePasswordWithToken,
+} from "./lib/mfaAuth";
 import SaferSleepPanel from "./components/SaferSleepPanel";
 import MedicationRecordsPanel from "./components/MedicationRecordsPanel";
 import { fetchAllActiveRows, mergeUniqueById } from "./lib/pagedFetch";
@@ -86,6 +104,7 @@ const CHILDREN_SAFE_SELECT = [
   "date_of_birth",
   "room_id",
   "allergies",
+  "allergies_structured",
   "authorised_collectors",
   "guardian_name",
   "guardian_phone",
@@ -357,6 +376,7 @@ const INITIAL_ENROL_FORM = {
   roomId: "",
   noKnownAllergies: false,
   allergies: "",
+  allergiesStructured: [],
   weaningStage: "",
   guardianName: "",
   guardianPhone: "",
@@ -410,6 +430,7 @@ function makeInitialAccForm() {
 
 const APDR_EDIT_FIELDS = [
   ["areaOfNeed", "Area of need", SEND_AREAS],
+  ["assessSummary", "Assessment summary", "area"],
   ["strengths", "Child's strengths & interests *", "area", true],
   ["targets", "Targets / desired outcomes *", "area", true],
   ["strategies", "Strategies & adjustments *", "area", true],
@@ -492,8 +513,20 @@ export default function App() {
     }
   });
   const [authLoading, setAuthLoading] = useState(false);
+  const [showPrivacyNotice, setShowPrivacyNotice] = useState(false);
+  const [resetMode, setResetMode] = useState("login"); // "login" | "forgot" | "recovery"
+  const [resetEmail, setResetEmail] = useState("");
+  const [resetMessage, setResetMessage] = useState("");
+  const [resetBusy, setResetBusy] = useState(false);
+  const [recoveryToken, setRecoveryToken] = useState("");
+  const [newPassword1, setNewPassword1] = useState("");
+  const [newPassword2, setNewPassword2] = useState("");
+  const [pendingMfa, setPendingMfa] = useState(null); // { session, profile, factorId, required, isPlatformAdmin }
+  const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
   const [isLocked, setIsLockedState] = useState(readInitialLock);
+  const isLockedRef = useRef(isLocked);
   const setIsLocked = (next) => {
+    isLockedRef.current = Boolean(next);
     try {
       if (next) window.localStorage.setItem(LOCKED_STORAGE_KEY, "1");
       else {
@@ -537,6 +570,8 @@ export default function App() {
   const [messages, setMessages] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
   const [visitorLogs, setVisitorLogs] = useState([]);
+  const [absenceFollowUps, setAbsenceFollowUps] = useState([]);
+  const [provisionRecords, setProvisionRecords] = useState([]);
 
   // Fire Roll Call & Staff Sign-Out Confirm (offline-first, persisted on device)
   const [activeRollCall, setActiveRollCall] = useState(null);
@@ -715,6 +750,8 @@ export default function App() {
   const setMarDoseForm = marDoseDraft.setValue;
   const [marDoseError, setMarDoseError] = useState("");
   const [marDoseBusy, setMarDoseBusy] = useState(false);
+  const [marOverrideOpen, setMarOverrideOpen] = useState(false);
+  const [marOverrideReason, setMarOverrideReason] = useState("");
 
   // Accident Report Form (Drafted)
   const accDraft = useLocalDraft(
@@ -782,10 +819,51 @@ export default function App() {
           } catch {
             // ignore storage errors
           }
+          setIsPlatformAdmin(false);
           setSession(updatedSession);
           setProfile(nextProfile);
-          setInitialLoading(true);
-          await loadTenantData(updatedSession, nextProfile);
+          if (!isLockedRef.current) {
+            setInitialLoading(true);
+            await loadTenantData(updatedSession, nextProfile);
+          } else {
+            setInitialLoading(false);
+          }
+        } else if (!cancelled && !nextProfile?.setting_id) {
+          saved = sessionRef.current || saved;
+          const status = await supabaseFetch(
+            "/rest/v1/rpc/platform_status",
+            { method: "POST", body: "{}" },
+            saved.accessToken
+          ).catch(() => null);
+          if (!cancelled && status?.admin) {
+            if (status.two_step) {
+              setIsPlatformAdmin(true);
+              setSession(saved);
+              setProfile(null);
+            } else {
+              let factorId = null;
+              try {
+                const { factors } = await fetchAuthUserFactors(
+                  supabaseUrl,
+                  supabaseAnonKey,
+                  saved.accessToken
+                );
+                factorId =
+                  (factors || []).find(
+                    (f) => f.factor_type === "totp" && f.status === "verified"
+                  )?.id || null;
+              } catch {
+                // fallback to enrolment
+              }
+              setPendingMfa({
+                session: saved,
+                profile: null,
+                factorId,
+                required: true,
+                isPlatformAdmin: true,
+              });
+            }
+          }
         }
       } catch (err) {
         if (err?.status === 401 || err instanceof SyntaxError) {
@@ -878,7 +956,10 @@ export default function App() {
   // Locking or signing out in one tab applies to every open tab.
   useEffect(() => {
     const onStorage = (e) => {
-      if (e.key === LOCKED_STORAGE_KEY && e.newValue === "1") setIsLockedState(true);
+      if (e.key === LOCKED_STORAGE_KEY && e.newValue === "1") {
+        isLockedRef.current = true;
+        setIsLockedState(true);
+      }
       if (e.key === SESSION_STORAGE_KEY && !e.newValue && sessionRef.current) window.location.reload();
     };
     window.addEventListener("storage", onStorage);
@@ -1113,8 +1194,12 @@ export default function App() {
     }
   }, [activeTab, ukToday]);
 
-  const loadTenantData = async (activeSession = session, activeProfile = profile) => {
+  const loadTenantData = async (activeSession = session, activeProfile = profile, options = {}) => {
     if (!hasLiveEnv || !activeSession?.accessToken || !activeProfile?.setting_id) {
+      setInitialLoading(false);
+      return;
+    }
+    if (isLockedRef.current && !options.forceUnlock) {
       setInitialLoading(false);
       return;
     }
@@ -1226,7 +1311,7 @@ export default function App() {
         activeRoleLower === "site_owner" ||
         activeRoleLower === "setting_manager_dsl" ||
         activeRoleLower === "manager";
-      const [sleepCheckRes, openVisitors, openRollCalls, scrRows, pfaRows] = await Promise.all([
+      const [sleepCheckRes, openVisitors, openRollCalls, scrRows, pfaRows, absenceRows, provisionRows] = await Promise.all([
         Number.isFinite(firstSleep)
           ? fetchAllActiveRows({
               ...fetchOpts,
@@ -1251,6 +1336,16 @@ export default function App() {
         supabaseFetch("/rest/v1/rpc/get_floor_pfa_status", { method: "POST" }, tok).catch(
           failed("staff list and first aid cover")
         ),
+        supabaseFetch(
+          `/rest/v1/absence_follow_ups?setting_id=eq.${settingId}&order=created_at.desc&limit=50`,
+          {},
+          tok
+        ).catch(() => []),
+        supabaseFetch(
+          `/rest/v1/provision_records?setting_id=eq.${settingId}&order=created_at.desc&limit=50`,
+          {},
+          tok
+        ).catch(() => []),
       ]);
       // Resume today's roll call if one is still open, e.g. after a refresh or on another tablet.
       const startedAt = (rc) => String(rc.started_at || rc.created_at || "");
@@ -1376,6 +1471,8 @@ export default function App() {
       if (openSgRes && Array.isArray(sgRows)) setSafeguardingRecords(mergeUniqueById(openSgRes.rows, sgRows));
       if (Array.isArray(invRows)) setInvoices(invRows);
       if (Array.isArray(msgRows)) setMessages(msgRows);
+      if (Array.isArray(absenceRows)) setAbsenceFollowUps(absenceRows);
+      if (Array.isArray(provisionRows)) setProvisionRecords(provisionRows);
 
       if (activeRoleLower === "site_owner" || activeRoleLower === "setting_manager_dsl") {
         try {
@@ -1418,9 +1515,141 @@ export default function App() {
     }
   };
 
+  // Detect Supabase password recovery redirect (#access_token=...&type=recovery)
+  useEffect(() => {
+    const checkHash = () => {
+      try {
+        const hash = String(window.location.hash || "").replace(/^#/, "");
+        if (!hash) return;
+        const params = new window.URLSearchParams(hash);
+        if (params.get("type") === "recovery" && params.get("access_token")) {
+          setRecoveryToken(params.get("access_token"));
+          setResetMode("recovery");
+          setAuthError("");
+          setResetMessage("");
+          window.history.replaceState(null, "", window.location.pathname + window.location.search);
+        }
+      } catch {
+        // ignore hash parse errors
+      }
+    };
+    checkHash();
+    window.addEventListener("hashchange", checkHash);
+    return () => window.removeEventListener("hashchange", checkHash);
+  }, []);
+
+  const handleRequestPasswordReset = async (e) => {
+    e.preventDefault();
+    setAuthError("");
+    setResetMessage("");
+    if (!hasLiveEnv) {
+      setAuthError("Live Supabase environment variables are not configured.");
+      return;
+    }
+    if (!resetEmail.trim()) {
+      setAuthError("Enter your email address.");
+      return;
+    }
+    setResetBusy(true);
+    try {
+      await requestPasswordReset(
+        supabaseUrl,
+        supabaseAnonKey,
+        resetEmail.trim(),
+        window.location.origin
+      );
+      setResetMessage(
+        "If an account exists for that email address, a password reset link has been sent."
+      );
+    } catch (err) {
+      setAuthError(friendlyErrorMessage(err));
+    } finally {
+      setResetBusy(false);
+    }
+  };
+
+  const handleCompletePasswordRecovery = async (e) => {
+    e.preventDefault();
+    setAuthError("");
+    setResetMessage("");
+    if (newPassword1.length < 10) {
+      setAuthError("Choose a new password of at least 10 characters.");
+      return;
+    }
+    if (newPassword1 !== newPassword2) {
+      setAuthError("Passwords do not match. Please try again.");
+      return;
+    }
+    setResetBusy(true);
+    try {
+      await updatePasswordWithToken(supabaseUrl, supabaseAnonKey, recoveryToken, newPassword1);
+      setRecoveryToken("");
+      setNewPassword1("");
+      setNewPassword2("");
+      setResetMode("login");
+      setResetMessage("Password updated. You can now sign in with your new password.");
+    } catch (err) {
+      setAuthError(err?.message || "Could not update password. Request a new reset link.");
+    } finally {
+      setResetBusy(false);
+    }
+  };
+
+  const handleSessionTokenUpgraded = (verified) => {
+    if (!verified?.access_token) return;
+    const base = sessionRef.current || session || {};
+    const upgraded = {
+      ...base,
+      accessToken: verified.access_token,
+      refreshToken: verified.refresh_token || base.refreshToken || null,
+      expiresAt: Math.floor(Date.now() / 1000) + Number(verified.expires_in || 3600),
+    };
+    sessionRef.current = upgraded;
+    try {
+      window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(upgraded));
+    } catch {
+      // ignore storage errors
+    }
+    setSession(upgraded);
+  };
+
+  const finalizeTenantSignIn = async (activeSession, activeProfile) => {
+    const sessionWithProfile = { ...activeSession, profile: activeProfile };
+    sessionRef.current = sessionWithProfile;
+    try {
+      window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(sessionWithProfile));
+    } catch {
+      // ignore storage errors
+    }
+    setPendingMfa(null);
+    setIsPlatformAdmin(false);
+    setIsLocked(false);
+    setSession(sessionWithProfile);
+    setProfile(activeProfile);
+    setInitialLoading(true);
+    await loadTenantData(sessionWithProfile, activeProfile, { forceUnlock: true });
+  };
+
+  const finalizePlatformAdminSignIn = (activeSession) => {
+    const adminSession = { ...activeSession, isPlatformAdmin: true };
+    sessionRef.current = adminSession;
+    try {
+      window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(adminSession));
+    } catch {
+      // ignore storage errors
+    }
+    setPendingMfa(null);
+    setIsLocked(false);
+    setProfile(null);
+    setIsPlatformAdmin(true);
+    setSession(adminSession);
+    setInitialLoading(false);
+  };
+
   const handleLogin = async (e) => {
     e.preventDefault();
     setAuthError("");
+    setResetMessage("");
     if (!hasLiveEnv) {
       setAuthError("Live Supabase environment variables are not configured.");
       return;
@@ -1444,7 +1673,6 @@ export default function App() {
         userId: data.user?.id,
         email: data.user?.email,
       };
-      window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(nextSession));
       sessionRef.current = nextSession;
       const profileRows = await supabaseFetch(
         `/rest/v1/profiles?id=eq.${nextSession.userId}&select=id,setting_id,full_name,role`,
@@ -1453,23 +1681,70 @@ export default function App() {
       );
       const nextProfile = Array.isArray(profileRows) ? profileRows[0] : null;
       if (!nextProfile?.setting_id) {
-        sessionRef.current = null;
-        window.localStorage.removeItem(SESSION_STORAGE_KEY);
-        setAuthError("No setting is assigned to this account.");
+        // Check whether this no-nursery login is an AP Care platform administrator (Part 3.14)
+        const status = await supabaseFetch(
+          "/rest/v1/rpc/platform_status",
+          { method: "POST", body: "{}" },
+          nextSession.accessToken
+        ).catch(() => null);
+        if (!status?.admin) {
+          sessionRef.current = null;
+          window.localStorage.removeItem(SESSION_STORAGE_KEY);
+          setAuthError("No setting is assigned to this account.");
+          return;
+        }
+        if (status.two_step) {
+          finalizePlatformAdminSignIn(nextSession);
+          return;
+        }
+        // Admin signed in with password only: require two-step sign-in (aal2) before opening panel
+        let adminFactorId = null;
+        try {
+          const { factors } = await fetchAuthUserFactors(
+            supabaseUrl,
+            supabaseAnonKey,
+            nextSession.accessToken
+          );
+          adminFactorId =
+            (factors || []).find(
+              (f) => f.factor_type === "totp" && f.status === "verified"
+            )?.id || null;
+        } catch {
+          // allow enrolment if factors check failed
+        }
+        setPendingMfa({
+          session: nextSession,
+          profile: null,
+          factorId: adminFactorId,
+          required: true,
+          isPlatformAdmin: true,
+        });
         return;
       }
-      const sessionWithProfile = { ...nextSession, profile: nextProfile };
-      sessionRef.current = sessionWithProfile;
+      // Check whether this account has two-step sign-in enrolled and still needs aal2 verification
+      let verifiedFactor = null;
       try {
-        window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(sessionWithProfile));
+        const { factors } = await fetchAuthUserFactors(
+          supabaseUrl,
+          supabaseAnonKey,
+          nextSession.accessToken
+        );
+        verifiedFactor = (factors || []).find(
+          (f) => f.factor_type === "totp" && f.status === "verified"
+        );
       } catch {
-        // ignore storage errors
+        // non-fatal if factor endpoint unavailable
       }
-      setIsLocked(false);
-      setSession(sessionWithProfile);
-      setProfile(nextProfile);
-      setInitialLoading(true);
-      await loadTenantData(sessionWithProfile, nextProfile);
+      if (verifiedFactor && getTokenAal(nextSession.accessToken) !== "aal2") {
+        setPendingMfa({
+          session: nextSession,
+          profile: nextProfile,
+          factorId: verifiedFactor.id,
+          required: true,
+        });
+        return;
+      }
+      await finalizeTenantSignIn(nextSession, nextProfile);
     } catch (err) {
       console.error("Login error:", err);
       setAuthError(friendlyErrorMessage(err));
@@ -1604,41 +1879,54 @@ export default function App() {
   );
 
   const handleCloseStaleAttendance = async () => {
-    const nowIso = new Date().toISOString();
+    const fallbackIso = new Date().toISOString();
     try {
+      const closedChildMap = new Map();
       for (const row of staleChildAtt) {
-        await supabaseFetch(`/rest/v1/child_attendance?id=eq.${row.id}`, {
+        const updated = await supabaseFetch(`/rest/v1/child_attendance?id=eq.${row.id}`, {
           method: "PATCH",
+          headers: { Prefer: "return=representation" },
           body: JSON.stringify({
-            signed_out_at: nowIso,
+            signed_out_at: fallbackIso,
             signed_out_by: profile.id,
-            collected_by: "End-of-day close-down (previous day)",
+            signed_out_time_unknown: true,
+            collected_by: "Closed from earlier day (time unknown)",
           }),
         });
-      }
-      for (const row of staleStaffAtt) {
-        await supabaseFetch(`/rest/v1/staff_attendance?id=eq.${row.id}`, {
-          method: "PATCH",
-          body: JSON.stringify({ signed_out_at: nowIso }),
+        const srv = Array.isArray(updated) && updated[0] ? updated[0] : null;
+        closedChildMap.set(row.id, {
+          signed_out_at: srv?.signed_out_at || fallbackIso,
+          signed_out_time_unknown: true,
+          collected_by: srv?.collected_by || "Closed from earlier day (time unknown)",
         });
       }
-      const staleChildIds = new Set(staleChildAtt.map((r) => r.id));
-      const staleStaffIds = new Set(staleStaffAtt.map((r) => r.id));
+      const closedStaffMap = new Map();
+      for (const row of staleStaffAtt) {
+        const updated = await supabaseFetch(`/rest/v1/staff_attendance?id=eq.${row.id}`, {
+          method: "PATCH",
+          headers: { Prefer: "return=representation" },
+          body: JSON.stringify({
+            signed_out_at: fallbackIso,
+            signed_out_time_unknown: true,
+          }),
+        });
+        const srv = Array.isArray(updated) && updated[0] ? updated[0] : null;
+        closedStaffMap.set(row.id, {
+          signed_out_at: srv?.signed_out_at || fallbackIso,
+          signed_out_time_unknown: true,
+        });
+      }
       setChildAttendance((prev) =>
-        prev.map((r) =>
-          staleChildIds.has(r.id)
-            ? { ...r, signed_out_at: nowIso, collected_by: "End-of-day close-down (previous day)" }
-            : r
-        )
+        prev.map((r) => (closedChildMap.has(r.id) ? { ...r, ...closedChildMap.get(r.id) } : r))
       );
       setStaffAttendance((prev) =>
-        prev.map((r) => (staleStaffIds.has(r.id) ? { ...r, signed_out_at: nowIso } : r))
+        prev.map((r) => (closedStaffMap.has(r.id) ? { ...r, ...closedStaffMap.get(r.id) } : r))
       );
       await appendAudit(
         "Attendance",
-        `Closed ${staleChildAtt.length} stale child and ${staleStaffAtt.length} stale staff sign-ins from previous day(s)`
+        `Closed ${staleChildAtt.length} stale child and ${staleStaffAtt.length} stale staff sign-ins from previous day(s) as time unknown`
       );
-      showToast("success", "Previous-day open sign-ins closed.");
+      showToast("success", "Previous-day open sign-ins closed as time unknown.");
     } catch (err) {
       console.error("Close stale attendance failed:", err);
       showToast("error", formatError(err));
@@ -1790,8 +2078,18 @@ export default function App() {
       setEnrolError("Child age exceeds 5 years (60 months). Check the date of birth.");
       return;
     }
-    if (!enrolForm.noKnownAllergies && !enrolForm.allergies.trim()) {
-      setEnrolError("Please either tick 'No known allergies' or enter allergy / medical details.");
+    const structuredAllergyErr = enrolForm.noKnownAllergies
+      ? ""
+      : validateStructuredAllergies(enrolForm.allergiesStructured);
+    if (structuredAllergyErr) {
+      setEnrolError(structuredAllergyErr);
+      return;
+    }
+    const cleanStructuredAllergies = enrolForm.noKnownAllergies
+      ? []
+      : normalizeStructuredAllergies(enrolForm.allergiesStructured);
+    if (!enrolForm.noKnownAllergies && !enrolForm.allergies.trim() && cleanStructuredAllergies.length === 0) {
+      setEnrolError("Please either tick 'No known allergies', add a structured allergy entry, or enter allergy notes.");
       return;
     }
     const contactsPayload = buildContactsPayload(enrolContacts);
@@ -1813,7 +2111,9 @@ export default function App() {
       setEnrolError("Initial PIN must be exactly 4 digits.");
       return;
     }
-    const allergyValue = enrolForm.noKnownAllergies ? "No known allergies" : enrolForm.allergies.trim();
+    const allergyValue = enrolForm.noKnownAllergies
+      ? "No known allergies"
+      : summarizeAllergyEntries(cleanStructuredAllergies) || enrolForm.allergies.trim();
     setEnrolBusy(true);
     try {
       const created = await supabaseFetch("/rest/v1/children", {
@@ -1826,6 +2126,7 @@ export default function App() {
           date_of_birth: enrolForm.dob,
           room_id: enrolForm.roomId,
           allergies: allergyValue,
+          allergies_structured: cleanStructuredAllergies,
           ...(enrolForm.weaningStage ? { weaning_stage: enrolForm.weaningStage } : {}),
           ...contactsPayload,
         }),
@@ -1879,6 +2180,7 @@ export default function App() {
       dob: child.date_of_birth || "",
       roomId: child.room_id || "",
       allergies: child.allergies || "",
+      allergiesStructured: normalizeStructuredAllergies(child.allergies_structured),
       weaningStage: child.weaning_stage || "",
       guardianName: child.guardian_name || "",
       guardianPhone: child.guardian_phone || "",
@@ -1894,8 +2196,15 @@ export default function App() {
   const handleUpdateChild = async (e, contactPayload = null) => {
     e.preventDefault();
     if (!profileChild || !editChildForm) return;
-    if (!editChildForm.allergies.trim()) {
-      showToast("error", "Allergies cannot be blank. Enter the allergy, or type \"No known allergies\" to confirm there are none.");
+    const structuredErr = validateStructuredAllergies(editChildForm.allergiesStructured);
+    if (structuredErr) {
+      showToast("error", structuredErr);
+      return;
+    }
+    const cleanStructured = normalizeStructuredAllergies(editChildForm.allergiesStructured);
+    const summaryAllergies = summarizeAllergyEntries(cleanStructured) || editChildForm.allergies.trim();
+    if (!summaryAllergies) {
+      showToast("error", "Allergies cannot be blank. Add a structured allergy entry, or type \"No known allergies\" to confirm there are none.");
       return;
     }
     setEditChildBusy(true);
@@ -1905,7 +2214,8 @@ export default function App() {
         last_name: editChildForm.lastName.trim(),
         date_of_birth: editChildForm.dob,
         room_id: editChildForm.roomId || null,
-        allergies: editChildForm.allergies.trim(),
+        allergies: summaryAllergies,
+        allergies_structured: cleanStructured,
         weaning_stage: editChildForm.weaningStage || null,
         ...(contactPayload || {}),
       };
@@ -2058,6 +2368,49 @@ export default function App() {
       marDoseDraft.clearDraft(INITIAL_MAR_DOSE_FORM);
     } catch (err) {
       console.error("Dose save failed:", err);
+      setMarDoseError(formatError(err));
+    } finally {
+      setMarDoseBusy(false);
+    }
+  };
+
+  const handleRecordDoseOverride = async () => {
+    setMarDoseError("");
+    if (!isManagerOrDsl) {
+      setMarDoseError("Only a manager, DSL or site owner can record a dose given outside limits.");
+      return;
+    }
+    const consent = medConsents.find((c) => c.id === marDoseForm.consentId);
+    const amt = Number(marDoseForm.doseAmount);
+    const reason = marOverrideReason.trim();
+    if (!consent || !amt || amt <= 0) {
+      setMarDoseError("Please select the consent and enter the numeric dose that was given.");
+      return;
+    }
+    if (reason.length < 5) {
+      setMarDoseError("Please enter a clear reason (at least 5 characters) explaining why this dose was given outside limits.");
+      return;
+    }
+    setMarDoseBusy(true);
+    try {
+      const created = await supabaseFetch("/rest/v1/rpc/record_medication_dose_override_safe", {
+        method: "POST",
+        body: JSON.stringify({
+          p_consent_id: consent.id,
+          p_dose_amount: amt,
+          p_dose_unit: marDoseForm.doseUnit,
+          p_witnessed_by: marDoseForm.witnessedBy.trim() || null,
+          p_parent_informed_at: marDoseForm.parentInformedNow ? new Date().toISOString() : null,
+          p_override_reason: reason,
+        }),
+      });
+      if (created && created.id) setMedLogs((prev) => [created, ...prev]);
+      showToast("success", "Dose recorded truthfully as a manager override.");
+      marDoseDraft.clearDraft(INITIAL_MAR_DOSE_FORM);
+      setMarOverrideReason("");
+      setMarOverrideOpen(false);
+    } catch (err) {
+      console.error("Dose override save failed:", err);
       setMarDoseError(formatError(err));
     } finally {
       setMarDoseBusy(false);
@@ -2710,6 +3063,7 @@ export default function App() {
     setApdrEditForm({
       apdrStage: plan.apdr_stage || "Assess",
       areaOfNeed: plan.area_of_need || SEND_AREAS[0],
+      assessSummary: plan.assess?.summary || "",
       strengths: plan.strengths || "",
       targets: plan.targets || "",
       strategies: plan.strategies || "",
@@ -2747,6 +3101,10 @@ export default function App() {
     const payload = {
       apdr_stage: targetStage,
       area_of_need: apdrEditForm.areaOfNeed,
+      assess: {
+        ...(selectedApdr.assess && typeof selectedApdr.assess === "object" ? selectedApdr.assess : {}),
+        summary: apdrEditForm.assessSummary.trim() || apdrEditForm.strengths.trim(),
+      },
       strengths: apdrEditForm.strengths.trim(),
       targets: apdrEditForm.targets.trim(),
       strategies: apdrEditForm.strategies.trim(),
@@ -3140,6 +3498,70 @@ export default function App() {
     }
   };
 
+  // Pending Two-Step Sign-In Gate (aal1 -> aal2)
+  if (!session && pendingMfa) {
+    return (
+      <>
+        <TwoStepAuthPanel
+          mode="gate"
+          supabaseUrl={supabaseUrl}
+          supabaseAnonKey={supabaseAnonKey}
+          accessToken={pendingMfa.session?.accessToken}
+          email={pendingMfa.session?.email}
+          required={Boolean(pendingMfa.required)}
+          initialFactorId={pendingMfa.factorId || null}
+          onVerified={async (verified) => {
+            const upgradedSession = {
+              ...pendingMfa.session,
+              accessToken: verified.access_token || pendingMfa.session.accessToken,
+              refreshToken: verified.refresh_token || pendingMfa.session.refreshToken || null,
+              expiresAt:
+                Math.floor(Date.now() / 1000) + Number(verified.expires_in || 3600),
+            };
+            if (pendingMfa.isPlatformAdmin) {
+              const st = await supabaseFetch(
+                "/rest/v1/rpc/platform_status",
+                { method: "POST", body: "{}" },
+                upgradedSession.accessToken
+              ).catch(() => null);
+              if (!st?.admin || !st?.two_step) {
+                throw new Error("Two-step verification was not confirmed by the server.");
+              }
+              finalizePlatformAdminSignIn(upgradedSession);
+              return;
+            }
+            await finalizeTenantSignIn(upgradedSession, pendingMfa.profile);
+          }}
+          onCancelSignOut={() => {
+            setPendingMfa(null);
+            sessionRef.current = null;
+            try {
+              window.localStorage.removeItem(SESSION_STORAGE_KEY);
+            } catch {
+              // ignore storage errors
+            }
+          }}
+        />
+        {showPrivacyNotice && <PrivacyNoticeModal onClose={() => setShowPrivacyNotice(false)} />}
+      </>
+    );
+  }
+
+  // Platform Administrator View (AP Care employees only — never opens nursery screens)
+  if (session && isPlatformAdmin) {
+    return (
+      <>
+        <PlatformAdminPanel
+          session={session}
+          supabaseFetch={supabaseFetch}
+          onSignOut={handleFullLogout}
+          onOpenPrivacyNotice={() => setShowPrivacyNotice(true)}
+        />
+        {showPrivacyNotice && <PrivacyNoticeModal onClose={() => setShowPrivacyNotice(false)} />}
+      </>
+    );
+  }
+
   // Unauthenticated View (NO draft auto-save)
   if (!session) {
     return (
@@ -3161,54 +3583,195 @@ export default function App() {
             </div>
           )}
 
-          <form onSubmit={handleLogin} className="space-y-4">
-            <div>
-              <label htmlFor="login-email" className="block text-sm font-medium text-stone-700 mb-1">
-                Email address
-              </label>
-              <input
-                id="login-email"
-                name="email"
-                type="email"
-                autoComplete="username"
-                required
-                value={authEmail}
-                onChange={(e) => setAuthEmail(e.target.value)}
-                className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#0B5D44]"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="login-password" className="block text-sm font-medium text-stone-700 mb-1">
-                Password
-              </label>
-              <input
-                id="login-password"
-                name="password"
-                type="password"
-                autoComplete="current-password"
-                required
-                value={authPassword}
-                onChange={(e) => setAuthPassword(e.target.value)}
-                className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#0B5D44]"
-              />
-            </div>
-
-            {authError && (
-              <p className="rounded-lg bg-red-50 border border-red-200 p-2.5 text-sm text-red-800">
-                {authError}
+          {resetMode === "recovery" ? (
+            <form onSubmit={handleCompletePasswordRecovery} className="space-y-4">
+              <h2 className="text-base font-semibold">Set a new password</h2>
+              <p className="text-xs text-stone-600">
+                Choose a strong password of at least 10 characters.
               </p>
-            )}
+              <div>
+                <label htmlFor="recovery-pw1" className="block text-sm font-medium text-stone-700 mb-1">
+                  New password
+                </label>
+                <input
+                  id="recovery-pw1"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={10}
+                  required
+                  value={newPassword1}
+                  onChange={(e) => setNewPassword1(e.target.value)}
+                  className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#0B5D44]"
+                />
+              </div>
+              <div>
+                <label htmlFor="recovery-pw2" className="block text-sm font-medium text-stone-700 mb-1">
+                  Confirm new password
+                </label>
+                <input
+                  id="recovery-pw2"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={10}
+                  required
+                  value={newPassword2}
+                  onChange={(e) => setNewPassword2(e.target.value)}
+                  className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#0B5D44]"
+                />
+              </div>
+              {authError && (
+                <p className="rounded-lg bg-red-50 border border-red-200 p-2.5 text-sm text-red-800">
+                  {authError}
+                </p>
+              )}
+              <button
+                type="submit"
+                disabled={resetBusy}
+                className="w-full min-h-[44px] rounded-lg bg-[#0B5D44] text-white text-sm font-medium hover:bg-[#094a36] disabled:opacity-60"
+              >
+                {resetBusy ? "Saving..." : "Update password"}
+              </button>
+            </form>
+          ) : resetMode === "forgot" ? (
+            <form onSubmit={handleRequestPasswordReset} className="space-y-4">
+              <h2 className="text-base font-semibold">Reset your password</h2>
+              <p className="text-xs text-stone-600">
+                Enter your account email address and we will send a password reset link.
+              </p>
+              <div>
+                <label htmlFor="reset-email" className="block text-sm font-medium text-stone-700 mb-1">
+                  Email address
+                </label>
+                <input
+                  id="reset-email"
+                  type="email"
+                  autoComplete="username"
+                  required
+                  value={resetEmail}
+                  onChange={(e) => setResetEmail(e.target.value)}
+                  className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#0B5D44]"
+                />
+              </div>
+              {resetMessage && (
+                <p className="rounded-lg bg-emerald-50 border border-emerald-200 p-2.5 text-sm text-emerald-900">
+                  {resetMessage}
+                </p>
+              )}
+              {authError && (
+                <p className="rounded-lg bg-red-50 border border-red-200 p-2.5 text-sm text-red-800">
+                  {authError}
+                </p>
+              )}
+              <button
+                type="submit"
+                disabled={resetBusy}
+                className="w-full min-h-[44px] rounded-lg bg-[#0B5D44] text-white text-sm font-medium hover:bg-[#094a36] disabled:opacity-60"
+              >
+                {resetBusy ? "Sending..." : "Send reset link"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setResetMode("login");
+                  setAuthError("");
+                  setResetMessage("");
+                }}
+                className="w-full text-xs text-stone-600 hover:text-stone-900 underline"
+              >
+                Back to sign in
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={handleLogin} className="space-y-4">
+              <div>
+                <label htmlFor="login-email" className="block text-sm font-medium text-stone-700 mb-1">
+                  Email address
+                </label>
+                <input
+                  id="login-email"
+                  name="email"
+                  type="email"
+                  autoComplete="username"
+                  required
+                  value={authEmail}
+                  onChange={(e) => setAuthEmail(e.target.value)}
+                  className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#0B5D44]"
+                />
+              </div>
 
-            <button
-              type="submit"
-              disabled={authLoading}
-              className="w-full min-h-[44px] rounded-lg bg-[#0B5D44] text-white text-sm font-medium hover:bg-[#094a36] disabled:opacity-60"
-            >
-              {authLoading ? "Signing in..." : "Sign in"}
-            </button>
-          </form>
+              <div>
+                <label htmlFor="login-password" className="block text-sm font-medium text-stone-700 mb-1">
+                  Password
+                </label>
+                <input
+                  id="login-password"
+                  name="password"
+                  type="password"
+                  autoComplete="current-password"
+                  required
+                  value={authPassword}
+                  onChange={(e) => setAuthPassword(e.target.value)}
+                  className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#0B5D44]"
+                />
+              </div>
+
+              {resetMessage && (
+                <p className="rounded-lg bg-emerald-50 border border-emerald-200 p-2.5 text-sm text-emerald-900">
+                  {resetMessage}
+                </p>
+              )}
+
+              {authError && (
+                <p className="rounded-lg bg-red-50 border border-red-200 p-2.5 text-sm text-red-800">
+                  {authError}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={authLoading}
+                className="w-full min-h-[44px] rounded-lg bg-[#0B5D44] text-white text-sm font-medium hover:bg-[#094a36] disabled:opacity-60"
+              >
+                {authLoading ? "Signing in..." : "Sign in"}
+              </button>
+
+              <div className="flex items-center justify-between text-xs pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResetEmail(authEmail);
+                    setResetMode("forgot");
+                    setAuthError("");
+                    setResetMessage("");
+                  }}
+                  className="text-stone-600 hover:text-stone-900 underline"
+                >
+                  Forgot password?
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowPrivacyNotice(true)}
+                  className="text-stone-600 hover:text-stone-900 underline"
+                >
+                  Privacy Notice
+                </button>
+              </div>
+            </form>
+          )}
+
+          {resetMode !== "login" && (
+            <div className="border-t border-stone-200 mt-4 pt-3 text-center">
+              <button
+                type="button"
+                onClick={() => setShowPrivacyNotice(true)}
+                className="text-xs text-stone-600 hover:text-stone-900 underline"
+              >
+                Privacy Notice
+              </button>
+            </div>
+          )}
         </div>
+        {showPrivacyNotice && <PrivacyNoticeModal onClose={() => setShowPrivacyNotice(false)} />}
       </div>
     );
   }
@@ -3232,9 +3795,11 @@ export default function App() {
         userId={session.userId}
         staffName={profile?.full_name || session.email}
         settingName={settingInfo?.name}
+        supabaseFetch={supabaseFetch}
         onUnlock={() => {
           setIsLocked(false);
-          loadTenantData();
+          setInitialLoading(true);
+          loadTenantData(session, profile, { forceUnlock: true });
         }}
         onVerifyPassword={verifyCurrentPassword}
         onFullLogout={handleFullLogout}
@@ -3598,6 +4163,7 @@ export default function App() {
                       const needsStaff = Math.max(0, requiredStaff - roomStaffCount);
                       const checkRatio = needsStaff > 0 && unknownStaffCount > 0;
                       const isZeroStaffCritical = roomInCount > 0 && roomStaffCount === 0 && !checkRatio;
+                      const qualCheck = checkRoomQualifications(countingStaff, roomInCount);
 
                       return (
                         <section
@@ -3613,30 +4179,45 @@ export default function App() {
                                 {AGE_BAND_LABELS[room.age_band] || room.age_band} · {roomInCount} in · {roomStaffCount} staff{roomSupervisedCount > 0 ? ` + ${roomSupervisedCount} supervised` : ""}{unknownStaffCount > 0 ? ` + ${unknownStaffCount} unknown` : ""}
                               </p>
                             </div>
-                            <span
-                              className={`text-xs font-medium px-2.5 py-1 rounded-full ${
-                                roomInCount === 0
-                                  ? "bg-stone-100 text-stone-600"
+                            <div className="flex flex-wrap justify-end gap-1.5">
+                              <span
+                                className={`text-xs font-medium px-2.5 py-1 rounded-full ${
+                                  roomInCount === 0
+                                    ? "bg-stone-100 text-stone-600"
+                                    : checkRatio
+                                    ? "bg-amber-100 text-amber-950 font-semibold"
+                                    : isZeroStaffCritical
+                                    ? "bg-[#B42318] text-white font-semibold"
+                                    : needsStaff > 0
+                                    ? "bg-red-100 text-red-800"
+                                    : "bg-emerald-100 text-emerald-800"
+                                }`}
+                              >
+                                {roomInCount === 0
+                                  ? "No children in"
                                   : checkRatio
-                                  ? "bg-amber-100 text-amber-950 font-semibold"
+                                  ? "Check ratio: staff details missing"
                                   : isZeroStaffCritical
-                                  ? "bg-[#B42318] text-white font-semibold"
+                                  ? `CRITICAL: 0 staff (${requiredStaff} needed)`
                                   : needsStaff > 0
-                                  ? "bg-red-100 text-red-800"
-                                  : "bg-emerald-100 text-emerald-800"
-                              }`}
-                            >
-                              {roomInCount === 0
-                                ? "No children in"
-                                : checkRatio
-                                ? "Check ratio: staff details missing"
-                                : isZeroStaffCritical
-                                ? `CRITICAL: 0 staff (${requiredStaff} needed)`
-                                : needsStaff > 0
-                                ? `Needs ${needsStaff} more staff`
-                                : "Ratio met"}
-                            </span>
+                                  ? `Needs ${needsStaff} more staff`
+                                  : "Ratio met"}
+                              </span>
+                              {!qualCheck.ok && (
+                                <span
+                                  title={qualCheck.reason}
+                                  className="text-xs font-semibold px-2.5 py-1 rounded-full bg-amber-100 text-amber-950 border border-amber-300"
+                                >
+                                  {qualCheck.warning}
+                                </span>
+                              )}
+                            </div>
                           </div>
+                          {!qualCheck.ok && (
+                            <p className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-1.5 text-xs text-amber-950">
+                              <strong>{qualCheck.warning}:</strong> {qualCheck.reason}
+                            </p>
+                          )}
 
                           <div className="divide-y divide-stone-100">
                             {roomChildrenDisplayed.length === 0 ? (
@@ -3754,6 +4335,18 @@ export default function App() {
                   embedded={true}
                 />
 
+                <AbsenceFollowUpPanel
+                  childrenRoster={childrenRoster}
+                  openChildAttMap={openChildAttMap}
+                  absenceFollowUps={absenceFollowUps}
+                  setAbsenceFollowUps={setAbsenceFollowUps}
+                  profile={profile}
+                  supabaseFetch={supabaseFetch}
+                  appendAudit={appendAudit}
+                  showToast={showToast}
+                  formatError={formatError}
+                />
+
                 <PagedHistoryPanel
                   title="Child Attendance Register"
                   table="child_attendance"
@@ -3792,7 +4385,11 @@ export default function App() {
                                 <td className="py-2 pr-3 text-stone-700">{formatDateTimeUK(row.signed_in_at)}</td>
                                 <td className="py-2 pr-3 text-stone-700">
                                   {row.signed_out_at ? (
-                                    formatDateTimeUK(row.signed_out_at)
+                                    row.signed_out_time_unknown ? (
+                                      <span className="text-amber-800 font-medium">Time unknown</span>
+                                    ) : (
+                                      formatDateTimeUK(row.signed_out_at)
+                                    )
                                   ) : (
                                     <span className="text-emerald-700 font-medium">In setting</span>
                                   )}
@@ -4000,6 +4597,7 @@ export default function App() {
                             <p className="text-sm font-semibold">{c ? `${c.first_name} ${c.last_name}` : "Child"} · {p.area_of_need}</p>
                             <span className="text-xs bg-emerald-100 text-emerald-900 px-2 py-0.5 rounded-full">{p.apdr_stage}</span>
                           </div>
+                          {p.assess?.summary && <p className="text-xs text-stone-700"><strong>Assessment summary:</strong> {p.assess.summary}</p>}
                           {p.strengths && <p className="text-xs text-stone-700"><strong>Strengths:</strong> {p.strengths}</p>}
                           {p.targets && <p className="text-xs text-stone-700"><strong>Targets:</strong> {p.targets}</p>}
                           <p className="text-xs text-stone-500">Lead: {p.responsible_lead || "not set"} · Review: {p.review_date || "no date set"}</p>
@@ -4008,6 +4606,18 @@ export default function App() {
                     })
                   )}
                 </section>
+
+                <SendProvisionsPanel
+                  childrenRoster={childrenRoster}
+                  sendAreas={SEND_AREAS}
+                  provisionRecords={provisionRecords}
+                  setProvisionRecords={setProvisionRecords}
+                  profile={profile}
+                  supabaseFetch={supabaseFetch}
+                  appendAudit={appendAudit}
+                  showToast={showToast}
+                  formatError={formatError}
+                />
               </div>
             )}
 
@@ -4288,9 +4898,51 @@ export default function App() {
                       Parent informed today (timestamped on save)
                     </label>
                     {marDoseError && <p className="text-sm text-red-700">{marDoseError}</p>}
-                    <button type="submit" disabled={marDoseBusy} className="min-h-[44px] px-4 rounded-lg bg-[#0B5D44] text-white text-sm font-medium">
-                      {marDoseBusy ? "Saving..." : "Record dose"}
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button type="submit" disabled={marDoseBusy} className="min-h-[44px] px-4 rounded-lg bg-[#0B5D44] text-white text-sm font-medium">
+                        {marDoseBusy ? "Saving..." : "Record dose"}
+                      </button>
+                      {isManagerOrDsl && (
+                        <button
+                          type="button"
+                          onClick={() => setMarOverrideOpen((v) => !v)}
+                          className="min-h-[44px] px-3 rounded-lg border border-amber-400 bg-amber-50 text-amber-950 text-xs font-medium hover:bg-amber-100"
+                        >
+                          {marOverrideOpen ? "Hide manager override" : "Dose already given outside limits? (Manager only)"}
+                        </button>
+                      )}
+                    </div>
+                    {isManagerOrDsl && marOverrideOpen && (
+                      <div className="rounded-xl border border-amber-300 bg-amber-50/70 p-3 space-y-2.5">
+                        <p className="text-xs font-semibold text-amber-950">
+                          Manager override — truthfully record a dose already given outside consent limits
+                        </p>
+                        <p className="text-xs text-amber-900">
+                          Only use this when a dose has already been given (for example, too early or above the interval limit) and must be recorded honestly for child safety and audit. It will be clearly marked in the log and audit trail.
+                        </p>
+                        <div>
+                          <label htmlFor="md-override-reason" className="block text-xs font-medium text-amber-950 mb-1">
+                            Reason for override * (min 5 characters)
+                          </label>
+                          <textarea
+                            id="md-override-reason"
+                            rows={2}
+                            value={marOverrideReason}
+                            onChange={(e) => setMarOverrideReason(e.target.value)}
+                            placeholder="e.g. Dose already given 25 minutes early by mistake; parent informed and medical advice checked."
+                            className="w-full rounded-lg border border-amber-300 bg-white p-2.5 text-sm"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          disabled={marDoseBusy}
+                          onClick={handleRecordDoseOverride}
+                          className="min-h-[44px] px-4 rounded-lg bg-amber-700 text-white text-sm font-medium hover:bg-amber-800 disabled:opacity-50"
+                        >
+                          {marDoseBusy ? "Saving..." : "Record dose given outside limits"}
+                        </button>
+                      </div>
+                    )}
                   </form>
                 </section>
 
@@ -4490,6 +5142,13 @@ export default function App() {
                                 <p className="text-stone-700"><strong>Location:</strong> {a.location || "—"}</p>
                                 <p className="text-stone-700"><strong>Summary:</strong> {a.injury_summary || a.description}</p>
                                 <p className="text-stone-700"><strong>First aid:</strong> {a.first_aid_given || a.first_aid}</p>
+                                {(a.staff_involved || a.witnesses) && (
+                                  <p className="text-stone-600">
+                                    {a.staff_involved && <><strong>Staff involved:</strong> {a.staff_involved}</>}
+                                    {a.staff_involved && a.witnesses ? " · " : ""}
+                                    {a.witnesses && <><strong>Witnesses:</strong> {a.witnesses}</>}
+                                  </p>
+                                )}
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                   <p className={isUninformed ? "text-amber-950 font-medium" : "text-stone-700"}>
                                     <strong>Parent informed:</strong>{" "}
@@ -4622,9 +5281,22 @@ export default function App() {
                       No known allergies (explicit confirmation)
                     </label>
                     {!enrolForm.noKnownAllergies && (
-                      <div>
-                        <label htmlFor="enrol-allergies" className="block text-xs font-medium mb-1">Allergies / medical notes *</label>
-                        <input id="enrol-allergies" required value={enrolForm.allergies} onChange={(e) => setEnrolForm({ ...enrolForm, allergies: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
+                      <div className="space-y-3">
+                        <AllergyEntriesEditor
+                          entries={enrolForm.allergiesStructured || []}
+                          onChange={(nextEntries) => setEnrolForm({ ...enrolForm, allergiesStructured: nextEntries })}
+                          idPrefix="enrol-allergy"
+                        />
+                        <div>
+                          <label htmlFor="enrol-allergies" className="block text-xs font-medium mb-1">Allergies / medical notes *</label>
+                          <input
+                            id="enrol-allergies"
+                            required={normalizeStructuredAllergies(enrolForm.allergiesStructured).length === 0}
+                            value={enrolForm.allergies}
+                            onChange={(e) => setEnrolForm({ ...enrolForm, allergies: e.target.value })}
+                            className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm"
+                          />
+                        </div>
                       </div>
                     )}
                   </div>
@@ -4735,7 +5407,13 @@ export default function App() {
                                 <td className="py-2 pr-3 font-medium text-stone-900">{staffById.get(row.staff_id)?.staff_name || "Unknown"}</td>
                                 <td className="py-2 pr-3 text-stone-600">{rooms.find((r) => r.id === row.room_id)?.name || "—"}</td>
                                 <td className="py-2 pr-3 text-stone-700">{formatDateTimeUK(row.signed_in_at)}</td>
-                                <td className="py-2 text-stone-700">{row.signed_out_at ? formatDateTimeUK(row.signed_out_at) : "Not signed out"}</td>
+                                <td className="py-2 text-stone-700">
+                                  {row.signed_out_at
+                                    ? row.signed_out_time_unknown
+                                      ? <span className="text-amber-800 font-medium">Time unknown</span>
+                                      : formatDateTimeUK(row.signed_out_at)
+                                    : "Not signed out"}
+                                </td>
                               </tr>
                             ))}
                           </tbody>
@@ -5130,14 +5808,30 @@ export default function App() {
 
                 <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
                   <h2 className="text-base font-semibold">Invoices ({invoices.length})</h2>
-                  {invoices.map((inv) => (
-                    <div key={inv.id} className="rounded-xl border border-stone-200 p-4 text-xs space-y-1.5">
-                      <p className="text-sm font-semibold text-stone-900">
-                        {inv.invoice_number} · {inv.family_label}
-                      </p>
-                      <p className="text-stone-600">Net due: {formatMoneyGBP(inv.net_due)} · {inv.status}</p>
+                  {invoices.length === 0 ? (
+                    <p className="text-sm text-stone-500">No invoices issued yet.</p>
+                  ) : (
+                    <div className="space-y-3">
+                      {invoices.map((inv) => (
+                        <div key={inv.id} className="rounded-xl border border-stone-200 p-4 text-xs space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-sm font-semibold text-stone-900">
+                              {inv.invoice_number} · {inv.family_label}
+                            </p>
+                            <span className="px-2 py-0.5 rounded-full bg-stone-100 text-stone-800 font-medium">
+                              {inv.status}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-2 gap-1 text-stone-600">
+                            <span>Gross fee: {formatMoneyGBP(inv.gross_fee)}</span>
+                            <span>Funded deduction: {formatMoneyGBP(inv.funded_deduction)}</span>
+                            <span>Tax-Free Childcare: {formatMoneyGBP(inv.tfc_credit)}</span>
+                            <span className="font-semibold text-stone-900">Net due: {formatMoneyGBP(inv.net_due)}</span>
+                          </div>
+                        </div>
+                      ))}
                     </div>
-                  ))}
+                  )}
                 </section>
               </div>
             )}
@@ -5231,7 +5925,32 @@ export default function App() {
               </div>
             )}
 
-            {activeTab === "activities" && <SuggestedActivities embedded={true} defaultContext="all" />}
+            {activeTab === "activities" && (
+              <SuggestedActivities
+                embedded={true}
+                defaultContext="all"
+                onStartObservation={(act) => {
+                  const matchedArea = EYFS_AREAS.includes(act?.eyfsArea) ? act.eyfsArea : EYFS_AREAS[0];
+                  setItmpForm({
+                    ...itmpForm,
+                    developmentalArea: matchedArea,
+                    notice: `Activity: ${act?.title || "Suggested activity"} — ${act?.summary || ""}`.trim(),
+                    respond: act?.settingTip || itmpForm.respond,
+                  });
+                  setActiveTab("itmp");
+                  showToast("success", `Pre-filled ITMP observation from "${act?.title || "Activity"}". Choose a child to save.`);
+                }}
+                onShareToParent={(act) => {
+                  const tip = act?.homeTip || act?.summary || "";
+                  setMsgForm({
+                    ...msgForm,
+                    text: `Activity idea to try at home — ${act?.title || "Activity"}: ${tip}`.trim(),
+                  });
+                  setActiveTab("families");
+                  showToast("success", `Pre-filled parent message with "${act?.title || "Activity"}". Choose a child to send.`);
+                }}
+              />
+            )}
 
             {activeTab === "settings" && (
               <SettingsTab
@@ -5240,6 +5959,11 @@ export default function App() {
                 rooms={rooms}
                 setRooms={setRooms}
                 profile={profile}
+                session={session}
+                supabaseUrl={supabaseUrl}
+                supabaseAnonKey={supabaseAnonKey}
+                onSessionTokenUpgraded={handleSessionTokenUpgraded}
+                onOpenPrivacyNotice={() => setShowPrivacyNotice(true)}
                 isManagerOrDsl={isManagerOrDsl}
                 supabaseFetch={supabaseFetch}
                 appendAudit={appendAudit}
@@ -5607,6 +6331,7 @@ export default function App() {
         </div>
       )}
 
+      {showPrivacyNotice && <PrivacyNoticeModal onClose={() => setShowPrivacyNotice(false)} />}
       {toastView}
     </div>
   );

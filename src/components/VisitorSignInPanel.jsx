@@ -158,25 +158,28 @@ export default function VisitorSignInPanel({
   };
 
   const handleSignOut = async (visitor) => {
-    const nowIso = new Date().toISOString();
+    const fallbackIso = new Date().toISOString();
     if (isStandalonePreview) {
       setPreviewLogs((prev) =>
-        prev.map((v) => (v.id === visitor.id ? { ...v, signed_out_at: nowIso } : v))
+        prev.map((v) => (v.id === visitor.id ? { ...v, signed_out_at: fallbackIso } : v))
       );
       return;
     }
 
     try {
-      await supabaseFetch(`/rest/v1/visitor_logs?id=eq.${visitor.id}`, {
+      const updated = await supabaseFetch(`/rest/v1/visitor_logs?id=eq.${visitor.id}`, {
         method: "PATCH",
+        headers: { Prefer: "return=representation" },
         body: JSON.stringify({
-          signed_out_at: nowIso,
+          signed_out_at: fallbackIso,
           signed_out_by: profile?.id || null,
         }),
       });
+      const serverRow = Array.isArray(updated) && updated[0] ? updated[0] : null;
+      const signedOutAt = serverRow?.signed_out_at || fallbackIso;
       if (typeof setVisitorLogs === "function") {
         setVisitorLogs((prev) =>
-          prev.map((v) => (v.id === visitor.id ? { ...v, signed_out_at: nowIso } : v))
+          prev.map((v) => (v.id === visitor.id ? { ...v, signed_out_at: signedOutAt } : v))
         );
       }
       if (typeof appendAudit === "function") {
