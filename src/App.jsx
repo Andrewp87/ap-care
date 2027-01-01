@@ -4,7 +4,13 @@ import DraftBanner from "./components/DraftBanner";
 import StaffPinLock from "./components/StaffPinLock";
 import ErrorBoundary from "./components/ErrorBoundary";
 import ENGLAND_EYFS_2026 from "./config/compliance/englandEyfs2026";
-import { REFERRAL_OPTIONS, describeReferrals } from "./lib/referrals";
+import {
+  REFERRAL_OPTIONS,
+  SAFEGUARDING_STATUSES,
+  describeReferrals,
+  getSafeguardingEntries,
+  needsReferralCheck,
+} from "./lib/referrals";
 import useFloorRealtime, { applyRealtimeRow } from "./hooks/useFloorRealtime";
 import GroupedNav from "./components/GroupedNav";
 import ChildProfileModal from "./components/ChildProfileModal";
@@ -601,6 +607,10 @@ export default function App() {
   const sgForm = sgDraft.value;
   const setSgForm = sgDraft.setValue;
   const [sgBusy, setSgBusy] = useState(false);
+  // Safeguarding follow-up form stays strictly in memory (never written to device drafts)
+  const [sgFollowUpRecordId, setSgFollowUpRecordId] = useState("");
+  const [sgFollowUpForm, setSgFollowUpForm] = useState(null);
+  const [sgFollowUpBusy, setSgFollowUpBusy] = useState(false);
 
   // Family Messaging Form (Drafted)
   const msgDraft = useLocalDraft(
@@ -2505,9 +2515,11 @@ export default function App() {
     const initialChronology = [
       {
         at: nowIso,
+        date: sgForm.incidentDate || ukTodayISO(),
         by: profile.full_name || session?.email || "DSL",
         note: sgForm.summary.trim(),
         action_taken: sgForm.actionTaken.trim() || null,
+        status: "Open",
       },
     ];
     setSgBusy(true);
@@ -2540,6 +2552,90 @@ export default function App() {
       showToast("error", formatError(err));
     } finally {
       setSgBusy(false);
+    }
+  };
+
+  const openSafeguardingFollowUp = (rec) => {
+    if (!rec) return;
+    if (sgFollowUpRecordId === rec.id) {
+      setSgFollowUpRecordId("");
+      setSgFollowUpForm(null);
+      return;
+    }
+    const existingRefs = rec.referrals && typeof rec.referrals === "object" ? rec.referrals : {};
+    setSgFollowUpRecordId(rec.id);
+    setSgFollowUpForm({
+      date: ukTodayISO(),
+      status: SAFEGUARDING_STATUSES.includes(rec.status) ? rec.status : "Open",
+      note: "",
+      actionTaken: "",
+      outcome: rec.outcome || "",
+      refSocialCare: Boolean(existingRefs.children_social_care),
+      refPolice: Boolean(existingRefs.police),
+      refLado: Boolean(existingRefs.lado),
+      refOfsted: Boolean(existingRefs.ofsted),
+      referralNotes: existingRefs.notes || "",
+      markReferralsChecked: needsReferralCheck(rec),
+    });
+  };
+
+  const handleSaveSafeguardingFollowUp = async (e, rec) => {
+    e.preventDefault();
+    if (!rec || !sgFollowUpForm) return;
+    const note = sgFollowUpForm.note.trim();
+    const outcome = sgFollowUpForm.outcome.trim();
+    if (!note) {
+      showToast("error", "Please enter a dated follow-up note.");
+      return;
+    }
+    if (!SAFEGUARDING_STATUSES.includes(sgFollowUpForm.status)) {
+      showToast("error", "Status must be Open, Monitoring, Referred or Closed.");
+      return;
+    }
+    if (sgFollowUpForm.status === "Closed" && !outcome) {
+      showToast("error", "Closing a safeguarding concern requires an outcome.");
+      return;
+    }
+    const referralsPayload = {
+      children_social_care: Boolean(sgFollowUpForm.refSocialCare),
+      police: Boolean(sgFollowUpForm.refPolice),
+      lado: Boolean(sgFollowUpForm.refLado),
+      ofsted: Boolean(sgFollowUpForm.refOfsted),
+      notes: sgFollowUpForm.referralNotes.trim() || null,
+    };
+    setSgFollowUpBusy(true);
+    try {
+      const updated = await supabaseFetch("/rest/v1/rpc/add_safeguarding_follow_up", {
+        method: "POST",
+        body: JSON.stringify({
+          p_record_id: rec.id,
+          p_follow_up_date: sgFollowUpForm.date || ukTodayISO(),
+          p_note: note,
+          p_action_taken: sgFollowUpForm.actionTaken.trim() || null,
+          p_status: sgFollowUpForm.status,
+          p_outcome: outcome || null,
+          p_referrals: referralsPayload,
+          p_mark_referrals_checked: true,
+        }),
+      });
+      if (updated && updated.id) {
+        setSafeguardingRecords((prev) =>
+          prev.map((row) => (row.id === updated.id ? updated : row))
+        );
+      }
+      setSgFollowUpRecordId("");
+      setSgFollowUpForm(null);
+      showToast(
+        "success",
+        sgFollowUpForm.status === "Closed"
+          ? "Safeguarding concern closed with outcome."
+          : `Safeguarding follow-up saved (${sgFollowUpForm.status}).`
+      );
+    } catch (err) {
+      console.error("Safeguarding follow-up save failed:", err);
+      showToast("error", formatError(err));
+    } finally {
+      setSgFollowUpBusy(false);
     }
   };
 
@@ -4159,23 +4255,229 @@ export default function App() {
                       </div>
                     </form>
 
-                    <div className="border-t border-stone-200 pt-4 space-y-2">
-                      <h3 className="text-sm font-semibold">Vault Records ({safeguardingRecords.length})</h3>
-                      {safeguardingRecords.map((rec) => (
-                        <div key={rec.id} className="rounded-xl border border-red-200 bg-red-50/40 p-3 text-xs space-y-1">
-                          <div className="flex justify-between gap-2">
-                            <span className="font-semibold text-red-950">
-                              {rec.child_initials} · {rec.category || "Concern"} ({rec.status || "Open"})
-                            </span>
-                            <span className="text-stone-500">{rec.incident_date || formatDateTimeUK(rec.created_at)}</span>
-                          </div>
-                          <p className="text-stone-800">{rec.chronology_note}</p>
-                          {rec.action_taken && <p className="text-stone-700"><strong>Action taken:</strong> {rec.action_taken}</p>}
-                          <p className="text-stone-700"><strong>Referred to:</strong> {describeReferrals(rec.referrals)}</p>
-                          {rec.outcome && <p className="text-stone-700"><strong>Outcome:</strong> {rec.outcome}</p>}
+                    {(() => {
+                      const referralCheckRecords = safeguardingRecords.filter((rec) => needsReferralCheck(rec));
+                      return (
+                        <div className="border-t border-stone-200 pt-4 space-y-3">
+                          {referralCheckRecords.length > 0 && (
+                            <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 space-y-2 text-xs">
+                              <div>
+                                <h3 className="text-sm font-semibold text-amber-950">
+                                  Referrals to check ({referralCheckRecords.length})
+                                </h3>
+                                <p className="text-amber-900">
+                                  These concerns were saved while the referral boxes were missing from the form. Please check each record and add a follow-up to confirm or record any referrals.
+                                </p>
+                              </div>
+                              <ul className="space-y-1.5">
+                                {referralCheckRecords.map((rec) => (
+                                  <li
+                                    key={`refcheck-${rec.id}`}
+                                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white border border-amber-200 px-3 py-2"
+                                  >
+                                    <span className="text-stone-800">
+                                      <strong>{rec.child_initials}</strong> · {rec.category || "Concern"} ·{" "}
+                                      {rec.incident_date || formatDateTimeUK(rec.created_at)}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => openSafeguardingFollowUp(rec)}
+                                      className="min-h-[36px] px-3 rounded-lg bg-amber-700 text-white text-xs font-medium"
+                                    >
+                                      Check referrals
+                                    </button>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+
+                          <h3 className="text-sm font-semibold">Vault Records ({safeguardingRecords.length})</h3>
+                          {safeguardingRecords.map((rec) => {
+                            const entries = getSafeguardingEntries(rec);
+                            const isEditingFollowUp = sgFollowUpRecordId === rec.id && sgFollowUpForm;
+                            const needsCheck = needsReferralCheck(rec);
+                            return (
+                              <div key={rec.id} className="rounded-xl border border-red-200 bg-red-50/40 p-3 text-xs space-y-2">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="font-semibold text-red-950">
+                                    {rec.child_initials} · {rec.category || "Concern"} ({rec.status || "Open"})
+                                  </span>
+                                  <div className="flex items-center gap-2">
+                                    <span className="text-stone-500">{rec.incident_date || formatDateTimeUK(rec.created_at)}</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => openSafeguardingFollowUp(rec)}
+                                      className="min-h-[36px] px-3 rounded-lg border border-red-300 bg-white text-[#B42318] text-xs font-medium"
+                                    >
+                                      {isEditingFollowUp ? "Cancel" : "Add follow-up"}
+                                    </button>
+                                  </div>
+                                </div>
+                                {needsCheck && (
+                                  <p className="text-amber-900 bg-amber-50 border border-amber-300 rounded px-2 py-1 font-medium">
+                                    Saved while referral boxes were missing — DSL check needed.
+                                  </p>
+                                )}
+                                <p className="text-stone-800">{rec.chronology_note}</p>
+                                {rec.action_taken && <p className="text-stone-700"><strong>Action taken:</strong> {rec.action_taken}</p>}
+                                <p className="text-stone-700"><strong>Referred to:</strong> {describeReferrals(rec.referrals)}</p>
+                                {rec.outcome && <p className="text-stone-700"><strong>Outcome:</strong> {rec.outcome}</p>}
+
+                                {entries.length > 1 && (
+                                  <div className="pt-2 border-t border-red-200/80 space-y-1.5">
+                                    <p className="font-semibold text-red-950">Dated chronology ({entries.length} entries)</p>
+                                    <ol className="space-y-1.5">
+                                      {entries.map((entry, idx) => (
+                                        <li
+                                          key={entry.id || `${rec.id}-entry-${idx}`}
+                                          className="rounded-lg border border-stone-200 bg-white p-2 space-y-0.5"
+                                        >
+                                          <div className="flex flex-wrap justify-between gap-2 text-[11px] text-stone-500">
+                                            <span className="font-medium text-stone-800">
+                                              {entry.date || formatDateTimeUK(entry.at)}
+                                              {entry.by ? ` · ${entry.by}` : ""}
+                                            </span>
+                                            {entry.status && (
+                                              <span className="font-semibold text-red-900">{entry.status}</span>
+                                            )}
+                                          </div>
+                                          <p className="text-stone-800">{entry.note}</p>
+                                          {entry.action_taken && (
+                                            <p className="text-stone-700">Action: {entry.action_taken}</p>
+                                          )}
+                                          {entry.outcome && (
+                                            <p className="text-stone-700">Closure outcome: {entry.outcome}</p>
+                                          )}
+                                        </li>
+                                      ))}
+                                    </ol>
+                                  </div>
+                                )}
+
+                                {isEditingFollowUp && (
+                                  <form
+                                    onSubmit={(e) => handleSaveSafeguardingFollowUp(e, rec)}
+                                    className="mt-2 pt-3 border-t border-red-200 grid grid-cols-1 sm:grid-cols-2 gap-3 bg-white rounded-lg p-3"
+                                  >
+                                    <div>
+                                      <label htmlFor={`sg-fu-date-${rec.id}`} className="block text-xs font-medium mb-1">
+                                        Follow-up date *
+                                      </label>
+                                      <input
+                                        id={`sg-fu-date-${rec.id}`}
+                                        type="date"
+                                        required
+                                        value={sgFollowUpForm.date}
+                                        onChange={(e) => setSgFollowUpForm({ ...sgFollowUpForm, date: e.target.value })}
+                                        className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm"
+                                      />
+                                    </div>
+                                    <div>
+                                      <label htmlFor={`sg-fu-status-${rec.id}`} className="block text-xs font-medium mb-1">
+                                        Status *
+                                      </label>
+                                      <select
+                                        id={`sg-fu-status-${rec.id}`}
+                                        value={sgFollowUpForm.status}
+                                        onChange={(e) => setSgFollowUpForm({ ...sgFollowUpForm, status: e.target.value })}
+                                        className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white"
+                                      >
+                                        {SAFEGUARDING_STATUSES.map((st) => (
+                                          <option key={st} value={st}>{st}</option>
+                                        ))}
+                                      </select>
+                                    </div>
+                                    <div className="sm:col-span-2">
+                                      <label htmlFor={`sg-fu-note-${rec.id}`} className="block text-xs font-medium mb-1">
+                                        Follow-up note *
+                                      </label>
+                                      <textarea
+                                        id={`sg-fu-note-${rec.id}`}
+                                        rows={2}
+                                        required
+                                        value={sgFollowUpForm.note}
+                                        onChange={(e) => setSgFollowUpForm({ ...sgFollowUpForm, note: e.target.value })}
+                                        className="w-full rounded-lg border border-stone-300 p-2 text-sm"
+                                      />
+                                    </div>
+                                    <div className="sm:col-span-2">
+                                      <label htmlFor={`sg-fu-action-${rec.id}`} className="block text-xs font-medium mb-1">
+                                        Action taken
+                                      </label>
+                                      <textarea
+                                        id={`sg-fu-action-${rec.id}`}
+                                        rows={2}
+                                        value={sgFollowUpForm.actionTaken}
+                                        onChange={(e) => setSgFollowUpForm({ ...sgFollowUpForm, actionTaken: e.target.value })}
+                                        className="w-full rounded-lg border border-stone-300 p-2 text-sm"
+                                      />
+                                    </div>
+                                    <fieldset className="sm:col-span-2 flex flex-wrap gap-4 text-sm">
+                                      <legend className="text-xs font-medium mb-1">Update referrals</legend>
+                                      {REFERRAL_OPTIONS.map(([key, , label]) => (
+                                        <label key={`fu-${key}`} className="flex items-center gap-2 min-h-[44px]">
+                                          <input
+                                            type="checkbox"
+                                            checked={Boolean(sgFollowUpForm[key])}
+                                            onChange={(e) => setSgFollowUpForm({ ...sgFollowUpForm, [key]: e.target.checked })}
+                                          />
+                                          {label}
+                                        </label>
+                                      ))}
+                                    </fieldset>
+                                    <div>
+                                      <label htmlFor={`sg-fu-refnotes-${rec.id}`} className="block text-xs font-medium mb-1">
+                                        Referral reference / notes
+                                      </label>
+                                      <input
+                                        id={`sg-fu-refnotes-${rec.id}`}
+                                        value={sgFollowUpForm.referralNotes}
+                                        onChange={(e) => setSgFollowUpForm({ ...sgFollowUpForm, referralNotes: e.target.value })}
+                                        className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm"
+                                      />
+                                    </div>
+                                    <div>
+                                      <label htmlFor={`sg-fu-outcome-${rec.id}`} className="block text-xs font-medium mb-1">
+                                        {sgFollowUpForm.status === "Closed" ? "Closure outcome *" : "Outcome / next steps"}
+                                      </label>
+                                      <input
+                                        id={`sg-fu-outcome-${rec.id}`}
+                                        required={sgFollowUpForm.status === "Closed"}
+                                        value={sgFollowUpForm.outcome}
+                                        onChange={(e) => setSgFollowUpForm({ ...sgFollowUpForm, outcome: e.target.value })}
+                                        placeholder={sgFollowUpForm.status === "Closed" ? "Required to close this concern" : ""}
+                                        className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm"
+                                      />
+                                    </div>
+                                    <div className="sm:col-span-2 flex flex-wrap gap-2">
+                                      <button
+                                        type="submit"
+                                        disabled={sgFollowUpBusy}
+                                        className="min-h-[44px] px-4 rounded-lg bg-[#B42318] text-white text-sm font-medium"
+                                      >
+                                        {sgFollowUpBusy ? "Saving..." : "Save follow-up"}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={sgFollowUpBusy}
+                                        onClick={() => {
+                                          setSgFollowUpRecordId("");
+                                          setSgFollowUpForm(null);
+                                        }}
+                                        className="min-h-[44px] px-4 rounded-lg border border-stone-300 bg-white text-stone-700 text-sm font-medium"
+                                      >
+                                        Cancel
+                                      </button>
+                                    </div>
+                                  </form>
+                                )}
+                              </div>
+                            );
+                          })}
                         </div>
-                      ))}
-                    </div>
+                      );
+                    })()}
                   </section>
                 )}
 
