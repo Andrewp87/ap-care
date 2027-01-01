@@ -37,6 +37,7 @@ import AbsenceFollowUpPanel from "./components/AbsenceFollowUpPanel";
 import SendProvisionsPanel from "./components/SendProvisionsPanel";
 import TwoStepAuthPanel from "./components/TwoStepAuthPanel";
 import PrivacyNoticeModal from "./components/PrivacyNoticeModal";
+import PlatformAdminPanel from "./components/PlatformAdminPanel";
 import {
   fetchAuthUserFactors,
   getTokenAal,
@@ -520,7 +521,8 @@ export default function App() {
   const [recoveryToken, setRecoveryToken] = useState("");
   const [newPassword1, setNewPassword1] = useState("");
   const [newPassword2, setNewPassword2] = useState("");
-  const [pendingMfa, setPendingMfa] = useState(null); // { session, profile, factorId, required }
+  const [pendingMfa, setPendingMfa] = useState(null); // { session, profile, factorId, required, isPlatformAdmin }
+  const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
   const [isLocked, setIsLockedState] = useState(readInitialLock);
   const isLockedRef = useRef(isLocked);
   const setIsLocked = (next) => {
@@ -817,6 +819,7 @@ export default function App() {
           } catch {
             // ignore storage errors
           }
+          setIsPlatformAdmin(false);
           setSession(updatedSession);
           setProfile(nextProfile);
           if (!isLockedRef.current) {
@@ -824,6 +827,42 @@ export default function App() {
             await loadTenantData(updatedSession, nextProfile);
           } else {
             setInitialLoading(false);
+          }
+        } else if (!cancelled && !nextProfile?.setting_id) {
+          saved = sessionRef.current || saved;
+          const status = await supabaseFetch(
+            "/rest/v1/rpc/platform_status",
+            { method: "POST", body: "{}" },
+            saved.accessToken
+          ).catch(() => null);
+          if (!cancelled && status?.admin) {
+            if (status.two_step) {
+              setIsPlatformAdmin(true);
+              setSession(saved);
+              setProfile(null);
+            } else {
+              let factorId = null;
+              try {
+                const { factors } = await fetchAuthUserFactors(
+                  supabaseUrl,
+                  supabaseAnonKey,
+                  saved.accessToken
+                );
+                factorId =
+                  (factors || []).find(
+                    (f) => f.factor_type === "totp" && f.status === "verified"
+                  )?.id || null;
+              } catch {
+                // fallback to enrolment
+              }
+              setPendingMfa({
+                session: saved,
+                profile: null,
+                factorId,
+                required: true,
+                isPlatformAdmin: true,
+              });
+            }
           }
         }
       } catch (err) {
@@ -1578,11 +1617,28 @@ export default function App() {
       // ignore storage errors
     }
     setPendingMfa(null);
+    setIsPlatformAdmin(false);
     setIsLocked(false);
     setSession(sessionWithProfile);
     setProfile(activeProfile);
     setInitialLoading(true);
     await loadTenantData(sessionWithProfile, activeProfile, { forceUnlock: true });
+  };
+
+  const finalizePlatformAdminSignIn = (activeSession) => {
+    const adminSession = { ...activeSession, isPlatformAdmin: true };
+    sessionRef.current = adminSession;
+    try {
+      window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(adminSession));
+    } catch {
+      // ignore storage errors
+    }
+    setPendingMfa(null);
+    setIsLocked(false);
+    setProfile(null);
+    setIsPlatformAdmin(true);
+    setSession(adminSession);
+    setInitialLoading(false);
   };
 
   const handleLogin = async (e) => {
@@ -1620,9 +1676,44 @@ export default function App() {
       );
       const nextProfile = Array.isArray(profileRows) ? profileRows[0] : null;
       if (!nextProfile?.setting_id) {
-        sessionRef.current = null;
-        window.localStorage.removeItem(SESSION_STORAGE_KEY);
-        setAuthError("No setting is assigned to this account.");
+        // Check whether this no-nursery login is an AP Care platform administrator (Part 3.14)
+        const status = await supabaseFetch(
+          "/rest/v1/rpc/platform_status",
+          { method: "POST", body: "{}" },
+          nextSession.accessToken
+        ).catch(() => null);
+        if (!status?.admin) {
+          sessionRef.current = null;
+          window.localStorage.removeItem(SESSION_STORAGE_KEY);
+          setAuthError("No setting is assigned to this account.");
+          return;
+        }
+        if (status.two_step) {
+          finalizePlatformAdminSignIn(nextSession);
+          return;
+        }
+        // Admin signed in with password only: require two-step sign-in (aal2) before opening panel
+        let adminFactorId = null;
+        try {
+          const { factors } = await fetchAuthUserFactors(
+            supabaseUrl,
+            supabaseAnonKey,
+            nextSession.accessToken
+          );
+          adminFactorId =
+            (factors || []).find(
+              (f) => f.factor_type === "totp" && f.status === "verified"
+            )?.id || null;
+        } catch {
+          // allow enrolment if factors check failed
+        }
+        setPendingMfa({
+          session: nextSession,
+          profile: null,
+          factorId: adminFactorId,
+          required: true,
+          isPlatformAdmin: true,
+        });
         return;
       }
       // Check whether this account has two-step sign-in enrolled and still needs aal2 verification
@@ -3422,6 +3513,18 @@ export default function App() {
               expiresAt:
                 Math.floor(Date.now() / 1000) + Number(verified.expires_in || 3600),
             };
+            if (pendingMfa.isPlatformAdmin) {
+              const st = await supabaseFetch(
+                "/rest/v1/rpc/platform_status",
+                { method: "POST", body: "{}" },
+                upgradedSession.accessToken
+              ).catch(() => null);
+              if (!st?.admin || !st?.two_step) {
+                throw new Error("Two-step verification was not confirmed by the server.");
+              }
+              finalizePlatformAdminSignIn(upgradedSession);
+              return;
+            }
             await finalizeTenantSignIn(upgradedSession, pendingMfa.profile);
           }}
           onCancelSignOut={() => {
@@ -3433,6 +3536,21 @@ export default function App() {
               // ignore storage errors
             }
           }}
+        />
+        {showPrivacyNotice && <PrivacyNoticeModal onClose={() => setShowPrivacyNotice(false)} />}
+      </>
+    );
+  }
+
+  // Platform Administrator View (AP Care employees only — never opens nursery screens)
+  if (session && isPlatformAdmin) {
+    return (
+      <>
+        <PlatformAdminPanel
+          session={session}
+          supabaseFetch={supabaseFetch}
+          onSignOut={handleFullLogout}
+          onOpenPrivacyNotice={() => setShowPrivacyNotice(true)}
         />
         {showPrivacyNotice && <PrivacyNoticeModal onClose={() => setShowPrivacyNotice(false)} />}
       </>

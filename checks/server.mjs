@@ -109,8 +109,11 @@ const PARENT_MAY_READ = ["settings", "messages"];
 
 function rowsFor(role, table, query) {
   if (table === "profiles") {
+    if (role === "N" || role === "A" || role === "A2") return [];
+    if (role === "G") return [{ id: "u-G", setting_id: S, full_name: "Guard Sample", role: "guardian" }];
     return [{ id: `u-${role}`, setting_id: S, full_name: "Sample User", role: ROLES[role] }];
   }
+  if (role === "N" || role === "G" || role === "A" || role === "A2") return [];
   if (HIDDEN[role]?.includes(table) || (role === "P" && !PARENT_MAY_READ.includes(table))) return [];
   let rows = data[table] || [];
   if (role === "P" && table === "messages") rows = rows.filter((r) => r.child_id === "c1");
@@ -316,6 +319,44 @@ export function startServer(port) {
       }
       if (url.pathname === "/api/rest/v1/rpc/clear_staff_lock_pin") {
         return json(200, { ok: true, has_pin: false });
+      }
+      if (url.pathname === "/api/rest/v1/rpc/platform_status") {
+        const role = (req.headers.authorization || "").replace("Bearer ", "");
+        if (role === "A") return json(200, { admin: true, two_step: false });
+        if (role === "A2") return json(200, { admin: true, two_step: true });
+        return json(200, { admin: false, two_step: false });
+      }
+      if (url.pathname === "/api/rest/v1/rpc/platform_nurseries") {
+        const role = (req.headers.authorization || "").replace("Bearer ", "");
+        if (role !== "A2") return json(403, { message: "Only an AP Care administrator who has passed two-step sign-in can do this." });
+        return json(200, [
+          { id: S, name: "Sample Nursery", regulator_urn: "EY000000", children: 3, staff_logins: 4, parent_logins: 1 },
+        ]);
+      }
+      if (url.pathname === "/api/rest/v1/rpc/platform_save_nursery") {
+        const role = (req.headers.authorization || "").replace("Bearer ", "");
+        if (role !== "A2") return json(403, { message: "Only an AP Care administrator who has passed two-step sign-in can do this." });
+        return json(200, "s-new");
+      }
+      if (url.pathname === "/api/rest/v1/rpc/platform_accounts") {
+        const role = (req.headers.authorization || "").replace("Bearer ", "");
+        if (role !== "A2") return json(403, { message: "Only an AP Care administrator who has passed two-step sign-in can do this." });
+        return json(200, [
+          { id: "u-unassigned", full_name: "New Manager", email: "newmgr@sample.test", role: null, setting_id: null, nursery: null, last_sign_in_at: null },
+          { id: "u-D", full_name: "Dana Lead", email: "D@sample.test", role: "setting_manager_dsl", setting_id: S, nursery: "Sample Nursery", last_sign_in_at: at(-2) },
+        ]);
+      }
+      if (url.pathname === "/api/rest/v1/rpc/platform_set_account") {
+        const role = (req.headers.authorization || "").replace("Bearer ", "");
+        if (role !== "A2") return json(403, { message: "Only an AP Care administrator who has passed two-step sign-in can do this." });
+        return json(200, null);
+      }
+      if (url.pathname === "/api/rest/v1/rpc/platform_activity") {
+        const role = (req.headers.authorization || "").replace("Bearer ", "");
+        if (role !== "A2") return json(403, { message: "Only an AP Care administrator who has passed two-step sign-in can do this." });
+        return json(200, [
+          { created_at: at(-1), admin_email: "A@sample.test", action: "Added the nursery Sample Nursery", nursery: "Sample Nursery" },
+        ]);
       }
       if (url.pathname.startsWith("/api/rest/v1/")) {
         if (req.method !== "GET") {
