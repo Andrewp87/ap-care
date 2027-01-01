@@ -723,6 +723,8 @@ export default function App() {
   const setMarDoseForm = marDoseDraft.setValue;
   const [marDoseError, setMarDoseError] = useState("");
   const [marDoseBusy, setMarDoseBusy] = useState(false);
+  const [marOverrideOpen, setMarOverrideOpen] = useState(false);
+  const [marOverrideReason, setMarOverrideReason] = useState("");
 
   // Accident Report Form (Drafted)
   const accDraft = useLocalDraft(
@@ -2088,6 +2090,49 @@ export default function App() {
       marDoseDraft.clearDraft(INITIAL_MAR_DOSE_FORM);
     } catch (err) {
       console.error("Dose save failed:", err);
+      setMarDoseError(formatError(err));
+    } finally {
+      setMarDoseBusy(false);
+    }
+  };
+
+  const handleRecordDoseOverride = async () => {
+    setMarDoseError("");
+    if (!isManagerOrDsl) {
+      setMarDoseError("Only a manager, DSL or site owner can record a dose given outside limits.");
+      return;
+    }
+    const consent = medConsents.find((c) => c.id === marDoseForm.consentId);
+    const amt = Number(marDoseForm.doseAmount);
+    const reason = marOverrideReason.trim();
+    if (!consent || !amt || amt <= 0) {
+      setMarDoseError("Please select the consent and enter the numeric dose that was given.");
+      return;
+    }
+    if (reason.length < 5) {
+      setMarDoseError("Please enter a clear reason (at least 5 characters) explaining why this dose was given outside limits.");
+      return;
+    }
+    setMarDoseBusy(true);
+    try {
+      const created = await supabaseFetch("/rest/v1/rpc/record_medication_dose_override_safe", {
+        method: "POST",
+        body: JSON.stringify({
+          p_consent_id: consent.id,
+          p_dose_amount: amt,
+          p_dose_unit: marDoseForm.doseUnit,
+          p_witnessed_by: marDoseForm.witnessedBy.trim() || null,
+          p_parent_informed_at: marDoseForm.parentInformedNow ? new Date().toISOString() : null,
+          p_override_reason: reason,
+        }),
+      });
+      if (created && created.id) setMedLogs((prev) => [created, ...prev]);
+      showToast("success", "Dose recorded truthfully as a manager override.");
+      marDoseDraft.clearDraft(INITIAL_MAR_DOSE_FORM);
+      setMarOverrideReason("");
+      setMarOverrideOpen(false);
+    } catch (err) {
+      console.error("Dose override save failed:", err);
       setMarDoseError(formatError(err));
     } finally {
       setMarDoseBusy(false);
@@ -4318,9 +4363,51 @@ export default function App() {
                       Parent informed today (timestamped on save)
                     </label>
                     {marDoseError && <p className="text-sm text-red-700">{marDoseError}</p>}
-                    <button type="submit" disabled={marDoseBusy} className="min-h-[44px] px-4 rounded-lg bg-[#0B5D44] text-white text-sm font-medium">
-                      {marDoseBusy ? "Saving..." : "Record dose"}
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button type="submit" disabled={marDoseBusy} className="min-h-[44px] px-4 rounded-lg bg-[#0B5D44] text-white text-sm font-medium">
+                        {marDoseBusy ? "Saving..." : "Record dose"}
+                      </button>
+                      {isManagerOrDsl && (
+                        <button
+                          type="button"
+                          onClick={() => setMarOverrideOpen((v) => !v)}
+                          className="min-h-[44px] px-3 rounded-lg border border-amber-400 bg-amber-50 text-amber-950 text-xs font-medium hover:bg-amber-100"
+                        >
+                          {marOverrideOpen ? "Hide manager override" : "Dose already given outside limits? (Manager only)"}
+                        </button>
+                      )}
+                    </div>
+                    {isManagerOrDsl && marOverrideOpen && (
+                      <div className="rounded-xl border border-amber-300 bg-amber-50/70 p-3 space-y-2.5">
+                        <p className="text-xs font-semibold text-amber-950">
+                          Manager override — truthfully record a dose already given outside consent limits
+                        </p>
+                        <p className="text-xs text-amber-900">
+                          Only use this when a dose has already been given (for example, too early or above the interval limit) and must be recorded honestly for child safety and audit. It will be clearly marked in the log and audit trail.
+                        </p>
+                        <div>
+                          <label htmlFor="md-override-reason" className="block text-xs font-medium text-amber-950 mb-1">
+                            Reason for override * (min 5 characters)
+                          </label>
+                          <textarea
+                            id="md-override-reason"
+                            rows={2}
+                            value={marOverrideReason}
+                            onChange={(e) => setMarOverrideReason(e.target.value)}
+                            placeholder="e.g. Dose already given 25 minutes early by mistake; parent informed and medical advice checked."
+                            className="w-full rounded-lg border border-amber-300 bg-white p-2.5 text-sm"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          disabled={marDoseBusy}
+                          onClick={handleRecordDoseOverride}
+                          className="min-h-[44px] px-4 rounded-lg bg-amber-700 text-white text-sm font-medium hover:bg-amber-800 disabled:opacity-50"
+                        >
+                          {marDoseBusy ? "Saving..." : "Record dose given outside limits"}
+                        </button>
+                      </div>
+                    )}
                   </form>
                 </section>
 

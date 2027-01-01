@@ -234,6 +234,37 @@ export function startServer(port) {
           signed_by_name: p.p_signed_by_name || null,
         });
       }
+      if (url.pathname === "/api/rest/v1/rpc/record_medication_dose_override_safe") {
+        const role = (req.headers.authorization || "").replace("Bearer ", "");
+        if (!["S", "D", "M"].includes(role)) {
+          return json(403, { message: "Only a manager, DSL or site owner can record a dose given outside consent limits." });
+        }
+        const p = JSON.parse(body || "{}");
+        const reason = String(p.p_override_reason || "").trim();
+        if (reason.length < 5) {
+          return json(400, { message: "Recording a dose given outside limits requires a clear reason (at least 5 characters)." });
+        }
+        const consent = data.medication_consents.find((c) => c.id === p.p_consent_id);
+        return json(200, {
+          id: "ml-override-1",
+          setting_id: S,
+          child_id: consent?.child_id || "c1",
+          child_label: "Ann Sample",
+          consent_id: p.p_consent_id,
+          medicine_name: consent?.medicine_name || "Medicine",
+          dose_given: `${p.p_dose_amount} ${p.p_dose_unit || ""}`.trim(),
+          dose_amount: p.p_dose_amount,
+          dose_unit: p.p_dose_unit,
+          administered_by: "Sample Manager",
+          witnessed_by: p.p_witnessed_by || null,
+          time_given: at(),
+          parent_informed_at: p.p_parent_informed_at || null,
+          is_limit_override: true,
+          override_reason: reason,
+          override_recorded_by: "Sample Manager",
+          created_at: at(),
+        });
+      }
       if (url.pathname.startsWith("/api/rest/v1/")) {
         if (req.method !== "GET") {
           const sent = [JSON.parse(body || "{}")].flat();
