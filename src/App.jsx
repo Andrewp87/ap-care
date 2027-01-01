@@ -1517,20 +1517,25 @@ export default function App() {
 
   // Detect Supabase password recovery redirect (#access_token=...&type=recovery)
   useEffect(() => {
-    try {
-      const hash = String(window.location.hash || "").replace(/^#/, "");
-      if (!hash) return;
-      const params = new window.URLSearchParams(hash);
-      if (params.get("type") === "recovery" && params.get("access_token")) {
-        setRecoveryToken(params.get("access_token"));
-        setResetMode("recovery");
-        setAuthError("");
-        setResetMessage("");
-        window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    const checkHash = () => {
+      try {
+        const hash = String(window.location.hash || "").replace(/^#/, "");
+        if (!hash) return;
+        const params = new window.URLSearchParams(hash);
+        if (params.get("type") === "recovery" && params.get("access_token")) {
+          setRecoveryToken(params.get("access_token"));
+          setResetMode("recovery");
+          setAuthError("");
+          setResetMessage("");
+          window.history.replaceState(null, "", window.location.pathname + window.location.search);
+        }
+      } catch {
+        // ignore hash parse errors
       }
-    } catch {
-      // ignore hash parse errors
-    }
+    };
+    checkHash();
+    window.addEventListener("hashchange", checkHash);
+    return () => window.removeEventListener("hashchange", checkHash);
   }, []);
 
   const handleRequestPasswordReset = async (e) => {
