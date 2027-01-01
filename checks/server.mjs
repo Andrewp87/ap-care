@@ -135,6 +135,40 @@ export function startServer(port) {
         const role = JSON.parse(body).email?.[0] || "D";
         return json(200, { access_token: role, refresh_token: role, expires_in: 3600, user: { id: `u-${role}`, email: `${role}@sample.test` } });
       }
+      if (url.pathname === "/api/auth/v1/recover") {
+        return json(200, {});
+      }
+      if (url.pathname === "/api/auth/v1/user") {
+        if (req.method === "PUT") return json(200, { id: "u-recovery", email: "user@sample.test" });
+        const role = (req.headers.authorization || "").replace("Bearer ", "");
+        const factors = role === "A" || role === "A2"
+          ? [{ id: "f-admin", factor_type: "totp", status: "verified", friendly_name: "AP Care Authenticator" }]
+          : [];
+        return json(200, { id: `u-${role}`, email: `${role}@sample.test`, factors });
+      }
+      if (url.pathname === "/api/auth/v1/factors" && req.method === "POST") {
+        return json(200, {
+          id: "f-new",
+          type: "totp",
+          totp: {
+            qr_code: "<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120'><rect width='120' height='120' fill='#eee'/></svg>",
+            secret: "JBSWY3DPEHPK3PXP",
+            uri: "otpauth://totp/APCare:user?secret=JBSWY3DPEHPK3PXP",
+          },
+        });
+      }
+      if (url.pathname.endsWith("/challenge") && url.pathname.startsWith("/api/auth/v1/factors/")) {
+        return json(200, { id: "ch-1" });
+      }
+      if (url.pathname.endsWith("/verify") && url.pathname.startsWith("/api/auth/v1/factors/")) {
+        const p = JSON.parse(body || "{}");
+        if (String(p.code || "") !== "123456") {
+          return json(400, { message: "Invalid 6-digit code." });
+        }
+        const role = (req.headers.authorization || "").replace("Bearer ", "");
+        const nextTok = role === "A" ? "A2" : role;
+        return json(200, { access_token: nextTok, refresh_token: nextTok, expires_in: 3600, user: { id: `u-${role}`, email: `${role}@sample.test` } });
+      }
       if (url.pathname.startsWith("/api/auth/")) return json(200, {});
       if (url.pathname === "/api/rest/v1/rpc/get_floor_pfa_status") {
         return json(200, data.scr_entries.map((s) => ({ ...s, pfa_status: s.pfa_expiry_date ? "valid" : "expired" })));

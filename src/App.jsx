@@ -35,6 +35,14 @@ import ParentPortalShell from "./components/ParentPortalShell";
 import SuggestedActivities from "./components/SuggestedActivities";
 import AbsenceFollowUpPanel from "./components/AbsenceFollowUpPanel";
 import SendProvisionsPanel from "./components/SendProvisionsPanel";
+import TwoStepAuthPanel from "./components/TwoStepAuthPanel";
+import PrivacyNoticeModal from "./components/PrivacyNoticeModal";
+import {
+  fetchAuthUserFactors,
+  getTokenAal,
+  requestPasswordReset,
+  updatePasswordWithToken,
+} from "./lib/mfaAuth";
 import SaferSleepPanel from "./components/SaferSleepPanel";
 import MedicationRecordsPanel from "./components/MedicationRecordsPanel";
 import { fetchAllActiveRows, mergeUniqueById } from "./lib/pagedFetch";
@@ -504,6 +512,15 @@ export default function App() {
     }
   });
   const [authLoading, setAuthLoading] = useState(false);
+  const [showPrivacyNotice, setShowPrivacyNotice] = useState(false);
+  const [resetMode, setResetMode] = useState("login"); // "login" | "forgot" | "recovery"
+  const [resetEmail, setResetEmail] = useState("");
+  const [resetMessage, setResetMessage] = useState("");
+  const [resetBusy, setResetBusy] = useState(false);
+  const [recoveryToken, setRecoveryToken] = useState("");
+  const [newPassword1, setNewPassword1] = useState("");
+  const [newPassword2, setNewPassword2] = useState("");
+  const [pendingMfa, setPendingMfa] = useState(null); // { session, profile, factorId, required }
   const [isLocked, setIsLockedState] = useState(readInitialLock);
   const isLockedRef = useRef(isLocked);
   const setIsLocked = (next) => {
@@ -1459,9 +1476,119 @@ export default function App() {
     }
   };
 
+  // Detect Supabase password recovery redirect (#access_token=...&type=recovery)
+  useEffect(() => {
+    try {
+      const hash = String(window.location.hash || "").replace(/^#/, "");
+      if (!hash) return;
+      const params = new window.URLSearchParams(hash);
+      if (params.get("type") === "recovery" && params.get("access_token")) {
+        setRecoveryToken(params.get("access_token"));
+        setResetMode("recovery");
+        setAuthError("");
+        setResetMessage("");
+        window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      }
+    } catch {
+      // ignore hash parse errors
+    }
+  }, []);
+
+  const handleRequestPasswordReset = async (e) => {
+    e.preventDefault();
+    setAuthError("");
+    setResetMessage("");
+    if (!hasLiveEnv) {
+      setAuthError("Live Supabase environment variables are not configured.");
+      return;
+    }
+    if (!resetEmail.trim()) {
+      setAuthError("Enter your email address.");
+      return;
+    }
+    setResetBusy(true);
+    try {
+      await requestPasswordReset(
+        supabaseUrl,
+        supabaseAnonKey,
+        resetEmail.trim(),
+        window.location.origin
+      );
+      setResetMessage(
+        "If an account exists for that email address, a password reset link has been sent."
+      );
+    } catch (err) {
+      setAuthError(friendlyErrorMessage(err));
+    } finally {
+      setResetBusy(false);
+    }
+  };
+
+  const handleCompletePasswordRecovery = async (e) => {
+    e.preventDefault();
+    setAuthError("");
+    setResetMessage("");
+    if (newPassword1.length < 10) {
+      setAuthError("Choose a new password of at least 10 characters.");
+      return;
+    }
+    if (newPassword1 !== newPassword2) {
+      setAuthError("Passwords do not match. Please try again.");
+      return;
+    }
+    setResetBusy(true);
+    try {
+      await updatePasswordWithToken(supabaseUrl, supabaseAnonKey, recoveryToken, newPassword1);
+      setRecoveryToken("");
+      setNewPassword1("");
+      setNewPassword2("");
+      setResetMode("login");
+      setResetMessage("Password updated. You can now sign in with your new password.");
+    } catch (err) {
+      setAuthError(err?.message || "Could not update password. Request a new reset link.");
+    } finally {
+      setResetBusy(false);
+    }
+  };
+
+  const handleSessionTokenUpgraded = (verified) => {
+    if (!verified?.access_token) return;
+    const base = sessionRef.current || session || {};
+    const upgraded = {
+      ...base,
+      accessToken: verified.access_token,
+      refreshToken: verified.refresh_token || base.refreshToken || null,
+      expiresAt: Math.floor(Date.now() / 1000) + Number(verified.expires_in || 3600),
+    };
+    sessionRef.current = upgraded;
+    try {
+      window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(upgraded));
+    } catch {
+      // ignore storage errors
+    }
+    setSession(upgraded);
+  };
+
+  const finalizeTenantSignIn = async (activeSession, activeProfile) => {
+    const sessionWithProfile = { ...activeSession, profile: activeProfile };
+    sessionRef.current = sessionWithProfile;
+    try {
+      window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(sessionWithProfile));
+    } catch {
+      // ignore storage errors
+    }
+    setPendingMfa(null);
+    setIsLocked(false);
+    setSession(sessionWithProfile);
+    setProfile(activeProfile);
+    setInitialLoading(true);
+    await loadTenantData(sessionWithProfile, activeProfile, { forceUnlock: true });
+  };
+
   const handleLogin = async (e) => {
     e.preventDefault();
     setAuthError("");
+    setResetMessage("");
     if (!hasLiveEnv) {
       setAuthError("Live Supabase environment variables are not configured.");
       return;
@@ -1485,7 +1612,6 @@ export default function App() {
         userId: data.user?.id,
         email: data.user?.email,
       };
-      window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(nextSession));
       sessionRef.current = nextSession;
       const profileRows = await supabaseFetch(
         `/rest/v1/profiles?id=eq.${nextSession.userId}&select=id,setting_id,full_name,role`,
@@ -1499,18 +1625,30 @@ export default function App() {
         setAuthError("No setting is assigned to this account.");
         return;
       }
-      const sessionWithProfile = { ...nextSession, profile: nextProfile };
-      sessionRef.current = sessionWithProfile;
+      // Check whether this account has two-step sign-in enrolled and still needs aal2 verification
+      let verifiedFactor = null;
       try {
-        window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(sessionWithProfile));
+        const { factors } = await fetchAuthUserFactors(
+          supabaseUrl,
+          supabaseAnonKey,
+          nextSession.accessToken
+        );
+        verifiedFactor = (factors || []).find(
+          (f) => f.factor_type === "totp" && f.status === "verified"
+        );
       } catch {
-        // ignore storage errors
+        // non-fatal if factor endpoint unavailable
       }
-      setIsLocked(false);
-      setSession(sessionWithProfile);
-      setProfile(nextProfile);
-      setInitialLoading(true);
-      await loadTenantData(sessionWithProfile, nextProfile);
+      if (verifiedFactor && getTokenAal(nextSession.accessToken) !== "aal2") {
+        setPendingMfa({
+          session: nextSession,
+          profile: nextProfile,
+          factorId: verifiedFactor.id,
+          required: true,
+        });
+        return;
+      }
+      await finalizeTenantSignIn(nextSession, nextProfile);
     } catch (err) {
       console.error("Login error:", err);
       setAuthError(friendlyErrorMessage(err));
@@ -3264,6 +3402,43 @@ export default function App() {
     }
   };
 
+  // Pending Two-Step Sign-In Gate (aal1 -> aal2)
+  if (!session && pendingMfa) {
+    return (
+      <>
+        <TwoStepAuthPanel
+          mode="gate"
+          supabaseUrl={supabaseUrl}
+          supabaseAnonKey={supabaseAnonKey}
+          accessToken={pendingMfa.session?.accessToken}
+          email={pendingMfa.session?.email}
+          required={Boolean(pendingMfa.required)}
+          initialFactorId={pendingMfa.factorId || null}
+          onVerified={async (verified) => {
+            const upgradedSession = {
+              ...pendingMfa.session,
+              accessToken: verified.access_token || pendingMfa.session.accessToken,
+              refreshToken: verified.refresh_token || pendingMfa.session.refreshToken || null,
+              expiresAt:
+                Math.floor(Date.now() / 1000) + Number(verified.expires_in || 3600),
+            };
+            await finalizeTenantSignIn(upgradedSession, pendingMfa.profile);
+          }}
+          onCancelSignOut={() => {
+            setPendingMfa(null);
+            sessionRef.current = null;
+            try {
+              window.localStorage.removeItem(SESSION_STORAGE_KEY);
+            } catch {
+              // ignore storage errors
+            }
+          }}
+        />
+        {showPrivacyNotice && <PrivacyNoticeModal onClose={() => setShowPrivacyNotice(false)} />}
+      </>
+    );
+  }
+
   // Unauthenticated View (NO draft auto-save)
   if (!session) {
     return (
@@ -3285,54 +3460,195 @@ export default function App() {
             </div>
           )}
 
-          <form onSubmit={handleLogin} className="space-y-4">
-            <div>
-              <label htmlFor="login-email" className="block text-sm font-medium text-stone-700 mb-1">
-                Email address
-              </label>
-              <input
-                id="login-email"
-                name="email"
-                type="email"
-                autoComplete="username"
-                required
-                value={authEmail}
-                onChange={(e) => setAuthEmail(e.target.value)}
-                className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#0B5D44]"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="login-password" className="block text-sm font-medium text-stone-700 mb-1">
-                Password
-              </label>
-              <input
-                id="login-password"
-                name="password"
-                type="password"
-                autoComplete="current-password"
-                required
-                value={authPassword}
-                onChange={(e) => setAuthPassword(e.target.value)}
-                className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#0B5D44]"
-              />
-            </div>
-
-            {authError && (
-              <p className="rounded-lg bg-red-50 border border-red-200 p-2.5 text-sm text-red-800">
-                {authError}
+          {resetMode === "recovery" ? (
+            <form onSubmit={handleCompletePasswordRecovery} className="space-y-4">
+              <h2 className="text-base font-semibold">Set a new password</h2>
+              <p className="text-xs text-stone-600">
+                Choose a strong password of at least 10 characters.
               </p>
-            )}
+              <div>
+                <label htmlFor="recovery-pw1" className="block text-sm font-medium text-stone-700 mb-1">
+                  New password
+                </label>
+                <input
+                  id="recovery-pw1"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={10}
+                  required
+                  value={newPassword1}
+                  onChange={(e) => setNewPassword1(e.target.value)}
+                  className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#0B5D44]"
+                />
+              </div>
+              <div>
+                <label htmlFor="recovery-pw2" className="block text-sm font-medium text-stone-700 mb-1">
+                  Confirm new password
+                </label>
+                <input
+                  id="recovery-pw2"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={10}
+                  required
+                  value={newPassword2}
+                  onChange={(e) => setNewPassword2(e.target.value)}
+                  className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#0B5D44]"
+                />
+              </div>
+              {authError && (
+                <p className="rounded-lg bg-red-50 border border-red-200 p-2.5 text-sm text-red-800">
+                  {authError}
+                </p>
+              )}
+              <button
+                type="submit"
+                disabled={resetBusy}
+                className="w-full min-h-[44px] rounded-lg bg-[#0B5D44] text-white text-sm font-medium hover:bg-[#094a36] disabled:opacity-60"
+              >
+                {resetBusy ? "Saving..." : "Update password"}
+              </button>
+            </form>
+          ) : resetMode === "forgot" ? (
+            <form onSubmit={handleRequestPasswordReset} className="space-y-4">
+              <h2 className="text-base font-semibold">Reset your password</h2>
+              <p className="text-xs text-stone-600">
+                Enter your account email address and we will send a password reset link.
+              </p>
+              <div>
+                <label htmlFor="reset-email" className="block text-sm font-medium text-stone-700 mb-1">
+                  Email address
+                </label>
+                <input
+                  id="reset-email"
+                  type="email"
+                  autoComplete="username"
+                  required
+                  value={resetEmail}
+                  onChange={(e) => setResetEmail(e.target.value)}
+                  className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#0B5D44]"
+                />
+              </div>
+              {resetMessage && (
+                <p className="rounded-lg bg-emerald-50 border border-emerald-200 p-2.5 text-sm text-emerald-900">
+                  {resetMessage}
+                </p>
+              )}
+              {authError && (
+                <p className="rounded-lg bg-red-50 border border-red-200 p-2.5 text-sm text-red-800">
+                  {authError}
+                </p>
+              )}
+              <button
+                type="submit"
+                disabled={resetBusy}
+                className="w-full min-h-[44px] rounded-lg bg-[#0B5D44] text-white text-sm font-medium hover:bg-[#094a36] disabled:opacity-60"
+              >
+                {resetBusy ? "Sending..." : "Send reset link"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setResetMode("login");
+                  setAuthError("");
+                  setResetMessage("");
+                }}
+                className="w-full text-xs text-stone-600 hover:text-stone-900 underline"
+              >
+                Back to sign in
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={handleLogin} className="space-y-4">
+              <div>
+                <label htmlFor="login-email" className="block text-sm font-medium text-stone-700 mb-1">
+                  Email address
+                </label>
+                <input
+                  id="login-email"
+                  name="email"
+                  type="email"
+                  autoComplete="username"
+                  required
+                  value={authEmail}
+                  onChange={(e) => setAuthEmail(e.target.value)}
+                  className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#0B5D44]"
+                />
+              </div>
 
-            <button
-              type="submit"
-              disabled={authLoading}
-              className="w-full min-h-[44px] rounded-lg bg-[#0B5D44] text-white text-sm font-medium hover:bg-[#094a36] disabled:opacity-60"
-            >
-              {authLoading ? "Signing in..." : "Sign in"}
-            </button>
-          </form>
+              <div>
+                <label htmlFor="login-password" className="block text-sm font-medium text-stone-700 mb-1">
+                  Password
+                </label>
+                <input
+                  id="login-password"
+                  name="password"
+                  type="password"
+                  autoComplete="current-password"
+                  required
+                  value={authPassword}
+                  onChange={(e) => setAuthPassword(e.target.value)}
+                  className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#0B5D44]"
+                />
+              </div>
+
+              {resetMessage && (
+                <p className="rounded-lg bg-emerald-50 border border-emerald-200 p-2.5 text-sm text-emerald-900">
+                  {resetMessage}
+                </p>
+              )}
+
+              {authError && (
+                <p className="rounded-lg bg-red-50 border border-red-200 p-2.5 text-sm text-red-800">
+                  {authError}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={authLoading}
+                className="w-full min-h-[44px] rounded-lg bg-[#0B5D44] text-white text-sm font-medium hover:bg-[#094a36] disabled:opacity-60"
+              >
+                {authLoading ? "Signing in..." : "Sign in"}
+              </button>
+
+              <div className="flex items-center justify-between text-xs pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResetEmail(authEmail);
+                    setResetMode("forgot");
+                    setAuthError("");
+                    setResetMessage("");
+                  }}
+                  className="text-stone-600 hover:text-stone-900 underline"
+                >
+                  Forgot password?
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowPrivacyNotice(true)}
+                  className="text-stone-600 hover:text-stone-900 underline"
+                >
+                  Privacy Notice
+                </button>
+              </div>
+            </form>
+          )}
+
+          {resetMode !== "login" && (
+            <div className="border-t border-stone-200 mt-4 pt-3 text-center">
+              <button
+                type="button"
+                onClick={() => setShowPrivacyNotice(true)}
+                className="text-xs text-stone-600 hover:text-stone-900 underline"
+              >
+                Privacy Notice
+              </button>
+            </div>
+          )}
         </div>
+        {showPrivacyNotice && <PrivacyNoticeModal onClose={() => setShowPrivacyNotice(false)} />}
       </div>
     );
   }
@@ -5520,6 +5836,11 @@ export default function App() {
                 rooms={rooms}
                 setRooms={setRooms}
                 profile={profile}
+                session={session}
+                supabaseUrl={supabaseUrl}
+                supabaseAnonKey={supabaseAnonKey}
+                onSessionTokenUpgraded={handleSessionTokenUpgraded}
+                onOpenPrivacyNotice={() => setShowPrivacyNotice(true)}
                 isManagerOrDsl={isManagerOrDsl}
                 supabaseFetch={supabaseFetch}
                 appendAudit={appendAudit}
@@ -5887,6 +6208,7 @@ export default function App() {
         </div>
       )}
 
+      {showPrivacyNotice && <PrivacyNoticeModal onClose={() => setShowPrivacyNotice(false)} />}
       {toastView}
     </div>
   );
