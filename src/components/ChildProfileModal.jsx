@@ -896,6 +896,7 @@ export default function ChildProfileModal({
     dob: activeChild.date_of_birth || "",
     roomId: activeChild.room_id || "",
     allergies: activeChild.allergies || "",
+    weaningStage: activeChild.weaning_stage || "",
   }));
 
   const [editContacts, setEditContacts] = useState(() =>
@@ -1932,6 +1933,39 @@ export default function ChildProfileModal({
                         }
                         className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm"
                       />
+                    </div>
+                    <div>
+                      <label htmlFor="edit-weaning-stage" className="block text-xs font-medium mb-1">
+                        Weaning / eating stage (EYFS 3.67)
+                      </label>
+                      <select
+                        id="edit-weaning-stage"
+                        value={currentEditForm.weaningStage || ""}
+                        onChange={(e) =>
+                          updateEditForm({
+                            ...currentEditForm,
+                            weaningStage: e.target.value,
+                          })
+                        }
+                        className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white"
+                      >
+                        <option value="">Select stage...</option>
+                        {currentEditForm.weaningStage &&
+                          ![
+                            "Milk only (under 6m)",
+                            "First tastes / smooth purees",
+                            "Mashed & soft finger foods",
+                            "Family foods (choking-safe prep)",
+                          ].includes(currentEditForm.weaningStage) && (
+                            <option value={currentEditForm.weaningStage}>
+                              {currentEditForm.weaningStage}
+                            </option>
+                          )}
+                        <option value="Milk only (under 6m)">Milk only (under 6m)</option>
+                        <option value="First tastes / smooth purees">First tastes / smooth purees</option>
+                        <option value="Mashed & soft finger foods">Mashed &amp; soft finger foods</option>
+                        <option value="Family foods (choking-safe prep)">Family foods (choking-safe prep)</option>
+                      </select>
                     </div>
                   </div>
 

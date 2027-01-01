@@ -399,8 +399,9 @@ function makeInitialAccForm() {
     firstAidGiven: "",
     staffInvolved: "",
     witnesses: "",
-    parentInformedDate: ukTodayISO(),
-    parentInformedTime: ukTimeNow(),
+    parentInformedStatus: "not_yet",
+    parentInformedDate: "",
+    parentInformedTime: "",
     parentInformedBy: "",
     guardianSigned: false,
     signedByName: "",
@@ -725,6 +726,10 @@ export default function App() {
   const setAccForm = accDraft.setValue;
   const [accError, setAccError] = useState("");
   const [accBusy, setAccBusy] = useState(false);
+  const [accNotifyId, setAccNotifyId] = useState("");
+  const [accNotifySigned, setAccNotifySigned] = useState(false);
+  const [accNotifyName, setAccNotifyName] = useState("");
+  const [accNotifyBusy, setAccNotifyBusy] = useState(false);
 
   // Role helpers
   const roleLower = String(profile?.role || "").toLowerCase();
@@ -1103,8 +1108,6 @@ export default function App() {
               ...prev,
               date: ukTodayISO(),
               accidentTime: ukTimeNow(),
-              parentInformedDate: ukTodayISO(),
-              parentInformedTime: ukTimeNow(),
             }
       );
     }
@@ -1876,6 +1879,7 @@ export default function App() {
       dob: child.date_of_birth || "",
       roomId: child.room_id || "",
       allergies: child.allergies || "",
+      weaningStage: child.weaning_stage || "",
       guardianName: child.guardian_name || "",
       guardianPhone: child.guardian_phone || "",
       authorisedCollectorsText: Array.isArray(child.authorised_collectors)
@@ -1902,6 +1906,7 @@ export default function App() {
         date_of_birth: editChildForm.dob,
         room_id: editChildForm.roomId || null,
         allergies: editChildForm.allergies.trim(),
+        weaning_stage: editChildForm.weaningStage || null,
         ...(contactPayload || {}),
       };
       await supabaseFetch(`/rest/v1/children?id=eq.${profileChild.id}`, {
@@ -2076,26 +2081,39 @@ export default function App() {
   const handleSaveAccident = async (e) => {
     e.preventDefault();
     setAccError("");
+    const informedNow = accForm.parentInformedStatus === "informed";
     if (
       !accForm.childId ||
       !accForm.location.trim() ||
       !accForm.injurySummary.trim() ||
-      !accForm.firstAidGiven.trim() ||
-      !accForm.parentInformedBy.trim()
+      !accForm.firstAidGiven.trim()
     ) {
-      setAccError("Please complete child, location, what happened, first aid given, and who informed the parent.");
+      setAccError("Please complete child, location, what happened, and first aid given.");
       return;
     }
-    const accTs = new Date(`${accForm.date}T${accForm.accidentTime.trim()}`);
-    const piTs = new Date(`${accForm.parentInformedDate}T${accForm.parentInformedTime.trim()}`);
-    if (!Number.isNaN(accTs.getTime()) && !Number.isNaN(piTs.getTime()) && piTs < accTs) {
-      setAccError("Parent informed date/time cannot be earlier than the accident date/time.");
-      return;
+    let piIso = null;
+    let parentDetails = null;
+    if (informedNow) {
+      if (
+        !accForm.parentInformedDate ||
+        !accForm.parentInformedTime.trim() ||
+        !accForm.parentInformedBy.trim()
+      ) {
+        setAccError("Please enter parent informed date, time, and who informed them — or choose Not yet informed.");
+        return;
+      }
+      const accTs = new Date(`${accForm.date}T${accForm.accidentTime.trim()}`);
+      const piTs = new Date(`${accForm.parentInformedDate}T${accForm.parentInformedTime.trim()}`);
+      if (!Number.isNaN(accTs.getTime()) && !Number.isNaN(piTs.getTime()) && piTs < accTs) {
+        setAccError("Parent informed date/time cannot be earlier than the accident date/time.");
+        return;
+      }
+      piIso = !Number.isNaN(piTs.getTime()) ? piTs.toISOString() : new Date().toISOString();
+      parentDetails = `${accForm.parentInformedDate} ${accForm.parentInformedTime} by ${accForm.parentInformedBy.trim()}`;
     }
     const child = childrenRoster.find((c) => c.id === accForm.childId);
     setAccBusy(true);
     try {
-      const parentDetails = `${accForm.parentInformedDate} ${accForm.parentInformedTime} by ${accForm.parentInformedBy.trim()}`;
       const created = await supabaseFetch("/rest/v1/accident_reports", {
         method: "POST",
         headers: { Prefer: "return=representation" },
@@ -2111,27 +2129,60 @@ export default function App() {
           first_aid_given: accForm.firstAidGiven.trim(),
           staff_involved: accForm.staffInvolved.trim() || profile.full_name || "Staff",
           witnesses: accForm.witnesses.trim() || null,
-          parent_informed: true,
-          parent_informed_at: !Number.isNaN(piTs.getTime()) ? piTs.toISOString() : new Date().toISOString(),
-          parent_informed_by: accForm.parentInformedBy.trim(),
-          parent_notified_details: parentDetails,
-          guardian_signed: Boolean(accForm.guardianSigned),
-          signed_by_name: accForm.signedByName.trim() || null,
+          parent_informed: informedNow,
+          parent_informed_at: informedNow ? piIso : null,
+          parent_informed_by: informedNow ? accForm.parentInformedBy.trim() : null,
+          parent_notified_details: informedNow ? parentDetails : null,
+          guardian_signed: informedNow ? Boolean(accForm.guardianSigned) : false,
+          signed_by_name: informedNow ? accForm.signedByName.trim() || null : null,
           staff_name: profile.full_name || "Staff",
         }),
       });
       if (Array.isArray(created) && created[0]) setAccidentReports((prev) => [created[0], ...prev]);
       await appendAudit(
         "Accident",
-        `Logged accident report for ${child ? `${child.first_name} ${child.last_name}` : "Child"} at ${accForm.location.trim()}`
+        `Logged accident report for ${child ? `${child.first_name} ${child.last_name}` : "Child"} at ${accForm.location.trim()}${informedNow ? "" : " (parent not yet informed)"}`
       );
-      showToast("success", "Accident report saved.");
+      showToast(
+        "success",
+        informedNow
+          ? "Accident report saved."
+          : "Accident report saved. Reminder added until the parent is informed."
+      );
       accDraft.clearDraft(makeInitialAccForm());
     } catch (err) {
       console.error("Accident save failed:", err);
       setAccError(formatError(err));
     } finally {
       setAccBusy(false);
+    }
+  };
+
+  const handleMarkAccidentParentInformed = async (e, acc) => {
+    e.preventDefault();
+    if (!acc?.id) return;
+    setAccNotifyBusy(true);
+    try {
+      const updated = await supabaseFetch("/rest/v1/rpc/mark_accident_parent_informed", {
+        method: "POST",
+        body: JSON.stringify({
+          p_accident_id: acc.id,
+          p_guardian_signed: Boolean(accNotifySigned),
+          p_signed_by_name: accNotifyName.trim() || null,
+        }),
+      });
+      if (updated && updated.id) {
+        setAccidentReports((prev) => prev.map((row) => (row.id === updated.id ? updated : row)));
+      }
+      setAccNotifyId("");
+      setAccNotifySigned(false);
+      setAccNotifyName("");
+      showToast("success", `Parent marked as informed for ${acc.child_label || "child"}.`);
+    } catch (err) {
+      console.error("Mark accident parent informed failed:", err);
+      showToast("error", formatError(err));
+    } finally {
+      setAccNotifyBusy(false);
     }
   };
 
@@ -4289,30 +4340,70 @@ export default function App() {
                       <label htmlFor="acc-fa" className="block text-xs font-medium mb-1">First aid given *</label>
                       <textarea id="acc-fa" rows={2} required value={accForm.firstAidGiven} onChange={(e) => setAccForm({ ...accForm, firstAidGiven: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2.5 text-sm" />
                     </div>
-                    <div>
-                      <label htmlFor="acc-pi-date" className="block text-xs font-medium mb-1">Parent informed date *</label>
-                      <input id="acc-pi-date" type="date" required value={accForm.parentInformedDate} onChange={(e) => setAccForm({ ...accForm, parentInformedDate: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
-                    </div>
-                    <div>
-                      <label htmlFor="acc-pi-time" className="block text-xs font-medium mb-1">Parent informed time *</label>
-                      <input id="acc-pi-time" type="time" required value={accForm.parentInformedTime} onChange={(e) => setAccForm({ ...accForm, parentInformedTime: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
-                    </div>
-                    <div>
-                      <label htmlFor="acc-pi-by" className="block text-xs font-medium mb-1">Informed by *</label>
-                      <input id="acc-pi-by" required value={accForm.parentInformedBy} onChange={(e) => setAccForm({ ...accForm, parentInformedBy: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
-                    </div>
-                    <div className="sm:col-span-2 lg:col-span-3 flex flex-wrap items-center gap-4">
-                      <label className="flex items-center gap-2 text-sm">
-                        <input type="checkbox" checked={accForm.guardianSigned} onChange={(e) => setAccForm({ ...accForm, guardianSigned: e.target.checked })} />
-                        Parent / guardian acknowledged
+                    <fieldset className="sm:col-span-2 lg:col-span-3 flex flex-wrap gap-4 text-sm">
+                      <legend className="text-xs font-medium mb-1">Parent notification *</legend>
+                      <label className="flex items-center gap-2 min-h-[44px]">
+                        <input
+                          type="radio"
+                          name="acc-parent-informed-status"
+                          checked={accForm.parentInformedStatus !== "informed"}
+                          onChange={() =>
+                            setAccForm({
+                              ...accForm,
+                              parentInformedStatus: "not_yet",
+                              parentInformedDate: "",
+                              parentInformedTime: "",
+                              parentInformedBy: "",
+                              guardianSigned: false,
+                              signedByName: "",
+                            })
+                          }
+                        />
+                        Not yet informed (add reminder)
                       </label>
-                      <input
-                        placeholder="Parent / guardian name (signature)"
-                        value={accForm.signedByName}
-                        onChange={(e) => setAccForm({ ...accForm, signedByName: e.target.value })}
-                        className="min-h-[44px] flex-1 min-w-[200px] rounded-lg border border-stone-300 px-3 text-sm"
-                      />
-                    </div>
+                      <label className="flex items-center gap-2 min-h-[44px]">
+                        <input
+                          type="radio"
+                          name="acc-parent-informed-status"
+                          checked={accForm.parentInformedStatus === "informed"}
+                          onChange={() =>
+                            setAccForm({
+                              ...accForm,
+                              parentInformedStatus: "informed",
+                            })
+                          }
+                        />
+                        Parent / carer already informed
+                      </label>
+                    </fieldset>
+                    {accForm.parentInformedStatus === "informed" && (
+                      <>
+                        <div>
+                          <label htmlFor="acc-pi-date" className="block text-xs font-medium mb-1">Parent informed date *</label>
+                          <input id="acc-pi-date" type="date" required value={accForm.parentInformedDate} onChange={(e) => setAccForm({ ...accForm, parentInformedDate: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
+                        </div>
+                        <div>
+                          <label htmlFor="acc-pi-time" className="block text-xs font-medium mb-1">Parent informed time *</label>
+                          <input id="acc-pi-time" type="time" required value={accForm.parentInformedTime} onChange={(e) => setAccForm({ ...accForm, parentInformedTime: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
+                        </div>
+                        <div>
+                          <label htmlFor="acc-pi-by" className="block text-xs font-medium mb-1">Informed by *</label>
+                          <input id="acc-pi-by" required value={accForm.parentInformedBy} onChange={(e) => setAccForm({ ...accForm, parentInformedBy: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
+                        </div>
+                        <div className="sm:col-span-2 lg:col-span-3 flex flex-wrap items-center gap-4">
+                          <label className="flex items-center gap-2 text-sm">
+                            <input type="checkbox" checked={accForm.guardianSigned} onChange={(e) => setAccForm({ ...accForm, guardianSigned: e.target.checked })} />
+                            Parent / guardian acknowledged
+                          </label>
+                          <input
+                            placeholder="Parent / guardian name (signature)"
+                            value={accForm.signedByName}
+                            onChange={(e) => setAccForm({ ...accForm, signedByName: e.target.value })}
+                            className="min-h-[44px] flex-1 min-w-[200px] rounded-lg border border-stone-300 px-3 text-sm"
+                          />
+                        </div>
+                      </>
+                    )}
                     {accError && <p className="sm:col-span-2 lg:col-span-3 text-sm text-red-700">{accError}</p>}
                     <div className="sm:col-span-2 lg:col-span-3">
                       <button type="submit" disabled={accBusy} className="min-h-[44px] px-5 rounded-lg bg-[#0B5D44] text-white text-sm font-medium">
@@ -4336,31 +4427,137 @@ export default function App() {
                   formatError={formatError}
                 />
 
-                <section className="lg:col-span-2 rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
-                  <h2 className="text-base font-semibold">Recorded Accident &amp; Injury Reports ({accidentReports.length})</h2>
-                  {accidentReports.length === 0 ? (
-                    <p className="text-sm text-stone-500">No accident reports recorded yet.</p>
-                  ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      {accidentReports.slice(0, 20).map((a) => (
-                        <div key={a.id} className="rounded-xl border border-stone-200 p-3 text-xs space-y-1">
-                          <div className="flex justify-between gap-2">
-                            <p className="font-semibold text-stone-900">{a.child_label}</p>
-                            <span className="text-stone-500">{a.accident_date || a.date || formatDateTimeUK(a.created_at)} {a.accident_time || ""}</span>
+                {(() => {
+                  const uninformedAccidents = accidentReports.filter((a) => !a.parent_informed_at);
+                  return (
+                    <section className="lg:col-span-2 rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
+                      {uninformedAccidents.length > 0 && (
+                        <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 space-y-2 text-xs">
+                          <div>
+                            <h3 className="text-sm font-semibold text-amber-950">
+                              Parent not yet informed ({uninformedAccidents.length})
+                            </h3>
+                            <p className="text-amber-900">
+                              Reminder: tell the parent or carer about each accident below and mark it as informed.
+                            </p>
                           </div>
-                          <p className="text-stone-700"><strong>Location:</strong> {a.location || "—"}</p>
-                          <p className="text-stone-700"><strong>Summary:</strong> {a.injury_summary || a.description}</p>
-                          <p className="text-stone-700"><strong>First aid:</strong> {a.first_aid_given || a.first_aid}</p>
-                          <p className="text-stone-700">
-                            <strong>Parent informed:</strong>{" "}
-                            {a.parent_informed_at ? `${formatDateTimeUK(a.parent_informed_at)} by ${a.parent_informed_by || "not recorded"}` : "Not yet recorded"}
-                            {a.guardian_signed ? ` · Acknowledged${a.signed_by_name ? ` (${a.signed_by_name})` : ""}` : ""}
-                          </p>
+                          <ul className="space-y-1.5">
+                            {uninformedAccidents.map((a) => (
+                              <li
+                                key={`acc-rem-${a.id}`}
+                                className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white border border-amber-200 px-3 py-2"
+                              >
+                                <span className="text-stone-800">
+                                  <strong>{a.child_label}</strong> · {a.accident_date || a.date || formatDateTimeUK(a.created_at)}{" "}
+                                  {a.accident_time || ""} ({a.location || "Setting"})
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setAccNotifyId(a.id);
+                                    setAccNotifySigned(false);
+                                    setAccNotifyName("");
+                                  }}
+                                  className="min-h-[36px] px-3 rounded-lg bg-amber-800 text-white text-xs font-medium"
+                                >
+                                  Mark parent informed
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
                         </div>
-                      ))}
-                    </div>
-                  )}
-                </section>
+                      )}
+
+                      <h2 className="text-base font-semibold">Recorded Accident &amp; Injury Reports ({accidentReports.length})</h2>
+                      {accidentReports.length === 0 ? (
+                        <p className="text-sm text-stone-500">No accident reports recorded yet.</p>
+                      ) : (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          {accidentReports.slice(0, 20).map((a) => {
+                            const isUninformed = !a.parent_informed_at;
+                            const isMarking = accNotifyId === a.id;
+                            return (
+                              <div
+                                key={a.id}
+                                className={`rounded-xl border p-3 text-xs space-y-1.5 ${
+                                  isUninformed ? "border-amber-300 bg-amber-50/40" : "border-stone-200"
+                                }`}
+                              >
+                                <div className="flex justify-between gap-2">
+                                  <p className="font-semibold text-stone-900">{a.child_label}</p>
+                                  <span className="text-stone-500">{a.accident_date || a.date || formatDateTimeUK(a.created_at)} {a.accident_time || ""}</span>
+                                </div>
+                                <p className="text-stone-700"><strong>Location:</strong> {a.location || "—"}</p>
+                                <p className="text-stone-700"><strong>Summary:</strong> {a.injury_summary || a.description}</p>
+                                <p className="text-stone-700"><strong>First aid:</strong> {a.first_aid_given || a.first_aid}</p>
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <p className={isUninformed ? "text-amber-950 font-medium" : "text-stone-700"}>
+                                    <strong>Parent informed:</strong>{" "}
+                                    {a.parent_informed_at
+                                      ? `${formatDateTimeUK(a.parent_informed_at)} by ${a.parent_informed_by || "not recorded"}`
+                                      : "Not yet informed"}
+                                    {a.guardian_signed ? ` · Acknowledged${a.signed_by_name ? ` (${a.signed_by_name})` : ""}` : ""}
+                                  </p>
+                                  {isUninformed && !isMarking && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setAccNotifyId(a.id);
+                                        setAccNotifySigned(false);
+                                        setAccNotifyName("");
+                                      }}
+                                      className="min-h-[36px] px-3 rounded-lg bg-[#0B5D44] text-white text-xs font-medium"
+                                    >
+                                      Mark parent informed
+                                    </button>
+                                  )}
+                                </div>
+                                {isUninformed && isMarking && (
+                                  <form
+                                    onSubmit={(e) => handleMarkAccidentParentInformed(e, a)}
+                                    className="mt-2 pt-2 border-t border-amber-200 bg-white rounded-lg p-2.5 space-y-2"
+                                  >
+                                    <label className="flex items-center gap-2 text-xs text-stone-800">
+                                      <input
+                                        type="checkbox"
+                                        checked={accNotifySigned}
+                                        onChange={(e) => setAccNotifySigned(e.target.checked)}
+                                      />
+                                      Parent / guardian acknowledged
+                                    </label>
+                                    <input
+                                      placeholder="Parent / guardian name (optional)"
+                                      value={accNotifyName}
+                                      onChange={(e) => setAccNotifyName(e.target.value)}
+                                      className="w-full min-h-[40px] rounded-lg border border-stone-300 px-3 text-xs"
+                                    />
+                                    <div className="flex flex-wrap gap-2">
+                                      <button
+                                        type="submit"
+                                        disabled={accNotifyBusy}
+                                        className="min-h-[36px] px-3 rounded-lg bg-[#0B5D44] text-white text-xs font-medium"
+                                      >
+                                        {accNotifyBusy ? "Saving..." : "Confirm parent informed"}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={accNotifyBusy}
+                                        onClick={() => setAccNotifyId("")}
+                                        className="min-h-[36px] px-3 rounded-lg border border-stone-300 bg-white text-stone-700 text-xs font-medium"
+                                      >
+                                        Cancel
+                                      </button>
+                                    </div>
+                                  </form>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </section>
+                  );
+                })()}
               </div>
             )}
 
