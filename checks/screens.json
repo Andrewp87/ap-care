@@ -66,7 +66,6 @@
   "text: Choking-safe prep (EYFS # para #.#):": "SDMF"
  },
  "Floor > Medicines & Accidents": {
-  "box: Parent / guardian name (signature)": "SDMF",
   "box: Search children...": "SDMF",
   "button: Children": "SDMF",
   "button: Families": "SDMF",
@@ -99,15 +98,14 @@
   "label: Dose given *": "SDMF",
   "label: Due times (comma separated, #-hour, e.g. #:#, #:#)": "SDMF",
   "label: First aid given *": "SDMF",
-  "label: Informed by *": "SDMF",
   "label: Location *": "SDMF",
   "label: Max doses per #h": "SDMF",
   "label: Medicine name *": "SDMF",
   "label: Min interval (hours)": "SDMF",
-  "label: Parent / guardian acknowledged": "SDMF",
-  "label: Parent informed date *": "SDMF",
-  "label: Parent informed time *": "SDMF",
+  "label: Not yet informed (add reminder)": "SDMF",
+  "label: Parent / carer already informed": "SDMF",
   "label: Parent informed today (timestamped on save)": "SDMF",
+  "label: Parent notification *": "SDMF",
   "label: Prescribed medicine?": "SDMF",
   "label: Reason for medicine": "SDMF",
   "label: Signed by parent / carer *": "SDMF",
@@ -611,6 +609,7 @@
   "label: New #-digit PIN": "SDM",
   "label: Phone number": "SDMF",
   "label: Room": "SDMF",
+  "label: Weaning / eating stage (EYFS #.#)": "SDMF",
   "label: Who the child normally lives with": "SDMF"
  },
  "Edit SEND plan": {

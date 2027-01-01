@@ -218,6 +218,22 @@ export function startServer(port) {
         }));
         return json(200, { roll_call: rc, entries, already_synced: false });
       }
+      if (url.pathname === "/api/rest/v1/rpc/mark_accident_parent_informed") {
+        const role = (req.headers.authorization || "").replace("Bearer ", "");
+        if (!["S", "D", "M", "F"].includes(role)) {
+          return json(403, { message: "Only nursery staff can mark a parent as informed." });
+        }
+        const p = JSON.parse(body || "{}");
+        const acc = data.accident_reports.find((a) => a.id === p.p_accident_id);
+        return json(200, {
+          ...(acc || { id: p.p_accident_id, child_label: "Ann Sample" }),
+          parent_informed: true,
+          parent_informed_at: at(),
+          parent_informed_by: "Sample User",
+          guardian_signed: Boolean(p.p_guardian_signed),
+          signed_by_name: p.p_signed_by_name || null,
+        });
+      }
       if (url.pathname.startsWith("/api/rest/v1/")) {
         if (req.method !== "GET") {
           const sent = [JSON.parse(body || "{}")].flat();
