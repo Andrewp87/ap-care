@@ -277,6 +277,15 @@ export default function MedicationRecordsPanel({
                         {c.min_interval_hours ? ` · Min ${c.min_interval_hours}h` : ""}
                         {c.max_doses_per_24h ? ` · Max ${c.max_doses_per_24h}/24h` : ""}
                       </p>
+                      <p className="text-stone-600">
+                        Reason: {c.reason || "not recorded"}
+                        {Array.isArray(c.dose_times) && c.dose_times.length > 0
+                          ? ` · Due ${c.dose_times.join(", ")}`
+                          : ""}
+                        {c.is_prescribed
+                          ? ` · Prescribed${c.prescriber_type ? ` by ${c.prescriber_type.toLowerCase()}` : ""}`
+                          : ""}
+                      </p>
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">

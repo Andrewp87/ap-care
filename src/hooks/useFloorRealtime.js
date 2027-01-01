@@ -107,6 +107,11 @@ export default function useFloorRealtime({
       }
     };
 
+    // Changes made while this tablet was locked, asleep or offline are not replayed, so reload.
+    const catchUp = () => {
+      if (onFallbackPollRef.current) onFallbackPollRef.current();
+    };
+
     const connect = () => {
       if (closedByCleanup) return;
       if (typeof navigator !== "undefined" && !navigator.onLine) {
@@ -186,8 +191,28 @@ export default function useFloorRealtime({
               setStatus("live");
               retryDelay = INITIAL_RETRY_MS;
               stopFallbackPolling();
+              catchUp();
             } else {
               console.error("Realtime join rejected:", msg.payload);
+              setStatus("offline");
+              startFallbackPolling();
+            }
+            return;
+          }
+
+          // The server confirms separately that row changes are being sent. If they are not,
+          // do not show "Live": check for changes every 20 seconds instead.
+          if (
+            msg.event === "system" &&
+            msg.payload &&
+            msg.payload.extension === "postgres_changes"
+          ) {
+            if (msg.payload.status === "ok") {
+              setStatus("live");
+              stopFallbackPolling();
+              catchUp();
+            } else {
+              console.error("Realtime changes not available:", msg.payload.message);
               setStatus("offline");
               startFallbackPolling();
             }

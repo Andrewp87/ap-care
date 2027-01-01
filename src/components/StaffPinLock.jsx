@@ -26,10 +26,12 @@ export default function StaffPinLock({
   staffName,
   settingName,
   onUnlock,
+  onVerifyPassword,
   onFullLogout,
 }) {
   const alreadyHasPin = hasStaffPin(userId);
   const [mode, setMode] = useState(alreadyHasPin ? "unlock" : "setup");
+  const [password, setPassword] = useState("");
   const [pin1, setPin1] = useState("");
   const [pin2, setPin2] = useState("");
   const [attempts, setAttempts] = useState(0);
@@ -49,6 +51,18 @@ export default function StaffPinLock({
     }
     setBusy(true);
     try {
+      let passwordOk;
+      try {
+        passwordOk = await onVerifyPassword(password);
+      } catch {
+        setError("Your password could not be checked. Setting a first PIN needs Wi-Fi.");
+        return;
+      }
+      setPassword("");
+      if (!passwordOk) {
+        setError("Password not recognised. You need your password to set a PIN.");
+        return;
+      }
       const hash = await sha256Hex(userId + ":" + pin1);
       window.localStorage.setItem(PIN_STORAGE_PREFIX + userId, hash);
       setPin1("");
@@ -122,6 +136,20 @@ export default function StaffPinLock({
               Set a 4-digit PIN for this device so you can quickly unlock after locking or a
               5-minute idle timeout without re-typing your full password.
             </p>
+            <div>
+              <label htmlFor="staff-password" className="block text-xs font-medium mb-1">
+                Your password
+              </label>
+              <input
+                id="staff-password"
+                type="password"
+                autoComplete="current-password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full min-h-[48px] rounded-lg border border-stone-300 px-3 text-sm"
+              />
+            </div>
             <div>
               <label htmlFor="staff-pin-1" className="block text-xs font-medium mb-1">
                 New 4-digit PIN

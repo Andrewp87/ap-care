@@ -52,7 +52,7 @@ export function createEmptyContactsState(isNewEnrolment = true) {
           { _key: makeKey("ec"), name: "", relationship: "", phone: "", priority: 2 },
         ]
       : [],
-    expectedDays: isNewEnrolment ? ["Mon", "Tue", "Wed"] : [],
+    expectedDays: [],
     collectors: isNewEnrolment
       ? [{ _key: makeKey("col"), name: "", relationship: "", phone: "" }]
       : [],

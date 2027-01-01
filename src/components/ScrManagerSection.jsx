@@ -76,12 +76,15 @@ function daysUntilISO(dateStr) {
 export function getPfaStatusInfo(pfaExpiryDate, pfaExpiryLegacy) {
   const raw = String(pfaExpiryDate || pfaExpiryLegacy || "").trim();
   if (!raw) {
-    return { code: "expired", label: "Expired / Missing", tone: "bg-red-100 text-red-900 border-red-200" };
+    return { code: "expired", label: "No certificate", tone: "bg-red-100 text-red-900 border-red-200" };
   }
   if (/^active$/i.test(raw)) {
     return { code: "valid", label: "Valid", tone: "bg-emerald-100 text-emerald-900 border-emerald-200" };
   }
-  if (/^(expired|none|n\/a)$/i.test(raw)) {
+  if (/^(none|n\/a)$/i.test(raw)) {
+    return { code: "expired", label: "No certificate", tone: "bg-red-100 text-red-900 border-red-200" };
+  }
+  if (/^expired$/i.test(raw)) {
     return { code: "expired", label: "Expired", tone: "bg-red-100 text-red-900 border-red-200" };
   }
   const daysLeft = daysUntilISO(raw);
@@ -123,8 +126,8 @@ function emptyScrForm() {
     pfaExpiryDate: "",
     sgTrainingDate: "",
     sgExpiry: "",
-    identityChecked: true,
-    referencesVerified: true,
+    identityChecked: false,
+    referencesVerified: false,
     supervisedOnly: false,
   };
 }
@@ -928,7 +931,7 @@ export default function ScrManagerSection({
                   checked={scrForm.supervisedOnly}
                   onChange={(e) => setScrForm({ ...scrForm, supervisedOnly: e.target.checked })}
                 />
-                Supervised only (cannot count alone in ratios)
+                Supervised only (never counts in ratios)
               </label>
             </div>
 

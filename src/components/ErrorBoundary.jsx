@@ -26,6 +26,7 @@ export default class ErrorBoundary extends React.Component {
       error,
       info?.componentStack
     );
+    if (typeof this.props.onError === "function") this.props.onError(error);
   }
 
   handleReset = () => {

@@ -33,6 +33,7 @@ export default function PagedHistoryPanel({
   supabaseUrl = "",
   supabaseAnonKey = "",
   accessToken = "",
+  fetchImpl = fetch, // renews an expired sign-in and tries again
   emptyMessage = "No records found.",
   renderContent = null,
 }) {
@@ -43,6 +44,7 @@ export default function PagedHistoryPanel({
   const [toDate, setToDate] = useState("");
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
+  const [retryCount, setRetryCount] = useState(0);
 
   // Reset to page 0 when date filters change
   useEffect(() => {
@@ -87,7 +89,7 @@ export default function PagedHistoryPanel({
           params.push(`${encodeURIComponent(dateColumn)}=lte.${encodeURIComponent(toVal)}`);
         }
 
-        const res = await fetch(`${supabaseUrl}/rest/v1/${table}?${params.join("&")}`, {
+        const res = await fetchImpl(`${supabaseUrl}/rest/v1/${table}?${params.join("&")}`, {
           method: "GET",
           signal: controller.signal,
           headers: {
@@ -146,6 +148,7 @@ export default function PagedHistoryPanel({
     fromDate,
     toDate,
     refreshKey,
+    retryCount,
   ]);
 
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
@@ -207,7 +210,7 @@ export default function PagedHistoryPanel({
           <span>{errorMsg}</span>
           <button
             type="button"
-            onClick={() => setPage((p) => p)}
+            onClick={() => setRetryCount((n) => n + 1)}
             className="min-h-[36px] px-3 rounded-lg bg-[#B42318] text-white font-semibold"
           >
             Retry

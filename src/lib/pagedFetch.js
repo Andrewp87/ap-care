@@ -27,8 +27,9 @@ export async function fetchWithExactCount({
   supabaseAnonKey,
   accessToken,
   path,
+  fetchImpl = fetch,
 }) {
-  const res = await fetch(`${supabaseUrl}${path}`, {
+  const res = await fetchImpl(`${supabaseUrl}${path}`, {
     method: "GET",
     headers: {
       apikey: supabaseAnonKey,
@@ -76,6 +77,7 @@ export async function fetchAllActiveRows({
   basePath,
   pageSize = 500,
   maxPages = 20,
+  fetchImpl = fetch,
 }) {
   const allRows = [];
   let exactTotal = 0;
@@ -88,6 +90,7 @@ export async function fetchAllActiveRows({
       supabaseAnonKey,
       accessToken,
       path: `${basePath}${sep}limit=${pageSize}&offset=${offset}`,
+      fetchImpl,
     });
 
     exactTotal = total;

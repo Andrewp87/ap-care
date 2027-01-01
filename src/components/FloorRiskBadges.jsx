@@ -201,12 +201,12 @@ export default function FloorRiskBadges({
   );
 
   // 2. Medication status (due within 30 mins / overdue vs active PRN / given)
+  const todayStr = ukTodayISO();
+  const nowMin = ukMinutesNow(); // the Floor screen redraws every minute
   const medBadge = useMemo(() => {
-    const todayStr = ukTodayISO();
-    const nowMin = ukMinutesNow();
-
     const activeConsents = (medConsents || []).filter((c) => {
       if (String(c.child_id) !== childIdStr) return false;
+      if (c.voided_at) return false;
       const validTo = String(c.valid_to || "").trim().slice(0, 10);
       if (validTo && validTo < todayStr) return false;
       const validFrom = String(c.valid_from || "").trim().slice(0, 10);
@@ -229,6 +229,7 @@ export default function FloorRiskBadges({
       if (parsedSlots.length === 0) continue;
 
       const givenTodayCount = (medLogs || []).filter((l) => {
+        if (l.voided_at) return false;
         const sameConsent =
           String(l.consent_id || "") === String(consent.id) ||
           (String(l.child_id) === childIdStr &&
@@ -255,7 +256,7 @@ export default function FloorRiskBadges({
       tone: "active",
       label: "Active med: " + firstMed + extraCount,
     };
-  }, [medConsents, medLogs, childIdStr]);
+  }, [medConsents, medLogs, childIdStr, todayStr, nowMin]);
 
   // 3. Safeguarding open flag (DSL & Site Owner ONLY)
   const hasOpenSafeguarding = useMemo(() => {
