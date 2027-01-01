@@ -19,6 +19,12 @@ import {
   makeRollCallId,
   saveRollCallStore,
 } from "./lib/rollCallStorage";
+import {
+  normalizeStructuredAllergies,
+  summarizeAllergyEntries,
+  validateStructuredAllergies,
+} from "./lib/allergies";
+import AllergyEntriesEditor from "./components/AllergyEntriesEditor";
 import useFloorRealtime, { applyRealtimeRow } from "./hooks/useFloorRealtime";
 import GroupedNav from "./components/GroupedNav";
 import ChildProfileModal from "./components/ChildProfileModal";
@@ -86,6 +92,7 @@ const CHILDREN_SAFE_SELECT = [
   "date_of_birth",
   "room_id",
   "allergies",
+  "allergies_structured",
   "authorised_collectors",
   "guardian_name",
   "guardian_phone",
@@ -357,6 +364,7 @@ const INITIAL_ENROL_FORM = {
   roomId: "",
   noKnownAllergies: false,
   allergies: "",
+  allergiesStructured: [],
   weaningStage: "",
   guardianName: "",
   guardianPhone: "",
@@ -1790,8 +1798,18 @@ export default function App() {
       setEnrolError("Child age exceeds 5 years (60 months). Check the date of birth.");
       return;
     }
-    if (!enrolForm.noKnownAllergies && !enrolForm.allergies.trim()) {
-      setEnrolError("Please either tick 'No known allergies' or enter allergy / medical details.");
+    const structuredAllergyErr = enrolForm.noKnownAllergies
+      ? ""
+      : validateStructuredAllergies(enrolForm.allergiesStructured);
+    if (structuredAllergyErr) {
+      setEnrolError(structuredAllergyErr);
+      return;
+    }
+    const cleanStructuredAllergies = enrolForm.noKnownAllergies
+      ? []
+      : normalizeStructuredAllergies(enrolForm.allergiesStructured);
+    if (!enrolForm.noKnownAllergies && !enrolForm.allergies.trim() && cleanStructuredAllergies.length === 0) {
+      setEnrolError("Please either tick 'No known allergies', add a structured allergy entry, or enter allergy notes.");
       return;
     }
     const contactsPayload = buildContactsPayload(enrolContacts);
@@ -1813,7 +1831,9 @@ export default function App() {
       setEnrolError("Initial PIN must be exactly 4 digits.");
       return;
     }
-    const allergyValue = enrolForm.noKnownAllergies ? "No known allergies" : enrolForm.allergies.trim();
+    const allergyValue = enrolForm.noKnownAllergies
+      ? "No known allergies"
+      : summarizeAllergyEntries(cleanStructuredAllergies) || enrolForm.allergies.trim();
     setEnrolBusy(true);
     try {
       const created = await supabaseFetch("/rest/v1/children", {
@@ -1826,6 +1846,7 @@ export default function App() {
           date_of_birth: enrolForm.dob,
           room_id: enrolForm.roomId,
           allergies: allergyValue,
+          allergies_structured: cleanStructuredAllergies,
           ...(enrolForm.weaningStage ? { weaning_stage: enrolForm.weaningStage } : {}),
           ...contactsPayload,
         }),
@@ -1879,6 +1900,7 @@ export default function App() {
       dob: child.date_of_birth || "",
       roomId: child.room_id || "",
       allergies: child.allergies || "",
+      allergiesStructured: normalizeStructuredAllergies(child.allergies_structured),
       weaningStage: child.weaning_stage || "",
       guardianName: child.guardian_name || "",
       guardianPhone: child.guardian_phone || "",
@@ -1894,8 +1916,15 @@ export default function App() {
   const handleUpdateChild = async (e, contactPayload = null) => {
     e.preventDefault();
     if (!profileChild || !editChildForm) return;
-    if (!editChildForm.allergies.trim()) {
-      showToast("error", "Allergies cannot be blank. Enter the allergy, or type \"No known allergies\" to confirm there are none.");
+    const structuredErr = validateStructuredAllergies(editChildForm.allergiesStructured);
+    if (structuredErr) {
+      showToast("error", structuredErr);
+      return;
+    }
+    const cleanStructured = normalizeStructuredAllergies(editChildForm.allergiesStructured);
+    const summaryAllergies = summarizeAllergyEntries(cleanStructured) || editChildForm.allergies.trim();
+    if (!summaryAllergies) {
+      showToast("error", "Allergies cannot be blank. Add a structured allergy entry, or type \"No known allergies\" to confirm there are none.");
       return;
     }
     setEditChildBusy(true);
@@ -1905,7 +1934,8 @@ export default function App() {
         last_name: editChildForm.lastName.trim(),
         date_of_birth: editChildForm.dob,
         room_id: editChildForm.roomId || null,
-        allergies: editChildForm.allergies.trim(),
+        allergies: summaryAllergies,
+        allergies_structured: cleanStructured,
         weaning_stage: editChildForm.weaningStage || null,
         ...(contactPayload || {}),
       };
@@ -4622,9 +4652,22 @@ export default function App() {
                       No known allergies (explicit confirmation)
                     </label>
                     {!enrolForm.noKnownAllergies && (
-                      <div>
-                        <label htmlFor="enrol-allergies" className="block text-xs font-medium mb-1">Allergies / medical notes *</label>
-                        <input id="enrol-allergies" required value={enrolForm.allergies} onChange={(e) => setEnrolForm({ ...enrolForm, allergies: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
+                      <div className="space-y-3">
+                        <AllergyEntriesEditor
+                          entries={enrolForm.allergiesStructured || []}
+                          onChange={(nextEntries) => setEnrolForm({ ...enrolForm, allergiesStructured: nextEntries })}
+                          idPrefix="enrol-allergy"
+                        />
+                        <div>
+                          <label htmlFor="enrol-allergies" className="block text-xs font-medium mb-1">Allergies / medical notes *</label>
+                          <input
+                            id="enrol-allergies"
+                            required={normalizeStructuredAllergies(enrolForm.allergiesStructured).length === 0}
+                            value={enrolForm.allergies}
+                            onChange={(e) => setEnrolForm({ ...enrolForm, allergies: e.target.value })}
+                            className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm"
+                          />
+                        </div>
                       </div>
                     )}
                   </div>

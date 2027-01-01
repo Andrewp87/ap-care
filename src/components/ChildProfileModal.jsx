@@ -5,6 +5,12 @@ import {
   getSafeguardingEntries,
   needsReferralCheck,
 } from "../lib/referrals";
+import {
+  SEVERITY_LABELS,
+  classifyChildAllergies,
+  normalizeStructuredAllergies,
+} from "../lib/allergies";
+import AllergyEntriesEditor from "./AllergyEntriesEditor";
 // ============================================================================
 // AP Care — Unified Child Profile Modal (Task 4.4 + Phase 1.2 EYFS para 3.99)
 // - Displays parents/carers, others with PR, who child lives with,
@@ -896,6 +902,7 @@ export default function ChildProfileModal({
     dob: activeChild.date_of_birth || "",
     roomId: activeChild.room_id || "",
     allergies: activeChild.allergies || "",
+    allergiesStructured: normalizeStructuredAllergies(activeChild.allergies_structured),
     weaningStage: activeChild.weaning_stage || "",
   }));
 
@@ -928,10 +935,9 @@ export default function ChildProfileModal({
   );
 
   const ageMonths = calculateAgeInMonths(activeChild.date_of_birth);
-  const allergyText = String(activeChild.allergies || "").trim();
-  const hasAllergy = Boolean(
-    allergyText && !/^(none|none recorded|no known allergies)$/i.test(allergyText)
-  );
+  const allergyInfo = classifyChildAllergies(activeChild);
+  const allergyText = allergyInfo.label;
+  const hasAllergy = allergyInfo.hasAllergy;
 
   const childIdStr = String(activeChild.id || "");
   const childInitials =
@@ -1118,8 +1124,15 @@ export default function ChildProfileModal({
               {isSignedIn ? "Currently signed in" : "Currently out"}
             </span>
             {hasAllergy ? (
-              <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-amber-100 text-amber-950 border border-amber-300">
+              <span
+                className={
+                  allergyInfo.isSevere
+                    ? "text-xs font-semibold px-2.5 py-1 rounded-full bg-[#B42318] text-white"
+                    : "text-xs font-semibold px-2.5 py-1 rounded-full bg-amber-100 text-amber-950 border border-amber-300"
+                }
+              >
                 Allergy: {allergyText}
+                {allergyInfo.needsSeverityConfirm ? " · Severity needs confirming" : ""}
               </span>
             ) : (
               <span className="text-xs px-2.5 py-1 rounded-full bg-stone-100 text-stone-600">
@@ -1933,7 +1946,36 @@ export default function ChildProfileModal({
                         }
                         className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm"
                       />
+                      {allergyInfo.needsSeverityConfirm && (
+                        <p className="mt-1 text-xs font-medium text-amber-900 bg-amber-50 border border-amber-300 rounded-lg px-2.5 py-1.5">
+                          Severity needs confirming: add a structured allergy entry below and choose Mild, Moderate or Severe.
+                        </p>
+                      )}
                     </div>
+                    <AllergyEntriesEditor
+                      entries={currentEditForm.allergiesStructured || []}
+                      onChange={(nextEntries) =>
+                        updateEditForm({
+                          ...currentEditForm,
+                          allergiesStructured: nextEntries,
+                        })
+                      }
+                      idPrefix="edit-allergy"
+                    />
+                    {allergyInfo.entries.length > 0 && (
+                      <div className="rounded-lg border border-stone-200 bg-stone-50 p-2.5 text-xs space-y-1">
+                        <p className="font-semibold text-stone-700">Saved Allergy Plans</p>
+                        {allergyInfo.entries.map((entry, idx) => (
+                          <p key={`saved-al-${idx}`} className="text-stone-700">
+                            <strong>{entry.allergen}</strong> ({SEVERITY_LABELS[entry.severity] || entry.severity})
+                            {entry.symptoms ? ` · Symptoms: ${entry.symptoms}` : ""}
+                            {entry.action_plan ? ` · Plan: ${entry.action_plan}` : ""}
+                            {entry.medicine ? ` · Medicine: ${entry.medicine}` : ""}
+                            {entry.review_date ? ` · Review: ${formatDateUK(entry.review_date)}` : ""}
+                          </p>
+                        ))}
+                      </div>
+                    )}
                     <div>
                       <label htmlFor="edit-weaning-stage" className="block text-xs font-medium mb-1">
                         Weaning / eating stage (EYFS 3.67)

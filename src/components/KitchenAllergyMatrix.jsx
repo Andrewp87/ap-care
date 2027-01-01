@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { classifyChildAllergies } from "../lib/allergies";
 
 // ============================================================================
 // AP Care — Pilot-Ready Feature: Kitchen Allergy & Weaning Matrix
@@ -37,15 +38,6 @@ function ukTimeNow() {
   }
 }
 
-function classifyAllergy(rawAllergy) {
-  const text = String(rawAllergy || "").trim();
-  if (!text || /^(none|none recorded|no known allergies|n\/a)$/i.test(text)) {
-    return { hasAllergy: false, isSevere: false, label: "No known allergies" };
-  }
-  const isSevere = /(severe|anaphyla|epi[\s-]?pen|adrenaline|jext|auto-?\s?injector|emerade)/i.test(text);
-  return { hasAllergy: true, isSevere, label: text };
-}
-
 function isWeaningStageSpecial(stage) {
   const s = String(stage || "").trim();
   if (!s) return false;
@@ -65,7 +57,8 @@ const PREVIEW_CHILDREN = [
     first_name: "Amira",
     last_name: "Khan",
     room_id: "r1",
-    allergies: "Dairy & egg (mild hives — antihistamine care plan)",
+    allergies: "Dairy & egg (Mild)",
+    allergies_structured: [{ allergen: "Dairy & egg", severity: "mild", symptoms: "Hives", medicine: "Antihistamine" }],
     weaning_stage: "Mashed & soft finger foods",
   },
   {
@@ -81,7 +74,8 @@ const PREVIEW_CHILDREN = [
     first_name: "Noah",
     last_name: "Clarke",
     room_id: "r2",
-    allergies: "Peanut & tree nut (severe — EpiPen Jr)",
+    allergies: "Peanut & tree nut (Severe)",
+    allergies_structured: [{ allergen: "Peanut & tree nut", severity: "severe", medicine: "EpiPen Jr" }],
     weaning_stage: "Family foods (choking-safe prep)",
   },
   {
@@ -115,7 +109,7 @@ export default function KitchenAllergyMatrix({
     return (activeChildren || [])
       .filter((c) => Boolean(activeOpenMap[c.id]))
       .map((c) => {
-        const allergy = classifyAllergy(c.allergies);
+        const allergy = classifyChildAllergies(c);
         const room = activeRooms.find((r) => r.id === c.room_id);
         const specialWeaning = isWeaningStageSpecial(c.weaning_stage);
         return {
@@ -127,8 +121,11 @@ export default function KitchenAllergyMatrix({
         };
       })
       .sort((a, b) => {
-        // Severe allergies always float to the very top for kitchen safety
+        // Severe confirmed allergies first, then unconfirmed legacy allergies, then other allergies
         if (a.allergy.isSevere !== b.allergy.isSevere) return a.allergy.isSevere ? -1 : 1;
+        if (a.allergy.needsSeverityConfirm !== b.allergy.needsSeverityConfirm) {
+          return a.allergy.needsSeverityConfirm ? -1 : 1;
+        }
         if (a.allergy.hasAllergy !== b.allergy.hasAllergy) return a.allergy.hasAllergy ? -1 : 1;
         return `${a.first_name} ${a.last_name}`.localeCompare(`${b.first_name} ${b.last_name}`);
       });
@@ -308,6 +305,15 @@ export default function KitchenAllergyMatrix({
                       <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#B42318] text-white font-semibold">
                         SEVERE: {c.allergy.label}
                       </span>
+                    ) : c.allergy.needsSeverityConfirm ? (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-950 border border-amber-300 font-semibold">
+                          {c.allergy.label}
+                        </span>
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-red-100 text-red-900 border border-red-300 font-semibold text-[11px]">
+                          Severity needs confirming
+                        </span>
+                      </div>
                     ) : c.allergy.hasAllergy ? (
                       <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-950 border border-amber-300 font-semibold">
                         {c.allergy.label}

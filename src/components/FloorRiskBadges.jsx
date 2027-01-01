@@ -1,4 +1,5 @@
 import React, { useMemo } from "react";
+import { classifyChildAllergies } from "../lib/allergies";
 
 // ============================================================================
 // AP Care — Floor Risk Badges Component (Task 4.5)
@@ -194,11 +195,10 @@ export default function FloorRiskBadges({
       "."
     ).toUpperCase();
 
-  // 1. Allergy check
-  const allergyText = String(child.allergies || "").trim();
-  const hasAllergy = Boolean(
-    allergyText && !/^(none|none recorded|no known allergies)$/i.test(allergyText)
-  );
+  // 1. Allergy check (structured severity chosen by staff; legacy text flagged for confirmation)
+  const allergyInfo = classifyChildAllergies(child);
+  const hasAllergy = allergyInfo.hasAllergy;
+  const allergyText = allergyInfo.label;
 
   // 2. Medication status (due within 30 mins / overdue vs active PRN / given)
   const todayStr = ukTodayISO();
@@ -286,8 +286,15 @@ export default function FloorRiskBadges({
   return (
     <>
       {hasAllergy && (
-        <span className="inline-flex items-center text-xs font-semibold bg-amber-100 text-amber-950 border border-amber-300 px-2 py-0.5 rounded-full">
+        <span
+          className={
+            allergyInfo.isSevere
+              ? "inline-flex items-center text-xs font-semibold bg-[#B42318] text-white px-2 py-0.5 rounded-full"
+              : "inline-flex items-center text-xs font-semibold bg-amber-100 text-amber-950 border border-amber-300 px-2 py-0.5 rounded-full"
+          }
+        >
           Allergy: {allergyText}
+          {allergyInfo.needsSeverityConfirm ? " · Severity needs confirming" : ""}
         </span>
       )}
 
