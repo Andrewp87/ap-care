@@ -11,6 +11,14 @@ import {
   getSafeguardingEntries,
   needsReferralCheck,
 } from "./lib/referrals";
+import {
+  buildSyncPayload,
+  getUnaccountedSummary,
+  isTransientOfflineError,
+  loadRollCallStore,
+  makeRollCallId,
+  saveRollCallStore,
+} from "./lib/rollCallStorage";
 import useFloorRealtime, { applyRealtimeRow } from "./hooks/useFloorRealtime";
 import GroupedNav from "./components/GroupedNav";
 import ChildProfileModal from "./components/ChildProfileModal";
@@ -529,31 +537,23 @@ export default function App() {
   const [auditLogs, setAuditLogs] = useState([]);
   const [visitorLogs, setVisitorLogs] = useState([]);
 
-  // Fire Roll Call & Staff Sign-Out Confirm
+  // Fire Roll Call & Staff Sign-Out Confirm (offline-first, persisted on device)
   const [activeRollCall, setActiveRollCall] = useState(null);
   const [rollCallEntries, setRollCallEntries] = useState([]);
   const [rollCallStartModal, setRollCallStartModal] = useState(false);
   const [rollCallEndConfirm, setRollCallEndConfirm] = useState(false);
-  const [rollCallStaffAccounted, setRollCallStaffAccounted] = useState({});
+  const [rollCallEarlyEndReason, setRollCallEarlyEndReason] = useState("");
+  const [rollCallEarlyEndError, setRollCallEarlyEndError] = useState("");
+  const [rollCallStaff, setRollCallStaff] = useState([]);
   const [rollCallVisitors, setRollCallVisitors] = useState([]);
   const [rollCallVisitorInput, setRollCallVisitorInput] = useState("");
+  const [pendingRollCallCount, setPendingRollCallCount] = useState(0);
+  const [rollCallOfflineNotice, setRollCallOfflineNotice] = useState(false);
   const [staffSignOutConfirm, setStaffSignOutConfirm] = useState(null);
   const endedRollCallsRef = useRef(new Set());
-
-  // Whichever tablet started the roll call, or after a refresh, begin with everyone on site.
-  useEffect(() => {
-    if (!activeRollCall?.id) return;
-    setRollCallEntries((prev) => prev.filter((e) => e.roll_call_id === activeRollCall.id));
-    setRollCallStaffAccounted({});
-    setRollCallVisitors(
-      visitorLogs
-        .filter((v) => !v.signed_out_at)
-        .map((v) => ({
-          name: v.organisation ? `${v.visitor_name} (${v.organisation})` : v.visitor_name,
-          accounted: false,
-        }))
-    );
-  }, [activeRollCall?.id]);
+  const rollCallSyncInFlightRef = useRef(false);
+  const activeRollCallRef = useRef(null);
+  activeRollCallRef.current = activeRollCall;
 
   // Detail / Edit Modals
   const [selectedApdr, setSelectedApdr] = useState(null);
@@ -746,8 +746,9 @@ export default function App() {
 
     let cancelled = false;
     (async () => {
+      let saved = null;
       try {
-        let saved = JSON.parse(raw);
+        saved = JSON.parse(raw);
         if (!saved?.accessToken || !saved?.userId) return;
         sessionRef.current = saved;
 
@@ -769,16 +770,39 @@ export default function App() {
         const nextProfile = Array.isArray(profileRows) ? profileRows[0] : null;
         if (!cancelled && nextProfile?.setting_id) {
           saved = sessionRef.current || saved; // may have been renewed by the request above
-          sessionRef.current = saved;
-          setSession(saved);
+          const updatedSession = { ...saved, profile: nextProfile };
+          sessionRef.current = updatedSession;
+          try {
+            window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(updatedSession));
+          } catch {
+            // ignore storage errors
+          }
+          setSession(updatedSession);
           setProfile(nextProfile);
           setInitialLoading(true);
-          await loadTenantData(saved, nextProfile);
+          await loadTenantData(updatedSession, nextProfile);
         }
       } catch (err) {
         if (err?.status === 401 || err instanceof SyntaxError) {
           sessionRef.current = null;
           window.localStorage.removeItem(SESSION_STORAGE_KEY);
+        } else if (
+          !cancelled &&
+          saved?.profile?.setting_id &&
+          STAFF_ROLES.includes(String(saved.profile.role || "").toLowerCase())
+        ) {
+          const localStore = loadRollCallStore(saved.profile.setting_id);
+          if (localStore.active || localStore.pendingSync.length > 0) {
+            // Allow offline refresh to keep running or finish an active fire roll call on this device.
+            sessionRef.current = saved;
+            setSession(saved);
+            setProfile(saved.profile);
+            setRollCallOfflineNotice(true);
+            setInitialLoading(false);
+            return;
+          }
+          // A lost connection must not sign anyone out.
+          setAuthError("No connection. You are still signed in. Check Wi-Fi, then refresh this page.");
         } else {
           // A lost connection must not sign anyone out.
           setAuthError("No connection. You are still signed in. Check Wi-Fi, then refresh this page.");
@@ -1041,14 +1065,22 @@ export default function App() {
       } else if (table === "medication_logs") {
         setMedLogs((prev) => applyRealtimeRow(prev, eventType, record, oldRecord));
       } else if (table === "roll_calls") {
-        if (record && !record.ended_at) {
-          setActiveRollCall(record);
+        if (record && !record.ended_at && !endedRollCallsRef.current.has(record.id)) {
+          setActiveRollCall((curr) => (curr && curr.id === record.id ? { ...curr, ...record } : record));
+          if (Array.isArray(record.staff_entries) && record.staff_entries.length > 0) {
+            setRollCallStaff(record.staff_entries);
+          }
+          if (Array.isArray(record.visitor_entries) && record.visitor_entries.length > 0) {
+            setRollCallVisitors(record.visitor_entries);
+          }
         } else if (record && record.ended_at) {
+          endedRollCallsRef.current.add(record.id);
           setActiveRollCall((curr) => (curr && curr.id === record.id ? null : curr));
         }
       } else if (table === "roll_call_entries") {
         setRollCallEntries((prev) => {
-          if (!record || (activeRollCall && record.roll_call_id !== activeRollCall.id)) {
+          const active = activeRollCallRef.current;
+          if (!record || (active && record.roll_call_id !== active.id)) {
             return prev;
           }
           const exists = prev.some((e) => e.child_id === record.child_id);
@@ -1252,13 +1284,75 @@ export default function App() {
         );
 
       if (Array.isArray(openVisitors)) setVisitorLogs(openVisitors);
-      if (
+      const localStore = loadRollCallStore(settingId);
+      const pendingOrSyncedIds = new Set([
+        ...localStore.pendingSync.map((p) => p?.rollCall?.id).filter(Boolean),
+        ...localStore.syncedIds,
+      ]);
+      const localActive =
+        localStore.active?.rollCall?.id &&
+        !isPreviousUkDay(startedAt(localStore.active.rollCall)) &&
+        !endedRollCallsRef.current.has(localStore.active.rollCall.id)
+          ? localStore.active
+          : null;
+
+      if (localActive) {
+        setActiveRollCall(localActive.rollCall);
+        setRollCallEntries(Array.isArray(localActive.childEntries) ? localActive.childEntries : []);
+        setRollCallStaff(Array.isArray(localActive.staffEntries) ? localActive.staffEntries : []);
+        setRollCallVisitors(Array.isArray(localActive.visitorEntries) ? localActive.visitorEntries : []);
+      } else if (
+        openRc &&
         Array.isArray(rollCallRows) &&
         (rollCallRows.length > 0 || !childrenWereIn) &&
-        !endedRollCallsRef.current.has(openRc.id)
+        !endedRollCallsRef.current.has(openRc.id) &&
+        !pendingOrSyncedIds.has(openRc.id)
       ) {
+        const staffLookup = new Map((Array.isArray(scrRows) ? scrRows : []).map((s) => [s.id, s]));
+        const pfaLookup = new Map((Array.isArray(pfaRows) ? pfaRows : []).map((s) => [s.id, s]));
+        const accountedStaffSet = new Set(Array.isArray(openRc.staff_accounted) ? openRc.staff_accounted : []);
+        const restoredStaff =
+          Array.isArray(openRc.staff_entries) && openRc.staff_entries.length > 0
+            ? openRc.staff_entries
+            : (openStaffRes?.rows || [])
+                .filter((sa) => !sa.signed_out_at && !isPreviousUkDay(sa.signed_in_at))
+                .map((sa) => {
+                  const st = staffLookup.get(sa.staff_id) || pfaLookup.get(sa.staff_id);
+                  return {
+                    staff_id: sa.staff_id,
+                    name: st?.staff_name || "Unknown staff member",
+                    accounted: accountedStaffSet.has(sa.staff_id),
+                  };
+                });
+        const accountedVisSet = new Set(Array.isArray(openRc.visitors_accounted) ? openRc.visitors_accounted : []);
+        const restoredVisitors =
+          Array.isArray(openRc.visitor_entries) && openRc.visitor_entries.length > 0
+            ? openRc.visitor_entries
+            : (Array.isArray(openVisitors) ? openVisitors : [])
+                .filter((v) => !v.signed_out_at)
+                .map((v) => {
+                  const name = v.organisation ? `${v.visitor_name} (${v.organisation})` : v.visitor_name;
+                  return { name, accounted: accountedVisSet.has(name) };
+                });
+        const childLookup = new Map((Array.isArray(childRows) ? childRows : []).map((c) => [c.id, c]));
+        const enrichedEntries = rollCallRows.map((e) => {
+          const c = childLookup.get(e.child_id);
+          return c ? { ...e, name: `${c.first_name} ${c.last_name}`.trim() } : e;
+        });
         setActiveRollCall(openRc);
-        setRollCallEntries(rollCallRows);
+        setRollCallEntries(enrichedEntries);
+        setRollCallStaff(restoredStaff);
+        setRollCallVisitors(restoredVisitors);
+        saveRollCallStore(settingId, {
+          ...localStore,
+          active: {
+            rollCall: openRc,
+            childEntries: enrichedEntries,
+            staffEntries: restoredStaff,
+            visitorEntries: restoredVisitors,
+            updatedAt: new Date().toISOString(),
+          },
+        });
       }
       if (sleepRows && sleepCheckRes) setSleepChecks(sleepCheckRes.rows);
       if (Array.isArray(scrRows)) setStaffList(scrRows);
@@ -1361,11 +1455,18 @@ export default function App() {
         setAuthError("No setting is assigned to this account.");
         return;
       }
+      const sessionWithProfile = { ...nextSession, profile: nextProfile };
+      sessionRef.current = sessionWithProfile;
+      try {
+        window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(sessionWithProfile));
+      } catch {
+        // ignore storage errors
+      }
       setIsLocked(false);
-      setSession(nextSession);
+      setSession(sessionWithProfile);
       setProfile(nextProfile);
       setInitialLoading(true);
-      await loadTenantData(nextSession, nextProfile);
+      await loadTenantData(sessionWithProfile, nextProfile);
     } catch (err) {
       console.error("Login error:", err);
       setAuthError(friendlyErrorMessage(err));
@@ -2102,40 +2203,221 @@ export default function App() {
     }
   };
 
+  const syncRollCallSnapshot = async (snapshot, tokOverride = null) => {
+    if (!snapshot?.rollCall?.id || !hasLiveEnv) return { synced: false, offline: true };
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      setRollCallOfflineNotice(true);
+      return { synced: false, offline: true };
+    }
+    try {
+      await supabaseFetch(
+        "/rest/v1/rpc/sync_roll_call_safe",
+        {
+          method: "POST",
+          body: JSON.stringify(buildSyncPayload(snapshot)),
+        },
+        tokOverride
+      );
+      setRollCallOfflineNotice(false);
+      return { synced: true, offline: false };
+    } catch (err) {
+      if (isTransientOfflineError(err)) {
+        setRollCallOfflineNotice(true);
+        return { synced: false, offline: true };
+      }
+      throw err;
+    }
+  };
+
+  const flushPendingRollCalls = async ({ silent = true } = {}) => {
+    const settingId = profile?.setting_id;
+    if (!settingId || !sessionRef.current?.accessToken || !hasLiveEnv) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+    if (rollCallSyncInFlightRef.current) return;
+
+    const currentStore = loadRollCallStore(settingId);
+    const hasPending = currentStore.pendingSync.length > 0;
+    const hasActive = Boolean(currentStore.active?.rollCall?.id);
+    if (!hasPending && !hasActive) return;
+
+    rollCallSyncInFlightRef.current = true;
+    try {
+      let store = loadRollCallStore(settingId);
+      let syncedCount = 0;
+
+      // Sync completed offline roll calls once each, removing from queue immediately on success
+      const remaining = [];
+      const nextSyncedIds = [...store.syncedIds];
+      for (const item of store.pendingSync) {
+        const rcId = item?.rollCall?.id;
+        if (!rcId || nextSyncedIds.includes(rcId)) continue;
+        try {
+          const res = await syncRollCallSnapshot(item);
+          if (res.synced) {
+            nextSyncedIds.push(rcId);
+            syncedCount += 1;
+          } else {
+            remaining.push(item);
+          }
+        } catch (err) {
+          console.error("Pending roll call sync failed:", err);
+          remaining.push(item);
+        }
+      }
+
+      // Also sync active roll call if still running on this device
+      store = {
+        active: loadRollCallStore(settingId).active,
+        pendingSync: remaining,
+        syncedIds: nextSyncedIds.slice(-50),
+      };
+      saveRollCallStore(settingId, store);
+      setPendingRollCallCount(remaining.length);
+
+      if (store.active?.rollCall?.id) {
+        try {
+          await syncRollCallSnapshot(store.active);
+        } catch (err) {
+          console.error("Active roll call sync failed:", err);
+        }
+      }
+
+      if (syncedCount > 0 && !silent) {
+        showToast(
+          "success",
+          syncedCount === 1
+            ? "Offline fire roll call synced."
+            : `${syncedCount} offline fire roll calls synced.`
+        );
+      }
+    } finally {
+      rollCallSyncInFlightRef.current = false;
+    }
+  };
+
+  // Hydrate any device-saved roll call immediately when profile is ready (works offline too)
+  useEffect(() => {
+    const settingId = profile?.setting_id;
+    if (!settingId || !isStaff) return;
+    const store = loadRollCallStore(settingId);
+    setPendingRollCallCount(store.pendingSync.length);
+    for (const id of store.syncedIds) endedRollCallsRef.current.add(id);
+    for (const p of store.pendingSync) {
+      if (p?.rollCall?.id) endedRollCallsRef.current.add(p.rollCall.id);
+    }
+    const startedAt = (rc) => String(rc?.started_at || rc?.created_at || "");
+    if (
+      store.active?.rollCall?.id &&
+      !isPreviousUkDay(startedAt(store.active.rollCall)) &&
+      !endedRollCallsRef.current.has(store.active.rollCall.id)
+    ) {
+      setActiveRollCall(store.active.rollCall);
+      setRollCallEntries(Array.isArray(store.active.childEntries) ? store.active.childEntries : []);
+      setRollCallStaff(Array.isArray(store.active.staffEntries) ? store.active.staffEntries : []);
+      setRollCallVisitors(Array.isArray(store.active.visitorEntries) ? store.active.visitorEntries : []);
+    }
+    if (typeof navigator === "undefined" || navigator.onLine !== false) {
+      flushPendingRollCalls({ silent: true });
+    }
+  }, [profile?.setting_id, isStaff]);
+
+  // Automatically sync once when network returns
+  useEffect(() => {
+    if (typeof window === "undefined" || !profile?.setting_id || !isStaff) return;
+    const onOnline = () => {
+      setRollCallOfflineNotice(false);
+      flushPendingRollCalls({ silent: false }).then(() => {
+        loadTenantData();
+      });
+    };
+    const onOffline = () => {
+      setRollCallOfflineNotice(true);
+    };
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, [profile?.setting_id, isStaff]);
+
+  const persistActiveRollCall = (rc, nextChildren, nextStaff, nextVisitors) => {
+    const settingId = profile?.setting_id;
+    if (!settingId || !rc?.id) return null;
+    const snapshot = {
+      rollCall: rc,
+      childEntries: nextChildren,
+      staffEntries: nextStaff,
+      visitorEntries: nextVisitors,
+      updatedAt: new Date().toISOString(),
+    };
+    const store = loadRollCallStore(settingId);
+    saveRollCallStore(settingId, { ...store, active: snapshot });
+    return snapshot;
+  };
+
   const handleStartRollCall = async (isDrill) => {
     setRollCallStartModal(false);
+    if (!profile?.setting_id) return;
+    const nowIso = new Date().toISOString();
+    const rc = {
+      id: makeRollCallId(),
+      setting_id: profile.setting_id,
+      started_by: profile.id,
+      is_drill: Boolean(isDrill),
+      started_at: nowIso,
+      ended_at: null,
+    };
+    const signedInIds = [
+      ...new Set([...Object.keys(openChildAttMap), ...staleChildAtt.map((r) => r.child_id)]),
+    ];
+    const nextChildren = signedInIds.map((cid) => {
+      const c = childrenRoster.find((x) => x.id === cid);
+      return {
+        roll_call_id: rc.id,
+        child_id: cid,
+        name: c ? `${c.first_name} ${c.last_name}`.trim() : "Child",
+        accounted_at: null,
+      };
+    });
+    const nextStaff = openStaffAttList.map((sa) => {
+      const st = staffById.get(sa.staff_id);
+      return {
+        staff_id: sa.staff_id,
+        name: st?.staff_name || "Unknown staff member",
+        accounted: false,
+      };
+    });
+    const nextVisitors = visitorLogs
+      .filter((v) => !v.signed_out_at)
+      .map((v) => ({
+        name: v.organisation ? `${v.visitor_name} (${v.organisation})` : v.visitor_name,
+        accounted: false,
+      }));
+
+    // Save on device FIRST so roll call starts immediately even with network off
+    setActiveRollCall(rc);
+    setRollCallEntries(nextChildren);
+    setRollCallStaff(nextStaff);
+    setRollCallVisitors(nextVisitors);
+    setRollCallEarlyEndReason("");
+    setRollCallEarlyEndError("");
+    const snapshot = persistActiveRollCall(rc, nextChildren, nextStaff, nextVisitors);
+
     try {
-      const created = await supabaseFetch("/rest/v1/roll_calls", {
-        method: "POST",
-        headers: { Prefer: "return=representation" },
-        body: JSON.stringify({
-          setting_id: profile.setting_id,
-          started_by: profile.id,
-          is_drill: Boolean(isDrill),
-        }),
-      });
-      const rc = Array.isArray(created) ? created[0] : null;
-      if (rc) {
-        const signedInIds = [
-          ...new Set([...Object.keys(openChildAttMap), ...staleChildAtt.map((r) => r.child_id)]),
-        ];
-        const entriesPayload = signedInIds.map((cid) => ({ roll_call_id: rc.id, child_id: cid }));
-        if (entriesPayload.length > 0) {
-          await supabaseFetch("/rest/v1/roll_call_entries", {
-            method: "POST",
-            body: JSON.stringify(entriesPayload),
-          });
-        }
-        setActiveRollCall(rc);
-        setRollCallEntries(entriesPayload.map((e) => ({ ...e, accounted_at: null })));
-        await appendAudit(
-          "Safety",
-          `Started fire roll call (${isDrill ? "DRILL" : "REAL EMERGENCY"} · ${plural(signedInIds.length, "child", "children")} signed in)`
+      const res = await syncRollCallSnapshot(snapshot);
+      if (res.offline) {
+        showToast(
+          "success",
+          isDrill
+            ? "Fire drill started offline (saved on device — will sync when online)."
+            : "REAL emergency roll call started offline (saved on device)."
         );
+      } else {
         showToast("success", isDrill ? "Fire drill roll call started." : "REAL emergency fire roll call started.");
       }
     } catch (e) {
-      console.error("Start roll call failed:", e);
+      console.error("Start roll call sync failed:", e);
       showToast("error", formatError(e));
     }
   };
@@ -2144,53 +2426,124 @@ export default function App() {
     if (!activeRollCall) return;
     const existing = rollCallEntries.find((e) => e.child_id === childId);
     const nextAccountedAt = existing?.accounted_at ? null : new Date().toISOString();
-    try {
-      await supabaseFetch(
-        `/rest/v1/roll_call_entries?roll_call_id=eq.${activeRollCall.id}&child_id=eq.${childId}`,
-        { method: "PATCH", body: JSON.stringify({ accounted_at: nextAccountedAt }) }
-      );
-      setRollCallEntries((prev) =>
-        prev.map((e) => (e.child_id === childId ? { ...e, accounted_at: nextAccountedAt } : e))
-      );
-    } catch (e) {
-      console.error("Roll call toggle failed:", e);
-      showToast("error", formatError(e));
-    }
+    const nextChildren = rollCallEntries.map((e) =>
+      e.child_id === childId ? { ...e, accounted_at: nextAccountedAt } : e
+    );
+    setRollCallEntries(nextChildren);
+    const snapshot = persistActiveRollCall(activeRollCall, nextChildren, rollCallStaff, rollCallVisitors);
+    syncRollCallSnapshot(snapshot).catch((e) => {
+      console.error("Roll call child sync failed:", e);
+    });
+  };
+
+  const handleToggleRollCallStaff = (staffId) => {
+    if (!activeRollCall) return;
+    const nextStaff = rollCallStaff.map((s) =>
+      s.staff_id === staffId ? { ...s, accounted: !s.accounted } : s
+    );
+    setRollCallStaff(nextStaff);
+    const snapshot = persistActiveRollCall(activeRollCall, rollCallEntries, nextStaff, rollCallVisitors);
+    syncRollCallSnapshot(snapshot).catch((e) => {
+      console.error("Roll call staff sync failed:", e);
+    });
+  };
+
+  const handleToggleRollCallVisitor = (index) => {
+    if (!activeRollCall) return;
+    const nextVisitors = rollCallVisitors.map((item, idx) =>
+      idx === index ? { ...item, accounted: !item.accounted } : item
+    );
+    setRollCallVisitors(nextVisitors);
+    const snapshot = persistActiveRollCall(activeRollCall, rollCallEntries, rollCallStaff, nextVisitors);
+    syncRollCallSnapshot(snapshot).catch((e) => {
+      console.error("Roll call visitor sync failed:", e);
+    });
+  };
+
+  const handleAddRollCallVisitor = () => {
+    const trimmed = rollCallVisitorInput.trim();
+    if (!activeRollCall || !trimmed) return;
+    const nextVisitors = [...rollCallVisitors, { name: trimmed, accounted: true }];
+    setRollCallVisitors(nextVisitors);
+    setRollCallVisitorInput("");
+    const snapshot = persistActiveRollCall(activeRollCall, rollCallEntries, rollCallStaff, nextVisitors);
+    syncRollCallSnapshot(snapshot).catch((e) => {
+      console.error("Roll call add visitor sync failed:", e);
+    });
   };
 
   const handleEndRollCall = async (forceEnd = false) => {
     if (!activeRollCall) return;
-    const missing = rollCallEntries.filter((e) => !e.accounted_at);
-    if (!forceEnd && missing.length > 0) {
+    const unaccounted = getUnaccountedSummary(
+      rollCallEntries,
+      rollCallStaff,
+      rollCallVisitors,
+      childrenRoster
+    );
+    if (!forceEnd && unaccounted.total > 0) {
+      setRollCallEarlyEndError("");
       setRollCallEndConfirm(true);
       return;
     }
-    try {
-      const staffAccountedList = Object.entries(rollCallStaffAccounted)
-        .filter(([, ok]) => ok)
-        .map(([staffId]) => staffId);
-      const visitorsAccountedList = rollCallVisitors
-        .filter((v) => v.accounted)
-        .map((v) => v.name);
-      await supabaseFetch(`/rest/v1/roll_calls?id=eq.${activeRollCall.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({
-          ended_at: new Date().toISOString(),
-          staff_accounted: staffAccountedList,
-          visitors_accounted: visitorsAccountedList,
-        }),
+    const reason = rollCallEarlyEndReason.trim();
+    if (unaccounted.total > 0 && !reason) {
+      setRollCallEarlyEndError("Please enter a reason for ending the roll call with people unaccounted for.");
+      return;
+    }
+
+    const endedAtIso = new Date().toISOString();
+    const completedSnapshot = {
+      rollCall: {
+        ...activeRollCall,
+        ended_at: endedAtIso,
+        early_end_reason: unaccounted.total > 0 ? reason : null,
+      },
+      childEntries: rollCallEntries,
+      staffEntries: rollCallStaff,
+      visitorEntries: rollCallVisitors,
+      earlyEndReason: unaccounted.total > 0 ? reason : null,
+      updatedAt: endedAtIso,
+    };
+
+    // Save completed roll call to device queue FIRST so ending works offline
+    const settingId = profile?.setting_id;
+    endedRollCallsRef.current.add(activeRollCall.id);
+    if (settingId) {
+      const store = loadRollCallStore(settingId);
+      const withoutDup = store.pendingSync.filter((p) => p?.rollCall?.id !== activeRollCall.id);
+      const nextPending = [...withoutDup, completedSnapshot];
+      saveRollCallStore(settingId, {
+        ...store,
+        active: null,
+        pendingSync: nextPending,
       });
-      await appendAudit(
-        "Safety",
-        `Ended fire roll call (${rollCallEntries.length - missing.length}/${rollCallEntries.length} children, ${staffAccountedList.length} staff, ${visitorsAccountedList.length} visitors accounted for)`
-      );
-      endedRollCallsRef.current.add(activeRollCall.id);
-      setActiveRollCall(null);
-      setRollCallEntries([]);
-      setRollCallEndConfirm(false);
-      showToast("success", "Fire roll call ended.");
+      setPendingRollCallCount(nextPending.length);
+    }
+
+    setActiveRollCall(null);
+    setRollCallEntries([]);
+    setRollCallStaff([]);
+    setRollCallVisitors([]);
+    setRollCallEndConfirm(false);
+    setRollCallEarlyEndReason("");
+    setRollCallEarlyEndError("");
+
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      setRollCallOfflineNotice(true);
+      showToast("success", "Fire roll call ended on device. It will sync once when Wi-Fi returns.");
+      return;
+    }
+
+    try {
+      await flushPendingRollCalls({ silent: true });
+      const afterStore = settingId ? loadRollCallStore(settingId) : { pendingSync: [] };
+      if (afterStore.pendingSync.some((p) => p?.rollCall?.id === completedSnapshot.rollCall.id)) {
+        showToast("success", "Fire roll call ended on device. It will sync once when Wi-Fi returns.");
+      } else {
+        showToast("success", "Fire roll call ended.");
+      }
     } catch (e) {
-      console.error("End roll call failed:", e);
+      console.error("End roll call sync failed:", e);
       showToast("error", formatError(e));
     }
   };
@@ -2999,14 +3352,39 @@ export default function App() {
           </section>
         )}
 
+        {!activeRollCall && pendingRollCallCount > 0 && (
+          <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2">
+            <span>
+              <strong>Offline roll call saved on device:</strong>{" "}
+              {pendingRollCallCount === 1
+                ? "1 completed fire roll call is waiting to sync when Wi-Fi returns."
+                : `${pendingRollCallCount} completed fire roll calls are waiting to sync when Wi-Fi returns.`}
+            </span>
+            <button
+              type="button"
+              onClick={() => flushPendingRollCalls({ silent: false })}
+              className="min-h-[36px] px-3 rounded-lg bg-amber-800 text-white text-xs font-medium"
+            >
+              Sync roll call now
+            </button>
+          </div>
+        )}
+
         {activeRollCall && (
           <section className="rounded-2xl border-2 border-[#B42318] bg-red-50/60 p-4 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-base font-semibold text-[#B42318]">
-                {activeRollCall.is_drill ? "Fire Drill Roll Call" : "REAL EMERGENCY Fire Roll Call"} —{" "}
-                {rollCallEntries.filter((e) => e.accounted_at).length} of{" "}
-                {plural(rollCallEntries.length, "child", "children")} accounted for
-              </h2>
+              <div className="space-y-0.5">
+                <h2 className="text-base font-semibold text-[#B42318]">
+                  {activeRollCall.is_drill ? "Fire Drill Roll Call" : "REAL EMERGENCY Fire Roll Call"} —{" "}
+                  {rollCallEntries.filter((e) => e.accounted_at).length} of{" "}
+                  {plural(rollCallEntries.length, "child", "children")} accounted for
+                </h2>
+                {rollCallOfflineNotice && (
+                  <p className="text-xs font-medium text-amber-900">
+                    Offline — saved on this device and will sync automatically when Wi-Fi returns.
+                  </p>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={() => handleEndRollCall(false)}
@@ -3032,7 +3410,7 @@ export default function App() {
                           : "bg-white text-stone-900 border-red-300"
                       }`}
                     >
-                      <span>{c ? `${c.first_name} ${c.last_name}` : "Child"}</span>
+                      <span>{c ? `${c.first_name} ${c.last_name}` : entry.name || "Child"}</span>
                       <span className="text-xs">{accounted ? "Safe" : "Tap"}</span>
                     </button>
                   );
@@ -3042,35 +3420,28 @@ export default function App() {
 
             <div className="border-t border-red-200 pt-3">
               <p className="text-xs font-semibold text-stone-700 mb-2">
-                Signed-in Staff ({Object.values(rollCallStaffAccounted).filter(Boolean).length} of {openStaffAttList.length} accounted for)
+                Signed-in Staff ({rollCallStaff.filter((s) => s.accounted).length} of {rollCallStaff.length} accounted for)
               </p>
               <div className="flex flex-wrap gap-2">
-                {openStaffAttList.map((sa) => {
-                  const st = staffById.get(sa.staff_id);
-                  const ok = Boolean(rollCallStaffAccounted[sa.staff_id]);
-                  return (
-                    <button
-                      key={sa.id}
-                      type="button"
-                      onClick={() =>
-                        setRollCallStaffAccounted((prev) => ({
-                          ...prev,
-                          [sa.staff_id]: !prev[sa.staff_id],
-                        }))
-                      }
-                      className={`min-h-[44px] px-3 rounded-xl border text-xs font-medium ${
-                        ok ? "bg-emerald-700 text-white border-emerald-800" : "bg-white text-stone-900 border-red-300"
-                      }`}
-                    >
-                      {st?.staff_name || "Unknown staff member"} {ok ? "✓ Safe" : "· Tap"}
-                    </button>
-                  );
-                })}
+                {rollCallStaff.map((s) => (
+                  <button
+                    key={s.staff_id}
+                    type="button"
+                    onClick={() => handleToggleRollCallStaff(s.staff_id)}
+                    className={`min-h-[44px] px-3 rounded-xl border text-xs font-medium ${
+                      s.accounted ? "bg-emerald-700 text-white border-emerald-800" : "bg-white text-stone-900 border-red-300"
+                    }`}
+                  >
+                    {s.name || "Unknown staff member"} {s.accounted ? "✓ Safe" : "· Tap"}
+                  </button>
+                ))}
               </div>
             </div>
 
             <div className="border-t border-red-200 pt-3 space-y-2">
-              <p className="text-xs font-semibold text-stone-700">Visitors Accounted For ({rollCallVisitors.length})</p>
+              <p className="text-xs font-semibold text-stone-700">
+                Visitors Accounted For ({rollCallVisitors.filter((v) => v.accounted).length} of {rollCallVisitors.length})
+              </p>
               <div className="flex flex-wrap gap-2">
                 <input
                   value={rollCallVisitorInput}
@@ -3080,11 +3451,7 @@ export default function App() {
                 />
                 <button
                   type="button"
-                  onClick={() => {
-                    if (!rollCallVisitorInput.trim()) return;
-                    setRollCallVisitors((prev) => [...prev, { name: rollCallVisitorInput.trim(), accounted: true }]);
-                    setRollCallVisitorInput("");
-                  }}
+                  onClick={handleAddRollCallVisitor}
                   className="min-h-[44px] px-3 rounded-lg bg-stone-800 text-white text-xs font-medium"
                 >
                   Add visitor safe
@@ -3094,15 +3461,9 @@ export default function App() {
                 <div className="flex flex-wrap gap-1.5">
                   {rollCallVisitors.map((v, i) => (
                     <button
-                      key={i}
+                      key={`${v.name}-${i}`}
                       type="button"
-                      onClick={() =>
-                        setRollCallVisitors((prev) =>
-                          prev.map((item, idx) =>
-                            idx === i ? { ...item, accounted: !item.accounted } : item
-                          )
-                        )
-                      }
+                      onClick={() => handleToggleRollCallVisitor(i)}
                       className={`min-h-[44px] px-3 rounded-xl border text-xs font-medium ${
                         v.accounted
                           ? "bg-emerald-700 text-white border-emerald-800"
@@ -4934,25 +5295,100 @@ export default function App() {
         </div>
       )}
 
-      {rollCallEndConfirm && activeRollCall && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
-          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl space-y-4">
-            <h2 className="text-base font-semibold text-[#B42318]">Children still unaccounted for!</h2>
-            <ul className="list-disc pl-5 text-sm text-stone-800">
-              {rollCallEntries
-                .filter((e) => !e.accounted_at)
-                .map((e) => {
-                  const c = childrenRoster.find((x) => x.id === e.child_id);
-                  return <li key={e.child_id}>{c ? `${c.first_name} ${c.last_name}` : "Child"}</li>;
-                })}
-            </ul>
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setRollCallEndConfirm(false)} className="min-h-[44px] px-4 rounded-lg border border-stone-300 text-sm">Return</button>
-              <button type="button" onClick={() => handleEndRollCall(true)} className="min-h-[44px] px-4 rounded-lg bg-[#B42318] text-white text-sm font-medium">End anyway</button>
+      {rollCallEndConfirm && activeRollCall && (() => {
+        const unaccounted = getUnaccountedSummary(
+          rollCallEntries,
+          rollCallStaff,
+          rollCallVisitors,
+          childrenRoster
+        );
+        return (
+          <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
+            <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl space-y-4 max-h-[90vh] overflow-y-auto">
+              <h2 className="text-base font-semibold text-[#B42318]">
+                {unaccounted.children.length > 0
+                  ? "Children still unaccounted for!"
+                  : "People still unaccounted for!"}
+              </h2>
+              {unaccounted.children.length > 0 && (
+                <div>
+                  <p className="text-xs font-semibold text-stone-700 mb-1">
+                    Unaccounted children ({unaccounted.children.length})
+                  </p>
+                  <ul className="list-disc pl-5 text-sm text-stone-800">
+                    {unaccounted.children.map((c) => (
+                      <li key={c.id}>{c.name}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {unaccounted.staff.length > 0 && (
+                <div>
+                  <p className="text-xs font-semibold text-stone-700 mb-1">
+                    Unaccounted staff ({unaccounted.staff.length})
+                  </p>
+                  <ul className="list-disc pl-5 text-sm text-stone-800">
+                    {unaccounted.staff.map((s) => (
+                      <li key={s.id}>{s.name}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {unaccounted.visitors.length > 0 && (
+                <div>
+                  <p className="text-xs font-semibold text-stone-700 mb-1">
+                    Unaccounted visitors ({unaccounted.visitors.length})
+                  </p>
+                  <ul className="list-disc pl-5 text-sm text-stone-800">
+                    {unaccounted.visitors.map((v) => (
+                      <li key={v.id}>{v.name}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              <div className="space-y-1">
+                <label htmlFor="rollcall-early-end-reason" className="block text-xs font-medium text-stone-800">
+                  Reason for ending early *
+                </label>
+                <textarea
+                  id="rollcall-early-end-reason"
+                  rows={2}
+                  required
+                  value={rollCallEarlyEndReason}
+                  onChange={(e) => {
+                    setRollCallEarlyEndReason(e.target.value);
+                    if (rollCallEarlyEndError) setRollCallEarlyEndError("");
+                  }}
+                  placeholder="Explain why the roll call is ending with people unaccounted for..."
+                  className="w-full rounded-lg border border-stone-300 p-2 text-sm"
+                />
+                {rollCallEarlyEndError && (
+                  <p className="text-xs font-medium text-[#B42318]">{rollCallEarlyEndError}</p>
+                )}
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRollCallEndConfirm(false);
+                    setRollCallEarlyEndError("");
+                  }}
+                  className="min-h-[44px] px-4 rounded-lg border border-stone-300 text-sm"
+                >
+                  Return
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleEndRollCall(true)}
+                  className="min-h-[44px] px-4 rounded-lg bg-[#B42318] text-white text-sm font-medium"
+                >
+                  End anyway
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {staffSignOutConfirm && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
