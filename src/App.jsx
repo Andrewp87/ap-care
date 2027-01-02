@@ -54,6 +54,8 @@ import VisitorSignInPanel from "./components/VisitorSignInPanel";
 import KitchenAllergyMatrix from "./components/KitchenAllergyMatrix";
 import ScrManagerSection from "./components/ScrManagerSection";
 import CreateInvoiceForm from "./components/CreateInvoiceForm";
+import AmendmentTrail from "./components/AmendmentTrail";
+import ArchivedChildrenPanel from "./components/ArchivedChildrenPanel";
 import ChildContactsFields, {
   buildContactsPayload,
   createEmptyContactsState,
@@ -421,6 +423,7 @@ function makeInitialAccForm() {
     childId: "",
     date: ukTodayISO(),
     accidentTime: ukTimeNow(),
+    ofstedNotifiable: false,
     location: "",
     injurySummary: "",
     firstAidGiven: "",
@@ -776,6 +779,9 @@ export default function App() {
   const [accNotifySigned, setAccNotifySigned] = useState(false);
   const [accNotifyName, setAccNotifyName] = useState("");
   const [accNotifyBusy, setAccNotifyBusy] = useState(false);
+  const [ofstedNotifyId, setOfstedNotifyId] = useState("");
+  const [ofstedRefInput, setOfstedRefInput] = useState("");
+  const [ofstedBusy, setOfstedBusy] = useState(false);
 
   // Role helpers
   const roleLower = String(profile?.role || "").toLowerCase();
@@ -2508,13 +2514,14 @@ export default function App() {
           parent_notified_details: informedNow ? parentDetails : null,
           guardian_signed: informedNow ? Boolean(accForm.guardianSigned) : false,
           signed_by_name: informedNow ? accForm.signedByName.trim() || null : null,
+          ofsted_notifiable: Boolean(accForm.ofstedNotifiable),
           staff_name: profile.full_name || "Staff",
         }),
       });
       if (Array.isArray(created) && created[0]) setAccidentReports((prev) => [created[0], ...prev]);
       await appendAudit(
         "Accident",
-        `Logged accident report for ${child ? `${child.first_name} ${child.last_name}` : "Child"} at ${accForm.location.trim()}${informedNow ? "" : " (parent not yet informed)"}`
+        `Logged accident report for ${child ? `${child.first_name} ${child.last_name}` : "Child"} at ${accForm.location.trim()}${informedNow ? "" : " (parent not yet informed)"}${accForm.ofstedNotifiable ? " [Ofsted notifiable]" : ""}`
       );
       showToast(
         "success",
@@ -2556,6 +2563,76 @@ export default function App() {
       showToast("error", formatError(err));
     } finally {
       setAccNotifyBusy(false);
+    }
+  };
+
+  const handleMarkOfstedNotified = async (e, acc) => {
+    e.preventDefault();
+    if (!acc?.id) return;
+    setOfstedBusy(true);
+    try {
+      const updated = await supabaseFetch("/rest/v1/rpc/mark_accident_ofsted_notified", {
+        method: "POST",
+        body: JSON.stringify({
+          p_accident_id: acc.id,
+          p_reference: ofstedRefInput.trim() || null,
+        }),
+      });
+      if (updated && updated.id) {
+        setAccidentReports((prev) => prev.map((row) => (row.id === updated.id ? updated : row)));
+      }
+      setOfstedNotifyId("");
+      setOfstedRefInput("");
+      showToast("success", "Ofsted notification recorded.");
+    } catch (err) {
+      console.error("Record Ofsted notification failed:", err);
+      showToast("error", formatError(err));
+    } finally {
+      setOfstedBusy(false);
+    }
+  };
+
+  const handleAmendAccident = async (accidentId, reason, note) => {
+    try {
+      const updated = await supabaseFetch("/rest/v1/rpc/amend_accident_report", {
+        method: "POST",
+        body: JSON.stringify({
+          p_accident_id: accidentId,
+          p_reason: reason,
+          p_note: note,
+        }),
+      });
+      if (updated && updated.id) {
+        setAccidentReports((prev) => prev.map((row) => (row.id === updated.id ? updated : row)));
+      }
+      showToast("success", "Accident amendment saved (original record preserved).");
+      return true;
+    } catch (err) {
+      console.error("Amend accident failed:", err);
+      showToast("error", formatError(err));
+      return false;
+    }
+  };
+
+  const handleAmendObservation = async (observationId, reason, note) => {
+    try {
+      const updated = await supabaseFetch("/rest/v1/rpc/amend_child_observation", {
+        method: "POST",
+        body: JSON.stringify({
+          p_observation_id: observationId,
+          p_reason: reason,
+          p_note: note,
+        }),
+      });
+      if (updated && updated.id) {
+        setObservations((prev) => prev.map((row) => (row.id === updated.id ? updated : row)));
+      }
+      showToast("success", "Observation amendment saved (original record preserved).");
+      return true;
+    } catch (err) {
+      console.error("Amend observation failed:", err);
+      showToast("error", formatError(err));
+      return false;
     }
   };
 
@@ -4586,7 +4663,7 @@ export default function App() {
                   orderColumn="created_at"
                   dateColumn="created_at"
                   pageSize={25}
-                  refreshKey={`${observations.length}:${observations[0]?.id || ""}`}
+                  refreshKey={`${observations.length}:${observations.reduce((s, o) => s + (Array.isArray(o.amendments) ? o.amendments.length : 0), 0)}:${observations[0]?.id || ""}`}
                   supabaseUrl={supabaseUrl}
                   supabaseAnonKey={supabaseAnonKey}
                   accessToken={session?.accessToken}
@@ -4611,6 +4688,11 @@ export default function App() {
                             {o.reflect && <p className="text-xs text-stone-700"><strong>Reflect:</strong> {o.reflect}</p>}
                             {o.barrier_note && <p className="text-xs text-stone-700"><strong>Barrier:</strong> {o.barrier_note}</p>}
                             <p className="text-xs text-stone-500">{o.practitioner ? `${o.practitioner} · ` : ""}{formatDateTimeUK(o.created_at)}</p>
+                            <AmendmentTrail
+                              recordLabel="observation"
+                              amendments={o.amendments}
+                              onAmend={(reason, note) => handleAmendObservation(o.id, reason, note)}
+                            />
                           </div>
                         );
                       })}
@@ -5191,6 +5273,28 @@ export default function App() {
                         </div>
                       </>
                     )}
+                    <div className="sm:col-span-2 lg:col-span-3 rounded-xl border border-stone-200 bg-stone-50/70 p-3 space-y-1.5">
+                      <label className="flex items-start gap-2 text-xs font-medium text-stone-800">
+                        <input
+                          id="acc-ofsted-flag"
+                          type="checkbox"
+                          className="mt-0.5"
+                          checked={Boolean(accForm.ofstedNotifiable)}
+                          onChange={(e) => setAccForm({ ...accForm, ofstedNotifiable: e.target.checked })}
+                        />
+                        <span>
+                          Serious accident, injury, or hospital treatment — flag for Ofsted notification (within 14 days, EYFS 2026 para 3.60)
+                        </span>
+                      </label>
+                      {!accForm.ofstedNotifiable &&
+                        /\b(hospital|a&e|ambulance|999|fracture|broken|concussion|unconscious|burn|scald|choking|stitches)\b/i.test(
+                          `${accForm.injurySummary || ""} ${accForm.firstAidGiven || ""}`
+                        ) && (
+                          <p role="status" className="text-xs font-medium text-[#B42318] bg-red-50 border border-red-200 rounded-lg px-2.5 py-1.5">
+                            Ofsted prompt: this report mentions a potentially serious injury or hospital treatment. Tick the box above if Ofsted needs to be notified.
+                          </p>
+                        )}
+                    </div>
                     {accError && <p className="sm:col-span-2 lg:col-span-3 text-sm text-red-700">{accError}</p>}
                     <div className="sm:col-span-2 lg:col-span-3">
                       <button type="submit" disabled={accBusy} className="min-h-[44px] px-5 rounded-lg bg-[#0B5D44] text-white text-sm font-medium">
@@ -5220,54 +5324,100 @@ export default function App() {
 
                 {(() => {
                   const uninformedAccidents = accidentReports.filter((a) => !a.parent_informed_at);
-                  const uninformedBanner = uninformedAccidents.length > 0 ? (
-                    <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 space-y-2 text-xs">
-                      <div>
-                        <h3 className="text-sm font-semibold text-amber-950">
-                          Parent not yet informed ({uninformedAccidents.length})
-                        </h3>
-                        <p className="text-amber-900">
-                          Reminder: tell the parent or carer about each accident below and mark it as informed.
-                        </p>
-                      </div>
-                      <ul className="space-y-1.5">
-                        {uninformedAccidents.map((a) => (
-                          <li
-                            key={`acc-rem-${a.id}`}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white border border-amber-200 px-3 py-2"
-                          >
-                            <span className="text-stone-800">
-                              <strong>{a.child_label}</strong> · {a.accident_date || a.date || formatDateTimeUK(a.created_at)}{" "}
-                              {a.accident_time || ""} ({a.location || "Setting"})
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setAccNotifyId(a.id);
-                                setAccNotifySigned(false);
-                                setAccNotifyName("");
-                              }}
-                              className="min-h-[36px] px-3 rounded-lg bg-amber-800 text-white text-xs font-medium"
-                            >
-                              Mark parent informed
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
+                  const pendingOfsted = accidentReports.filter((a) => a.ofsted_notifiable && !a.ofsted_notified_at);
+                  const topAlerts = (uninformedAccidents.length > 0 || pendingOfsted.length > 0) ? (
+                    <div className="space-y-3">
+                      {pendingOfsted.length > 0 && (
+                        <div className="rounded-xl border-2 border-[#B42318] bg-red-50 p-3.5 space-y-2 text-xs">
+                          <div>
+                            <h3 className="text-sm font-semibold text-[#B42318]">
+                              Ofsted notification required ({pendingOfsted.length}) — EYFS 2026 para 3.60
+                            </h3>
+                            <p className="text-red-900">
+                              Serious accidents, injuries, or hospital treatment must be reported to Ofsted as soon as reasonably practicable and always within 14 days.
+                            </p>
+                          </div>
+                          <ul className="space-y-1.5">
+                            {pendingOfsted.map((a) => (
+                              <li
+                                key={`ofsted-rem-${a.id}`}
+                                className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white border border-red-200 px-3 py-2"
+                              >
+                                <span className="text-stone-800">
+                                  <strong>{a.child_label}</strong> · {a.accident_date || formatDateTimeUK(a.created_at)} — {a.injury_summary || a.description}
+                                </span>
+                                {isManagerOrDsl && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOfstedNotifyId(a.id);
+                                      setOfstedRefInput("");
+                                    }}
+                                    className="min-h-[36px] px-3 rounded-lg bg-[#B42318] text-white text-xs font-medium"
+                                  >
+                                    Record Ofsted notification
+                                  </button>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                      {uninformedAccidents.length > 0 && (
+                        <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 space-y-2 text-xs">
+                          <div>
+                            <h3 className="text-sm font-semibold text-amber-950">
+                              Parent not yet informed ({uninformedAccidents.length})
+                            </h3>
+                            <p className="text-amber-900">
+                              Reminder: tell the parent or carer about each accident below and mark it as informed.
+                            </p>
+                          </div>
+                          <ul className="space-y-1.5">
+                            {uninformedAccidents.map((a) => (
+                              <li
+                                key={`acc-rem-${a.id}`}
+                                className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white border border-amber-200 px-3 py-2"
+                              >
+                                <span className="text-stone-800">
+                                  <strong>{a.child_label}</strong> · {a.accident_date || a.date || formatDateTimeUK(a.created_at)}{" "}
+                                  {a.accident_time || ""} ({a.location || "Setting"})
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setAccNotifyId(a.id);
+                                    setAccNotifySigned(false);
+                                    setAccNotifyName("");
+                                  }}
+                                  className="min-h-[36px] px-3 rounded-lg bg-amber-800 text-white text-xs font-medium"
+                                >
+                                  Mark parent informed
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
                     </div>
                   ) : null;
+
+                  const accAmendCount = accidentReports.reduce(
+                    (sum, a) => sum + (Array.isArray(a.amendments) ? a.amendments.length : 0),
+                    0
+                  );
 
                   return (
                     <PagedHistoryPanel
                       className="lg:col-span-2"
-                      topBanner={uninformedBanner}
+                      topBanner={topAlerts}
                       title="Recorded Accident & Injury Reports"
                       table="accident_reports"
                       settingId={profile?.setting_id}
                       orderColumn="created_at"
                       dateColumn="created_at"
                       pageSize={25}
-                      refreshKey={`${accidentReports.length}:${accidentReports.filter((a) => a.parent_informed_at).length}:${accidentReports[0]?.id || ""}`}
+                      refreshKey={`${accidentReports.length}:${accidentReports.filter((a) => a.parent_informed_at).length}:${accidentReports.filter((a) => a.ofsted_notified_at).length}:${accAmendCount}:${accidentReports[0]?.id || ""}`}
                       supabaseUrl={supabaseUrl}
                       supabaseAnonKey={supabaseAnonKey}
                       accessToken={session?.accessToken}
@@ -5278,17 +5428,80 @@ export default function App() {
                           {pageRows.map((a) => {
                             const isUninformed = !a.parent_informed_at;
                             const isMarking = accNotifyId === a.id;
+                            const isMarkingOfsted = ofstedNotifyId === a.id;
                             return (
                               <div
                                 key={a.id}
                                 className={`rounded-xl border p-3 text-xs space-y-1.5 ${
-                                  isUninformed ? "border-amber-300 bg-amber-50/40" : "border-stone-200"
+                                  a.ofsted_notifiable && !a.ofsted_notified_at
+                                    ? "border-red-300 bg-red-50/40"
+                                    : isUninformed
+                                    ? "border-amber-300 bg-amber-50/40"
+                                    : "border-stone-200"
                                 }`}
                               >
                                 <div className="flex justify-between gap-2">
                                   <p className="font-semibold text-stone-900">{a.child_label}</p>
                                   <span className="text-stone-500">{a.accident_date || a.date || formatDateTimeUK(a.created_at)} {a.accident_time || ""}</span>
                                 </div>
+                                {a.ofsted_notifiable && (
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <span
+                                      className={
+                                        "inline-block px-2 py-0.5 rounded-full font-semibold text-[11px] " +
+                                        (a.ofsted_notified_at
+                                          ? "bg-emerald-100 text-emerald-900"
+                                          : "bg-[#B42318] text-white")
+                                      }
+                                    >
+                                      {a.ofsted_notified_at
+                                        ? `Ofsted notified ${formatDateTimeUK(a.ofsted_notified_at)}${a.ofsted_reference ? ` · Ref ${a.ofsted_reference}` : ""}`
+                                        : "Ofsted notification pending (within 14 days)"}
+                                    </span>
+                                    {!a.ofsted_notified_at && isManagerOrDsl && !isMarkingOfsted && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setOfstedNotifyId(a.id);
+                                          setOfstedRefInput("");
+                                        }}
+                                        className="min-h-[34px] px-2.5 rounded-lg bg-[#B42318] text-white text-[11px] font-medium"
+                                      >
+                                        Record Ofsted notification
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
+                                {isMarkingOfsted && (
+                                  <form
+                                    onSubmit={(e) => handleMarkOfstedNotified(e, a)}
+                                    className="rounded-lg border border-red-200 bg-white p-2.5 space-y-2"
+                                  >
+                                    <input
+                                      placeholder="Ofsted reference number (optional)"
+                                      value={ofstedRefInput}
+                                      onChange={(e) => setOfstedRefInput(e.target.value)}
+                                      className="w-full min-h-[38px] rounded-lg border border-stone-300 px-2.5 text-xs"
+                                    />
+                                    <div className="flex flex-wrap gap-2">
+                                      <button
+                                        type="submit"
+                                        disabled={ofstedBusy}
+                                        className="min-h-[34px] px-3 rounded-lg bg-[#B42318] text-white text-xs font-medium disabled:opacity-50"
+                                      >
+                                        {ofstedBusy ? "Saving..." : "Confirm Ofsted notified"}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={ofstedBusy}
+                                        onClick={() => setOfstedNotifyId("")}
+                                        className="min-h-[34px] px-3 rounded-lg border border-stone-300 bg-white text-stone-700 text-xs"
+                                      >
+                                        Cancel
+                                      </button>
+                                    </div>
+                                  </form>
+                                )}
                                 <p className="text-stone-700"><strong>Location:</strong> {a.location || "—"}</p>
                                 <p className="text-stone-700"><strong>Summary:</strong> {a.injury_summary || a.description}</p>
                                 <p className="text-stone-700"><strong>First aid:</strong> {a.first_aid_given || a.first_aid}</p>
@@ -5359,6 +5572,11 @@ export default function App() {
                                     </div>
                                   </form>
                                 )}
+                                <AmendmentTrail
+                                  recordLabel="accident"
+                                  amendments={a.amendments}
+                                  onAmend={(reason, note) => handleAmendAccident(a.id, reason, note)}
+                                />
                               </div>
                             );
                           })}
@@ -5371,7 +5589,8 @@ export default function App() {
             )}
 
             {activeTab === "enrol" && (
-              <section className="max-w-xl rounded-2xl bg-white border border-stone-200 p-6">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+              <section className="rounded-2xl bg-white border border-stone-200 p-6">
                 <h2 className="text-lg font-semibold mb-4">Enrol a child</h2>
                 <form onSubmit={handleEnrolChild} className="space-y-4">
                   <DraftBanner
@@ -5540,6 +5759,27 @@ export default function App() {
                   </button>
                 </form>
               </section>
+              <ArchivedChildrenPanel
+                profile={profile}
+                rooms={rooms}
+                isManagerOrDsl={isManagerOrDsl}
+                supabaseFetch={supabaseFetch}
+                refreshKey={childrenRoster.length}
+                onRestored={(childRow) => {
+                  if (childRow?.id) {
+                    setChildrenRoster((prev) =>
+                      prev.some((c) => c.id === childRow.id)
+                        ? prev
+                        : [...prev, childRow].sort((a, b) =>
+                            String(a.first_name || "").localeCompare(String(b.first_name || ""))
+                          )
+                    );
+                  }
+                }}
+                showToast={showToast}
+                formatError={formatError}
+              />
+              </div>
             )}
 
             {activeTab === "staff" && (
