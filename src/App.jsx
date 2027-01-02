@@ -58,6 +58,8 @@ import AmendmentTrail from "./components/AmendmentTrail";
 import ArchivedChildrenPanel from "./components/ArchivedChildrenPanel";
 import MealtimePfaPanel from "./components/MealtimePfaPanel";
 import OutingsPanel from "./components/OutingsPanel";
+import SettingTeamPanel from "./components/SettingTeamPanel";
+import ExportsPanel from "./components/ExportsPanel";
 import ChildContactsFields, {
   buildContactsPayload,
   createEmptyContactsState,
@@ -5842,6 +5844,16 @@ export default function App() {
                   formatError={formatError}
                 />
 
+                <SettingTeamPanel
+                  profile={profile}
+                  childrenRoster={childrenRoster}
+                  isManagerOrDsl={isManagerOrDsl}
+                  isSiteOwnerOrDsl={isSiteOwnerOrDsl}
+                  supabaseFetch={supabaseFetch}
+                  showToast={showToast}
+                  formatError={formatError}
+                />
+
                 {isManagerOrDsl && (
                   <PagedHistoryPanel
                     title="Staff Attendance Register"
@@ -6535,23 +6547,40 @@ export default function App() {
             )}
 
             {activeTab === "settings" && (
-              <SettingsTab
-                settingInfo={settingInfo}
-                setSettingInfo={setSettingInfo}
-                rooms={rooms}
-                setRooms={setRooms}
-                profile={profile}
-                session={session}
-                supabaseUrl={supabaseUrl}
-                supabaseAnonKey={supabaseAnonKey}
-                onSessionTokenUpgraded={handleSessionTokenUpgraded}
-                onOpenPrivacyNotice={() => setShowPrivacyNotice(true)}
-                isManagerOrDsl={isManagerOrDsl}
-                supabaseFetch={supabaseFetch}
-                appendAudit={appendAudit}
-                showToast={showToast}
-                formatError={formatError}
-              />
+              <div className="space-y-6">
+                <SettingsTab
+                  settingInfo={settingInfo}
+                  setSettingInfo={setSettingInfo}
+                  rooms={rooms}
+                  setRooms={setRooms}
+                  profile={profile}
+                  session={session}
+                  supabaseUrl={supabaseUrl}
+                  supabaseAnonKey={supabaseAnonKey}
+                  onSessionTokenUpgraded={handleSessionTokenUpgraded}
+                  onOpenPrivacyNotice={() => setShowPrivacyNotice(true)}
+                  isManagerOrDsl={isManagerOrDsl}
+                  supabaseFetch={supabaseFetch}
+                  appendAudit={appendAudit}
+                  showToast={showToast}
+                  formatError={formatError}
+                />
+                <ExportsPanel
+                  settingName={settingInfo?.name || "Sapling Nursery"}
+                  childrenRoster={childrenRoster}
+                  rooms={rooms}
+                  childAttendance={childAttendance}
+                  accidentReports={accidentReports}
+                  medLogs={medLogs}
+                  staffList={staffList}
+                  invoices={invoices}
+                  safeguardingRecords={safeguardingRecords}
+                  isManagerOrDsl={isManagerOrDsl}
+                  isSiteOwnerOrDsl={isSiteOwnerOrDsl}
+                  appendAudit={appendAudit}
+                  showToast={showToast}
+                />
+              </div>
             )}
           </ErrorBoundary>
         )}
