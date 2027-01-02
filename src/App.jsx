@@ -56,6 +56,8 @@ import ScrManagerSection from "./components/ScrManagerSection";
 import CreateInvoiceForm from "./components/CreateInvoiceForm";
 import AmendmentTrail from "./components/AmendmentTrail";
 import ArchivedChildrenPanel from "./components/ArchivedChildrenPanel";
+import MealtimePfaPanel from "./components/MealtimePfaPanel";
+import OutingsPanel from "./components/OutingsPanel";
 import ChildContactsFields, {
   buildContactsPayload,
   createEmptyContactsState,
@@ -4526,6 +4528,27 @@ export default function App() {
                   formatError={formatError}
                 />
 
+                <MealtimePfaPanel
+                  rooms={rooms}
+                  floorPfaList={floorPfaList}
+                  openStaffIds={
+                    new Set(
+                      staffAttendance
+                        .filter((sa) => !sa.signed_out_at && !isPreviousUkDay(sa.signed_in_at))
+                        .map((sa) => String(sa.staff_id))
+                    )
+                  }
+                  profile={profile}
+                  supabaseFetch={supabaseFetch}
+                  supabaseUrl={supabaseUrl}
+                  supabaseAnonKey={supabaseAnonKey}
+                  accessToken={session?.accessToken}
+                  fetchImpl={fetchWithRenewal}
+                  appendAudit={appendAudit}
+                  showToast={showToast}
+                  formatError={formatError}
+                />
+
                 <PagedHistoryPanel
                   title="Child Attendance Register"
                   table="child_attendance"
@@ -4583,6 +4606,22 @@ export default function App() {
                   )}
                 />
               </div>
+            )}
+
+            {activeTab === "outings" && (
+              <OutingsPanel
+                childrenRoster={childrenRoster}
+                floorPfaList={floorPfaList}
+                profile={profile}
+                supabaseFetch={supabaseFetch}
+                supabaseUrl={supabaseUrl}
+                supabaseAnonKey={supabaseAnonKey}
+                accessToken={session?.accessToken}
+                fetchImpl={fetchWithRenewal}
+                appendAudit={appendAudit}
+                showToast={showToast}
+                formatError={formatError}
+              />
             )}
 
             {activeTab === "itmp" && (
