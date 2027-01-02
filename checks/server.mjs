@@ -110,6 +110,8 @@ const data = {
     { id: "pcl-2", child_id: "c1", child_name: "Ann Sample", parent_user_id: "u-P2", parent_name: "Dad Sample", parent_email: "P2@sample.test", relationship: "Father" },
   ],
   support_access_grants: [],
+  choking_incidents: [],
+  physical_interventions: [],
   roll_calls: [],
   roll_call_entries: [],
 };
@@ -717,6 +719,46 @@ export function startServer(port, options = {}) {
         const updated = { ...(rec || { id: p.p_invite_id }), status: "revoked", revoked_at: at() };
         if (options.stateful) {
           store.setting_invitations = (store.setting_invitations || []).map((i) => (i.id === p.p_invite_id ? updated : i));
+        }
+        return json(200, updated);
+      }
+      if (url.pathname === "/api/rest/v1/rpc/mark_choking_parent_informed") {
+        if (!["S", "D", "M", "M0", "F"].includes(authRole)) return json(403, { message: "Only staff can mark parent informed." });
+        const p = JSON.parse(body || "{}");
+        const rec = (store.choking_incidents || []).find((c) => c.id === p.p_incident_id);
+        const updated = { ...(rec || { id: p.p_incident_id }), parent_informed_at: at(), parent_informed_by: "Sample User" };
+        if (options.stateful) {
+          store.choking_incidents = (store.choking_incidents || []).map((c) => (c.id === p.p_incident_id ? updated : c));
+        }
+        return json(200, updated);
+      }
+      if (url.pathname === "/api/rest/v1/rpc/mark_choking_ofsted_notified") {
+        if (!["S", "D", "M", "M0"].includes(authRole)) return json(403, { message: "Only a manager, DSL, or site owner can record Ofsted notification." });
+        const p = JSON.parse(body || "{}");
+        const rec = (store.choking_incidents || []).find((c) => c.id === p.p_incident_id);
+        const updated = { ...(rec || { id: p.p_incident_id }), ofsted_notifiable: true, ofsted_notified_at: at(), ofsted_notified_by: "Sample User", ofsted_reference: p.p_reference || null };
+        if (options.stateful) {
+          store.choking_incidents = (store.choking_incidents || []).map((c) => (c.id === p.p_incident_id ? updated : c));
+        }
+        return json(200, updated);
+      }
+      if (url.pathname === "/api/rest/v1/rpc/mark_physical_intervention_parent_informed") {
+        if (!["S", "D", "M", "M0", "F"].includes(authRole)) return json(403, { message: "Only staff can mark parent informed." });
+        const p = JSON.parse(body || "{}");
+        const rec = (store.physical_interventions || []).find((c) => c.id === p.p_record_id);
+        const updated = { ...(rec || { id: p.p_record_id }), parent_informed_at: at(), parent_informed_by: "Sample User" };
+        if (options.stateful) {
+          store.physical_interventions = (store.physical_interventions || []).map((c) => (c.id === p.p_record_id ? updated : c));
+        }
+        return json(200, updated);
+      }
+      if (url.pathname === "/api/rest/v1/rpc/review_physical_intervention") {
+        if (!["S", "D", "M", "M0"].includes(authRole)) return json(403, { message: "Only a manager, DSL, or site owner can review a physical intervention." });
+        const p = JSON.parse(body || "{}");
+        const rec = (store.physical_interventions || []).find((c) => c.id === p.p_record_id);
+        const updated = { ...(rec || { id: p.p_record_id }), dsl_reviewed_at: at(), dsl_reviewed_by: "Sample User", dsl_review_note: p.p_review_note };
+        if (options.stateful) {
+          store.physical_interventions = (store.physical_interventions || []).map((c) => (c.id === p.p_record_id ? updated : c));
         }
         return json(200, updated);
       }

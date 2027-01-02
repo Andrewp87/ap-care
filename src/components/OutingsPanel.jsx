@@ -196,7 +196,7 @@ export default function OutingsPanel({
       <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-4">
         <div>
           <h2 className="text-base font-semibold text-stone-900">
-            Log Outing &amp; Risk Assessment (EYFS 2026 para 3.74–3.75)
+            Log Outing &amp; Risk Assessment (EYFS 2026 para 3.91)
           </h2>
           <p className="text-xs text-stone-500 mt-0.5">
             Record hazards, control measures, Paediatric First Aider, parent consent, and headcount before leaving site.
