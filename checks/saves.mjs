@@ -411,16 +411,18 @@ try {
       assert.ok(obsPost, "Expected POST /rest/v1/child_observations");
       assert.equal(obsPost.contentProfile, "early_years");
 
-      // Save Family Message
+      // Save Family Message (Q8 separated parent recipient selection)
       await goTab(page, "Families", "Families & Billing");
       recordedRequests.length = 0;
       await page.selectOption("#msg-child", "c1");
+      await page.selectOption("#msg-recipient", "u-P");
       await page.fill("#msg-text", "Ann enjoyed painting today.");
       await page.locator("form button[type=submit]", { hasText: "Send message" }).click();
       await page.waitForTimeout(250);
       const msgPost = recordedRequests.find((r) => r.method === "POST" && r.pathname === "/api/rest/v1/messages");
       assert.ok(msgPost, "Expected POST /rest/v1/messages");
       assert.equal(msgPost.contentProfile, "early_years");
+      assert.equal(JSON.parse(msgPost.body).recipient_user_id, "u-P");
       assert.equal(pageErrors.length, 0);
     } finally {
       await context.close();
@@ -570,6 +572,188 @@ try {
       await page.locator('input[inputmode="numeric"]').first().fill("1234");
       await page.locator("button[type=submit]", { hasText: /Unlock/i }).click();
       await page.locator("text=Ann Sample").first().waitFor();
+      assert.equal(pageErrors.length, 0);
+    } finally {
+      await context.close();
+    }
+  });
+
+  // 11. Privacy Q6 & 5.8: Invoices blocked for Floor Practitioner, Create & Mark Paid for Manager
+  await runTest("Q6 & 5.8 Invoices: Floor practitioner blocked; Manager creates invoice and marks paid", async () => {
+    {
+      const { context, page, pageErrors } = await newPage();
+      try {
+        await signIn(page, "F");
+        await goTab(page, "Families", "Families & Billing");
+        await page.locator("text=Invoices and family billing are restricted").waitFor();
+        assert.equal(await page.locator("text=+ Create invoice").count(), 0);
+        assert.equal(await page.locator("text=INV-1").count(), 0);
+        assert.equal(pageErrors.length, 0);
+      } finally {
+        await context.close();
+      }
+    }
+    {
+      const { context, page, pageErrors } = await newPage();
+      try {
+        await signIn(page, "M");
+        await goTab(page, "Families", "Families & Billing");
+        await page.locator("button", { hasText: "+ Create invoice" }).click();
+        recordedRequests.length = 0;
+        await page.fill("#inv-num", "INV-P5-1");
+        await page.fill("#inv-family", "Sample family");
+        await page.fill("#inv-gross", "300");
+        await page.fill("#inv-funded", "100");
+        await page.locator("form button[type=submit]", { hasText: "Save invoice" }).click();
+        await page.waitForTimeout(250);
+        const invPost = recordedRequests.find((r) => r.method === "POST" && r.pathname === "/api/rest/v1/invoices");
+        assert.ok(invPost, "Expected POST /rest/v1/invoices");
+        assert.equal(invPost.contentProfile, "core");
+        assert.equal(JSON.parse(invPost.body).net_due, 200);
+        assert.equal(pageErrors.length, 0);
+      } finally {
+        await context.close();
+      }
+    }
+  });
+
+  // 12. 5.1 Key Person, 5.2 Immutable Amendments & 5.3 Ofsted Notification Prompt
+  await runTest("5.1, 5.2 & 5.3: Key Person shown, Accident/Observation amendments preserve original, Ofsted prompt works", async () => {
+    const { context, page, pageErrors } = await newPage();
+    try {
+      await signIn(page, "D");
+      await page.locator("text=Key person: Pat Sample").first().waitFor();
+
+      // Serious accident with Ofsted flag -> prompt + Ofsted notification + amendment
+      await goTab(page, "Floor", "Medicines & Accidents");
+      recordedRequests.length = 0;
+      await page.selectOption("#acc-child", "c1");
+      await page.fill("#acc-loc", "Climbing frame");
+      await page.fill("#acc-summary", "Fell and went to hospital A&E");
+      await page.locator("text=Ofsted prompt:").waitFor();
+      await page.check("#acc-ofsted-flag");
+      await page.fill("#acc-fa", "Ice pack and parent escorted to hospital");
+      await page.locator("form button[type=submit]", { hasText: "Save accident report" }).click();
+      await page.waitForTimeout(250);
+      const accPost = recordedRequests.find((r) => r.method === "POST" && r.pathname === "/api/rest/v1/accident_reports");
+      assert.ok(accPost && JSON.parse(accPost.body).ofsted_notifiable === true, "Expected ofsted_notifiable=true");
+
+      // Record Ofsted notification
+      recordedRequests.length = 0;
+      await page.locator("button", { hasText: "Record Ofsted notification" }).first().click();
+      await page.fill('input[placeholder*="Ofsted reference"]', "OFSTED-123");
+      await page.locator("button[type=submit]", { hasText: "Confirm Ofsted notified" }).click();
+      await page.waitForTimeout(250);
+      assert.ok(
+        recordedRequests.some((r) => r.pathname === "/api/rest/v1/rpc/mark_accident_ofsted_notified"),
+        "Expected mark_accident_ofsted_notified RPC call"
+      );
+
+      // Amend accident (original preserved)
+      recordedRequests.length = 0;
+      await page.locator("button", { hasText: "Amend accident" }).first().click();
+      await page.fill('input[placeholder*="Reason for amendment"]', "Added witness");
+      await page.fill('textarea[placeholder*="Correction or additional detail"]', "Sue Sample also witnessed");
+      await page.locator("button[type=submit]", { hasText: "Save amendment" }).click();
+      await page.waitForTimeout(250);
+      assert.ok(
+        recordedRequests.some((r) => r.pathname === "/api/rest/v1/rpc/amend_accident_report"),
+        "Expected amend_accident_report RPC call"
+      );
+
+      // Amend observation (original preserved)
+      await goTab(page, "Children", "Learning & ITMP");
+      recordedRequests.length = 0;
+      await page.locator("button", { hasText: "Amend observation" }).first().click();
+      await page.fill('input[placeholder*="Reason for amendment"]', "Clarified area");
+      await page.fill('textarea[placeholder*="Correction or additional detail"]', "Also showed strong PSED sharing");
+      await page.locator("button[type=submit]", { hasText: "Save amendment" }).click();
+      await page.waitForTimeout(250);
+      assert.ok(
+        recordedRequests.some((r) => r.pathname === "/api/rest/v1/rpc/amend_child_observation"),
+        "Expected amend_child_observation RPC call"
+      );
+      assert.equal(pageErrors.length, 0);
+    } finally {
+      await context.close();
+    }
+  });
+
+  // 13. 5.4 Mealtime PFA & 5.5 Outings & Risk Assessments
+  await runTest("5.4 & 5.5: Mealtime PFA check and Outings risk assessment log & safe return", async () => {
+    const { context, page, pageErrors } = await newPage();
+    try {
+      await signIn(page, "D");
+
+      // Mealtime PFA confirmation on Floor & Ratios
+      recordedRequests.length = 0;
+      await page.selectOption("#meal-pfa-staff", "p1");
+      await page.locator("button[type=submit]", { hasText: "Confirm PFA" }).click();
+      await page.waitForTimeout(250);
+      const mealPost = recordedRequests.find((r) => r.method === "POST" && r.pathname === "/api/rest/v1/mealtime_pfa_checks");
+      assert.ok(mealPost && mealPost.contentProfile === "early_years", "Expected POST mealtime_pfa_checks on early_years");
+
+      // Outings & Risk tab
+      await goTab(page, "Floor", "Outings & Risk");
+      recordedRequests.length = 0;
+      await page.fill("#out-dest", "Botanical Gardens");
+      await page.selectOption("#out-pfa", "Pat Sample");
+      await page.fill("#out-hazards", "Busy road crossing with walking rope");
+      await page.check("#out-ra-done");
+      await page.locator("button[type=submit]", { hasText: "Start outing" }).click();
+      await page.waitForTimeout(250);
+      const outPost = recordedRequests.find((r) => r.method === "POST" && r.pathname === "/api/rest/v1/outing_records");
+      assert.ok(outPost && outPost.contentProfile === "early_years", "Expected POST outing_records on early_years");
+
+      // Mark active outing returned
+      recordedRequests.length = 0;
+      await page.locator("button", { hasText: "Mark returned" }).first().click();
+      await page.waitForTimeout(250);
+      const outPatch = recordedRequests.find((r) => r.method === "PATCH" && r.pathname === "/api/rest/v1/outing_records");
+      assert.ok(outPatch && JSON.parse(outPatch.body).status === "Returned", "Expected PATCH outing_records status=Returned");
+      assert.equal(pageErrors.length, 0);
+    } finally {
+      await context.close();
+    }
+  });
+
+  // 14. 5.6 Invitations, 5.7 Nursery Roles, 5.9 Restore Archived Child & 5.10 Exports
+  await runTest("5.6, 5.7, 5.9 & 5.10: Invitations, nursery roles, restore archived child, and role-gated exports", async () => {
+    const { context, page, pageErrors } = await newPage();
+    try {
+      await signIn(page, "D");
+
+      // Staff tab: Invite & Role update
+      await goTab(page, "Staff");
+      recordedRequests.length = 0;
+      await page.fill("#inv-name", "Taylor New");
+      await page.fill("#inv-email", "taylor@sample.test");
+      await page.locator("form button[type=submit]", { hasText: "Create invitation" }).click();
+      await page.waitForTimeout(250);
+      const invRpc = recordedRequests.find((r) => r.pathname === "/api/rest/v1/rpc/create_setting_invitation");
+      assert.ok(invRpc && invRpc.contentProfile === "core", "Expected create_setting_invitation on core");
+
+      recordedRequests.length = 0;
+      await page.selectOption('select[aria-label="Role for Pat Sample"]', "manager");
+      await page.locator("button", { hasText: "Update role" }).nth(2).click();
+      await page.waitForTimeout(250);
+      const roleRpc = recordedRequests.find((r) => r.pathname === "/api/rest/v1/rpc/update_setting_member_role");
+      assert.ok(roleRpc && roleRpc.contentProfile === "core", "Expected update_setting_member_role on core");
+
+      // Enrol Child tab: Restore Archived Child (5.9)
+      await goTab(page, "Children", "Enrol Child");
+      await page.locator("text=Dan Archived").waitFor();
+      recordedRequests.length = 0;
+      await page.locator("button", { hasText: "Restore child" }).first().click();
+      await page.locator("button", { hasText: "Confirm restore" }).click();
+      await page.waitForTimeout(250);
+      const restoreRpc = recordedRequests.find((r) => r.pathname === "/api/rest/v1/rpc/restore_archived_child");
+      assert.ok(restoreRpc && restoreRpc.contentProfile === "early_years", "Expected restore_archived_child on early_years");
+
+      // Settings tab: Exports panel (DSL sees Safeguarding CSV)
+      await goTab(page, "Settings");
+      await page.locator("text=Inspection & Management Exports").waitFor();
+      await page.locator("text=Safeguarding Chronology (DSL only)").waitFor();
       assert.equal(pageErrors.length, 0);
     } finally {
       await context.close();

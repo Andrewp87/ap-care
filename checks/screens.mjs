@@ -32,7 +32,11 @@ for (const role of Object.keys(ROLES)) {
 
   const settle = async () => {
     await page.waitForTimeout(120);
-    for (let i = 0; loading > 0 && i < 100; i++) await page.waitForTimeout(100);
+    for (let i = 0; i < 100; i++) {
+      const syncing = await page.locator("header button", { hasText: /^Syncing\.\.\.$/ }).count().catch(() => 0);
+      if (loading <= 0 && syncing === 0) break;
+      await page.waitForTimeout(100);
+    }
     await page.waitForTimeout(80);
   };
   async function open() {
@@ -65,7 +69,8 @@ for (const role of Object.keys(ROLES)) {
       const kind = { h1: "heading", h2: "heading", h3: "heading", h4: "heading", th: "column", legend: "label", strong: "text" };
       const text = [...node.querySelectorAll("h1,h2,h3,h4,label,legend,th,button,strong")].map((el) => {
         const tag = el.tagName.toLowerCase();
-        return [kind[tag] || tag, (el.innerText || "").trim().split("\n")[0].replace(/\d+/g, "#")];
+        const raw = (el.innerText || "").trim().split("\n")[0].replace(/\d+/g, "#");
+        return [kind[tag] || tag, raw === "Syncing..." ? "Sync" : raw];
       });
       const boxes = [...node.querySelectorAll("input,select,textarea")].map((el) => ["box", el.getAttribute("aria-label") || el.placeholder]);
       return [...text, ...boxes].filter((item) => item[1]).map((item) => item.join(": "));
