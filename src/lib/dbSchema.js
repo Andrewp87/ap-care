@@ -17,6 +17,7 @@ export const CORE_TABLES = new Set([
   "bank_shifts",
   "setting_frameworks",
   "setting_invitations",
+  "support_access_grants",
 ]);
 
 export const CORE_RPCS = new Set([
@@ -31,10 +32,15 @@ export const CORE_RPCS = new Set([
   "platform_accounts",
   "platform_set_account",
   "platform_activity",
+  "platform_active_support_grants",
   "list_setting_members",
   "update_setting_member_role",
   "create_setting_invitation",
   "revoke_setting_invitation",
+  "accept_setting_invitation",
+  "list_support_access_grants",
+  "grant_support_access",
+  "revoke_support_access",
 ]);
 
 export function resolveSchemaForTable(tableName) {
