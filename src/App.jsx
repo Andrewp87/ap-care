@@ -1219,7 +1219,12 @@ export default function App() {
   const hasLoadedRef = useRef(false);
 
   const supabaseFetch = async (path, options = {}, tokenOverride = null) => {
-    const isSave = options.method && options.method !== "GET" && !path.includes("/rpc/get_");
+    const isReadOnlyRpc = /\/rpc\/(get_|list_|platform_status|platform_nurseries|platform_accounts|platform_activity|platform_active_support_grants|platform_support_snapshot)/.test(
+      String(path || "")
+    );
+    const isSave = Boolean(
+      options.method && options.method !== "GET" && options.method !== "HEAD" && !isReadOnlyRpc
+    );
     if (isSave && loadingRef.current) changedRef.current = true;
     const token = tokenOverride || sessionRef.current?.accessToken || session?.accessToken;
     const res = await fetchWithRenewal(`${supabaseUrl}${path}`, {
@@ -1312,7 +1317,7 @@ export default function App() {
         });
       }
     },
-    onFallbackPoll: () => loadTenantData(),
+    onFallbackPoll: () => loadTenantData(session, profile, { background: true }),
   });
 
   useEffect(() => {
@@ -1356,6 +1361,7 @@ export default function App() {
     }
     loadingRef.current = true;
     changedRef.current = false;
+    const isBackgroundRefresh = Boolean(options.background);
     const settingId = activeProfile.setting_id;
     const tok = sessionRef.current?.accessToken || activeSession.accessToken;
     const failedSections = [];
@@ -1367,7 +1373,7 @@ export default function App() {
       failedSections.push(label);
       return null;
     };
-    setSyncing(true);
+    if (!isBackgroundRefresh) setSyncing(true);
     try {
       const activeRoleLower = String(activeProfile.role || "").toLowerCase();
       const canReadScr =
@@ -1497,14 +1503,16 @@ export default function App() {
         : null;
 
       // Rows read before a change would put old data back on screen, so read them again instead.
-      if (changedRef.current && hasLoadedRef.current && rereadRef.current < 3) {
+      const hadFirstLoad = hasLoadedRef.current;
+      if (changedRef.current && hadFirstLoad && rereadRef.current < 3) {
         rereadRef.current += 1;
         loadAgainRef.current = true;
         return;
       }
+      const hitCap = changedRef.current && hadFirstLoad && rereadRef.current >= 3;
       rereadRef.current = 0;
       hasLoadedRef.current = true;
-      if (changedRef.current) loadAgainRef.current = true;
+      if (changedRef.current && !hitCap && !hadFirstLoad) loadAgainRef.current = true;
 
       // With no children listed, resume only if no child was in when it started (a staff-only drill).
       // Otherwise the list failed to save, and "0 of 0 children" would look as if everyone is safe.
@@ -1654,7 +1662,7 @@ export default function App() {
       loadingRef.current = false;
       if (loadAgainRef.current) {
         loadAgainRef.current = false;
-        setTimeout(() => loadTenantData(activeSession, activeProfile), 250);
+        setTimeout(() => loadTenantData(activeSession, activeProfile, { background: true }), 250);
       }
     }
   };
@@ -4661,7 +4669,7 @@ export default function App() {
                 await loadTenantData();
               }}
               disabled={syncing || offlineSyncing}
-              className="min-h-[34px] sm:min-h-[44px] px-2 sm:px-3 rounded-lg border border-stone-300 bg-white text-stone-700 text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 hover:bg-stone-50"
+              className="min-h-[34px] sm:min-h-[44px] sm:min-w-[78px] px-2 sm:px-3 rounded-lg border border-stone-300 bg-white text-stone-700 text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 hover:bg-stone-50"
             >
               {syncing || offlineSyncing ? "Syncing..." : "Sync"}
             </button>
