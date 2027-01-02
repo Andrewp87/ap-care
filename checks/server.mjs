@@ -107,7 +107,7 @@ const HIDDEN = {
 };
 const PARENT_MAY_READ = ["settings", "messages"];
 
-function rowsFor(role, table, query) {
+function rowsFor(role, table, query, store = data) {
   if (table === "profiles") {
     if (role === "N" || role === "A" || role === "A2") return [];
     if (role === "G") return [{ id: "u-G", setting_id: S, full_name: "Guard Sample", role: "guardian" }];
@@ -115,27 +115,50 @@ function rowsFor(role, table, query) {
   }
   if (role === "N" || role === "G" || role === "A" || role === "A2") return [];
   if (HIDDEN[role]?.includes(table) || (role === "P" && !PARENT_MAY_READ.includes(table))) return [];
-  let rows = data[table] || [];
+  let rows = [...(store[table] || [])];
   if (role === "P" && table === "messages") rows = rows.filter((r) => r.child_id === "c1");
   for (const [key, value] of query) {
+    if (key === "select" || key === "order" || key === "limit" || key === "offset") continue;
     if (value === "is.null") rows = rows.filter((r) => !r[key]);
-    if (value.startsWith("eq.") && key !== "setting_id") rows = rows.filter((r) => String(r[key]) === value.slice(3));
+    else if (value.startsWith("eq.") && key !== "setting_id") rows = rows.filter((r) => String(r[key]) === value.slice(3));
+    else if (value.startsWith("gte.")) rows = rows.filter((r) => String(r[key] || "") >= value.slice(4));
+    else if (value.startsWith("lte.")) rows = rows.filter((r) => String(r[key] || "") <= value.slice(4));
   }
   return rows;
 }
 
 import { resolveSchemaForRestPath } from "../src/lib/dbSchema.js";
 
-export function startServer(port) {
+export function startServer(port, options = {}) {
+  const store = {};
+  for (const [k, v] of Object.entries(data)) {
+    store[k] = v.map((r) => ({ ...r }));
+  }
+  if (options.extraData) {
+    for (const [k, v] of Object.entries(options.extraData)) {
+      store[k] = [...(store[k] || []), ...v.map((r) => ({ setting_id: S, created_at: r.created_at || at(-50), ...r }))];
+    }
+  }
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, "http://localhost");
     let body = "";
     req.on("data", (chunk) => (body += chunk));
-    req.on("end", () => {
+    req.on("end", async () => {
       const json = (status, value, headers = {}) => {
         res.writeHead(status, { "content-type": "application/json", ...headers });
         res.end(JSON.stringify(value));
       };
+      if (typeof options.onRequest === "function") {
+        const hook = await options.onRequest({
+          method: req.method,
+          pathname: url.pathname,
+          search: url.search,
+          headers: req.headers,
+          body,
+        });
+        if (hook?.delayMs) await new Promise((r) => setTimeout(r, hook.delayMs));
+        if (hook?.respond) return json(hook.respond.status, hook.respond.body, hook.respond.headers || {});
+      }
       if (url.pathname.startsWith("/api/rest/v1/")) {
         const expectedSchema = resolveSchemaForRestPath(url.pathname.replace(/^\/api/, ""));
         const acceptProfile = req.headers["accept-profile"];
@@ -372,13 +395,43 @@ export function startServer(port) {
         ]);
       }
       if (url.pathname.startsWith("/api/rest/v1/")) {
+        const role = (req.headers.authorization || "").replace("Bearer ", "");
+        const table = url.pathname.split("/").pop();
         if (req.method !== "GET") {
           const sent = [JSON.parse(body || "{}")].flat();
-          return json(201, sent.map((row, i) => ({ id: `new${i}`, created_at: at(), ...row })));
+          const created = sent.map((row, i) => ({
+            id: row.id || `new-${Date.now()}-${i}`,
+            setting_id: S,
+            created_at: at(),
+            ...row,
+          }));
+          if (options.stateful && store[table]) {
+            if (req.method === "POST") {
+              store[table] = [...created, ...store[table]];
+            } else if (req.method === "PATCH") {
+              const idFilter = url.searchParams.get("id");
+              if (idFilter?.startsWith("eq.")) {
+                const targetId = idFilter.slice(3);
+                store[table] = store[table].map((r) =>
+                  String(r.id) === targetId ? { ...r, ...sent[0] } : r
+                );
+              }
+            }
+          }
+          return json(201, created);
         }
-        const role = (req.headers.authorization || "").replace("Bearer ", "");
-        const rows = rowsFor(role, url.pathname.split("/").pop(), url.searchParams);
-        return json(200, rows, { "content-range": `0-${Math.max(0, rows.length - 1)}/${rows.length}` });
+        const allRows = rowsFor(role, table, url.searchParams, store);
+        const total = allRows.length;
+        const offset = Math.max(0, Number(url.searchParams.get("offset") || 0) || 0);
+        const limit = url.searchParams.has("limit")
+          ? Math.max(0, Number(url.searchParams.get("limit")) || 0)
+          : total;
+        const pageRows = allRows.slice(offset, offset + limit);
+        const rangeHeader =
+          pageRows.length > 0
+            ? `${offset}-${offset + pageRows.length - 1}/${total}`
+            : `*/${total}`;
+        return json(200, pageRows, { "content-range": rangeHeader });
       }
       let file = path.join(DIST, url.pathname);
       if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(DIST, "index.html");

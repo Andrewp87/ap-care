@@ -36,9 +36,15 @@ export default function PagedHistoryPanel({
   fetchImpl = fetch, // renews an expired sign-in and tries again
   emptyMessage = "No records found.",
   renderContent = null,
+  embedded = false,
+  className = "",
+  headerActions = null,
+  topBanner = null,
+  fallbackRows = null,
 }) {
-  const [rows, setRows] = useState([]);
-  const [totalCount, setTotalCount] = useState(0);
+  const canQueryServer = Boolean(supabaseUrl && supabaseAnonKey && accessToken && table && settingId);
+  const [rows, setRows] = useState(() => (canQueryServer ? [] : Array.isArray(fallbackRows) ? fallbackRows.slice(0, pageSize) : []));
+  const [totalCount, setTotalCount] = useState(() => (canQueryServer ? 0 : Array.isArray(fallbackRows) ? fallbackRows.length : 0));
   const [page, setPage] = useState(0);
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
@@ -51,8 +57,16 @@ export default function PagedHistoryPanel({
     setPage(0);
   }, [fromDate, toDate, settingId, extraQuery]);
 
+  // Fallback client-side paging when rendered without a live server connection
   useEffect(() => {
-    if (!supabaseUrl || !supabaseAnonKey || !accessToken || !table || !settingId) {
+    if (canQueryServer) return;
+    const list = Array.isArray(fallbackRows) ? fallbackRows : [];
+    setTotalCount(list.length);
+    setRows(list.slice(page * pageSize, (page + 1) * pageSize));
+  }, [canQueryServer, fallbackRows, page, pageSize]);
+
+  useEffect(() => {
+    if (!canQueryServer) {
       return;
     }
 
@@ -135,6 +149,7 @@ export default function PagedHistoryPanel({
       controller.abort();
     };
   }, [
+    canQueryServer,
     supabaseUrl,
     supabaseAnonKey,
     accessToken,
@@ -158,51 +173,64 @@ export default function PagedHistoryPanel({
   const endRow = Math.min(totalCount, page * pageSize + rows.length);
   const hasDateFilter = Boolean(fromDate || toDate);
 
+  const Wrapper = embedded ? "div" : "section";
+  const Heading = embedded ? "h3" : "h2";
+  const wrapperClass = embedded
+    ? `border-t border-stone-200 pt-4 space-y-3 ${className}`.trim()
+    : `rounded-2xl bg-white border border-stone-200 p-5 space-y-4 ${className}`.trim();
+
   return (
-    <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-4">
+    <Wrapper className={wrapperClass} data-paged-table={table || undefined}>
+      {topBanner}
+
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold text-stone-900">
+          <Heading className={embedded ? "text-sm font-semibold text-stone-900" : "text-base font-semibold text-stone-900"}>
             {title} ({totalCount})
-          </h2>
+          </Heading>
           {subtitle && <p className="text-xs text-stone-500 mt-0.5">{subtitle}</p>}
         </div>
 
-        {/* Date Range Filter */}
+        {/* Optional header actions + Date Range Filter */}
         <div className="flex flex-wrap items-end gap-2">
-          <div>
-            <label className="block text-[11px] font-medium text-stone-500 mb-0.5">
-              From
-            </label>
-            <input
-              type="date"
-              value={fromDate}
-              onChange={(e) => setFromDate(e.target.value)}
-              className="min-h-[40px] rounded-lg border border-stone-300 px-2.5 text-xs bg-white"
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] font-medium text-stone-500 mb-0.5">
-              To
-            </label>
-            <input
-              type="date"
-              value={toDate}
-              onChange={(e) => setToDate(e.target.value)}
-              className="min-h-[40px] rounded-lg border border-stone-300 px-2.5 text-xs bg-white"
-            />
-          </div>
-          {hasDateFilter && (
-            <button
-              type="button"
-              onClick={() => {
-                setFromDate("");
-                setToDate("");
-              }}
-              className="min-h-[40px] px-3 rounded-lg border border-stone-300 text-xs font-medium text-stone-700 hover:bg-stone-50"
-            >
-              Clear dates
-            </button>
+          {headerActions}
+          {canQueryServer && (
+            <>
+              <div>
+                <label className="block text-[11px] font-medium text-stone-500 mb-0.5">
+                  From
+                </label>
+                <input
+                  type="date"
+                  value={fromDate}
+                  onChange={(e) => setFromDate(e.target.value)}
+                  className="min-h-[40px] rounded-lg border border-stone-300 px-2.5 text-xs bg-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-stone-500 mb-0.5">
+                  To
+                </label>
+                <input
+                  type="date"
+                  value={toDate}
+                  onChange={(e) => setToDate(e.target.value)}
+                  className="min-h-[40px] rounded-lg border border-stone-300 px-2.5 text-xs bg-white"
+                />
+              </div>
+              {hasDateFilter && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFromDate("");
+                    setToDate("");
+                  }}
+                  className="min-h-[40px] px-3 rounded-lg border border-stone-300 text-xs font-medium text-stone-700 hover:bg-stone-50"
+                >
+                  Clear dates
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -264,6 +292,6 @@ export default function PagedHistoryPanel({
           </div>
         </div>
       )}
-    </section>
+    </Wrapper>
   );
 }

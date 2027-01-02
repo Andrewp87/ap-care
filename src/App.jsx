@@ -4366,6 +4366,10 @@ export default function App() {
                   sleepCheckIntervalMin={sleepCheckIntervalMin}
                   profile={profile}
                   supabaseFetch={supabaseFetch}
+                  supabaseUrl={supabaseUrl}
+                  supabaseAnonKey={supabaseAnonKey}
+                  accessToken={session?.accessToken}
+                  fetchImpl={fetchWithRenewal}
                   appendAudit={appendAudit}
                   showToast={showToast}
                   formatError={formatError}
@@ -4532,33 +4536,44 @@ export default function App() {
                   </form>
                 </section>
 
-                <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
-                  <h2 className="text-base font-semibold">Recent Observations ({observations.length})</h2>
-                  {observations.length === 0 ? (
-                    <p className="text-sm text-stone-500">No ITMP observations recorded yet.</p>
-                  ) : (
-                    observations.slice(0, 15).map((o) => {
-                      const c = childrenRoster.find((x) => x.id === o.child_id);
-                      return (
-                        <div key={o.id} className="rounded-xl border border-stone-200 p-3 space-y-1">
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="text-sm font-semibold">{c ? `${c.first_name} ${c.last_name}` : "Child"} · {o.developmental_area}</p>
-                            <div className="flex items-center gap-1.5">
-                              {o.source_type === "parent" && <span className="text-xs bg-emerald-100 text-emerald-900 px-2 py-0.5 rounded-full">Home Voice</span>}
-                              {o.flag_for_discussion && <span className="text-xs bg-amber-100 text-amber-900 px-2 py-0.5 rounded-full">Flagged</span>}
+                <PagedHistoryPanel
+                  title="Recent Observations"
+                  table="child_observations"
+                  settingId={profile?.setting_id}
+                  orderColumn="created_at"
+                  dateColumn="created_at"
+                  pageSize={25}
+                  refreshKey={`${observations.length}:${observations[0]?.id || ""}`}
+                  supabaseUrl={supabaseUrl}
+                  supabaseAnonKey={supabaseAnonKey}
+                  accessToken={session?.accessToken}
+                  fetchImpl={fetchWithRenewal}
+                  emptyMessage="No ITMP observations recorded yet."
+                  renderContent={(pageRows) => (
+                    <div className="space-y-3">
+                      {pageRows.map((o) => {
+                        const c = childrenRoster.find((x) => x.id === o.child_id);
+                        return (
+                          <div key={o.id} className="rounded-xl border border-stone-200 p-3 space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-sm font-semibold">{c ? `${c.first_name} ${c.last_name}` : "Child"} · {o.developmental_area}</p>
+                              <div className="flex items-center gap-1.5">
+                                {o.source_type === "parent" && <span className="text-xs bg-emerald-100 text-emerald-900 px-2 py-0.5 rounded-full">Home Voice</span>}
+                                {o.flag_for_discussion && <span className="text-xs bg-amber-100 text-amber-900 px-2 py-0.5 rounded-full">Flagged</span>}
+                              </div>
                             </div>
+                            <p className="text-xs text-stone-700"><strong>Notice:</strong> {o.notice || o.what_child_can_do}</p>
+                            {o.recognise && <p className="text-xs text-stone-700"><strong>Recognise:</strong> {o.recognise}</p>}
+                            {(o.respond || o.next_steps) && <p className="text-xs text-stone-700"><strong>Respond / Next steps:</strong> {o.respond || o.next_steps}</p>}
+                            {o.reflect && <p className="text-xs text-stone-700"><strong>Reflect:</strong> {o.reflect}</p>}
+                            {o.barrier_note && <p className="text-xs text-stone-700"><strong>Barrier:</strong> {o.barrier_note}</p>}
+                            <p className="text-xs text-stone-500">{o.practitioner ? `${o.practitioner} · ` : ""}{formatDateTimeUK(o.created_at)}</p>
                           </div>
-                          <p className="text-xs text-stone-700"><strong>Notice:</strong> {o.notice || o.what_child_can_do}</p>
-                          {o.recognise && <p className="text-xs text-stone-700"><strong>Recognise:</strong> {o.recognise}</p>}
-                          {(o.respond || o.next_steps) && <p className="text-xs text-stone-700"><strong>Respond / Next steps:</strong> {o.respond || o.next_steps}</p>}
-                          {o.reflect && <p className="text-xs text-stone-700"><strong>Reflect:</strong> {o.reflect}</p>}
-                          {o.barrier_note && <p className="text-xs text-stone-700"><strong>Barrier:</strong> {o.barrier_note}</p>}
-                          <p className="text-xs text-stone-500">{o.practitioner ? `${o.practitioner} · ` : ""}{formatDateTimeUK(o.created_at)}</p>
-                        </div>
-                      );
-                    })
+                        );
+                      })}
+                    </div>
                   )}
-                </section>
+                />
               </div>
             )}
 
@@ -4634,33 +4649,44 @@ export default function App() {
                   </form>
                 </section>
 
-                <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
-                  <h2 className="text-base font-semibold">Active APDR Cycles ({ilpPlans.length})</h2>
-                  {ilpPlans.length === 0 ? (
-                    <p className="text-sm text-stone-500">No APDR cycles recorded yet.</p>
-                  ) : (
-                    ilpPlans.map((p) => {
-                      const c = childrenRoster.find((x) => x.id === p.child_id);
-                      return (
-                        <button
-                          key={p.id}
-                          type="button"
-                          onClick={() => openApdrDetail(p)}
-                          className="w-full text-left rounded-xl border border-stone-200 p-3 space-y-1 hover:border-[#0B5D44] hover:bg-stone-50 transition-colors"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="text-sm font-semibold">{c ? `${c.first_name} ${c.last_name}` : "Child"} · {p.area_of_need}</p>
-                            <span className="text-xs bg-emerald-100 text-emerald-900 px-2 py-0.5 rounded-full">{p.apdr_stage}</span>
-                          </div>
-                          {p.assess?.summary && <p className="text-xs text-stone-700"><strong>Assessment summary:</strong> {p.assess.summary}</p>}
-                          {p.strengths && <p className="text-xs text-stone-700"><strong>Strengths:</strong> {p.strengths}</p>}
-                          {p.targets && <p className="text-xs text-stone-700"><strong>Targets:</strong> {p.targets}</p>}
-                          <p className="text-xs text-stone-500">Lead: {p.responsible_lead || "not set"} · Review: {p.review_date || "no date set"}</p>
-                        </button>
-                      );
-                    })
+                <PagedHistoryPanel
+                  title="Active APDR Cycles"
+                  table="ilp_plans"
+                  settingId={profile?.setting_id}
+                  orderColumn="created_at"
+                  dateColumn="created_at"
+                  pageSize={25}
+                  refreshKey={`${ilpPlans.length}:${ilpPlans.map((p) => `${p.id}:${p.apdr_stage || ""}:${p.updated_at || ""}`).slice(0, 5).join(",")}`}
+                  supabaseUrl={supabaseUrl}
+                  supabaseAnonKey={supabaseAnonKey}
+                  accessToken={session?.accessToken}
+                  fetchImpl={fetchWithRenewal}
+                  emptyMessage="No APDR cycles recorded yet."
+                  renderContent={(pageRows) => (
+                    <div className="space-y-3">
+                      {pageRows.map((p) => {
+                        const c = childrenRoster.find((x) => x.id === p.child_id);
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => openApdrDetail(p)}
+                            className="w-full text-left rounded-xl border border-stone-200 p-3 space-y-1 hover:border-[#0B5D44] hover:bg-stone-50 transition-colors"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-sm font-semibold">{c ? `${c.first_name} ${c.last_name}` : "Child"} · {p.area_of_need}</p>
+                              <span className="text-xs bg-emerald-100 text-emerald-900 px-2 py-0.5 rounded-full">{p.apdr_stage}</span>
+                            </div>
+                            {p.assess?.summary && <p className="text-xs text-stone-700"><strong>Assessment summary:</strong> {p.assess.summary}</p>}
+                            {p.strengths && <p className="text-xs text-stone-700"><strong>Strengths:</strong> {p.strengths}</p>}
+                            {p.targets && <p className="text-xs text-stone-700"><strong>Targets:</strong> {p.targets}</p>}
+                            <p className="text-xs text-stone-500">Lead: {p.responsible_lead || "not set"} · Review: {p.review_date || "no date set"}</p>
+                          </button>
+                        );
+                      })}
+                    </div>
                   )}
-                </section>
+                />
 
                 <SendProvisionsPanel
                   childrenRoster={childrenRoster}
@@ -4758,41 +4784,52 @@ export default function App() {
                   </form>
                 </section>
 
-                <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
-                  <h2 className="text-base font-semibold">Saved Two-Year Checks ({twoYearChecks.length})</h2>
-                  {twoYearChecks.length === 0 ? (
-                    <p className="text-sm text-stone-500">No two-year progress checks recorded yet.</p>
-                  ) : (
-                    twoYearChecks.map((check) => {
-                      const c = childrenRoster.find((x) => x.id === check.child_id);
-                      const pa = check.prime_areas || {};
-                      return (
-                        <button
-                          key={check.id}
-                          type="button"
-                          onClick={() => openTycDetail(check)}
-                          className="w-full text-left rounded-xl border border-stone-200 p-3 space-y-1 hover:border-[#0B5D44] hover:bg-stone-50 transition-colors"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="text-sm font-semibold">{c ? `${c.first_name} ${c.last_name}` : "Child"}</p>
-                            <span className="text-xs bg-stone-100 text-stone-700 px-2 py-0.5 rounded-full">
-                              {check.completed_date || formatDateTimeUK(check.created_at)}
-                            </span>
-                          </div>
-                          {(pa.communication_language || pa.communication) && (
-                            <p className="text-xs text-stone-700"><strong>C&amp;L:</strong> {pa.communication_language || pa.communication}</p>
-                          )}
-                          {check.parents_voice?.summary && <p className="text-xs text-stone-700"><strong>Parents' Voice:</strong> {check.parents_voice.summary}</p>}
-                          {check.delay_concerns && <p className="text-xs text-amber-900"><strong>Delay or SEN concerns:</strong> {check.delay_concerns}</p>}
-                          <p className="text-xs text-stone-500">
-                            By {check.practitioner || "not recorded"}
-                            {check.health_visitor_date ? ` · Health Visitor: ${check.health_visitor_date}` : ""}
-                          </p>
-                        </button>
-                      );
-                    })
+                <PagedHistoryPanel
+                  title="Saved Two-Year Checks"
+                  table="two_year_checks"
+                  settingId={profile?.setting_id}
+                  orderColumn="created_at"
+                  dateColumn="created_at"
+                  pageSize={25}
+                  refreshKey={`${twoYearChecks.length}:${twoYearChecks.map((t) => `${t.id}:${t.completed_date || ""}:${t.updated_at || ""}`).slice(0, 5).join(",")}`}
+                  supabaseUrl={supabaseUrl}
+                  supabaseAnonKey={supabaseAnonKey}
+                  accessToken={session?.accessToken}
+                  fetchImpl={fetchWithRenewal}
+                  emptyMessage="No two-year progress checks recorded yet."
+                  renderContent={(pageRows) => (
+                    <div className="space-y-3">
+                      {pageRows.map((check) => {
+                        const c = childrenRoster.find((x) => x.id === check.child_id);
+                        const pa = check.prime_areas || {};
+                        return (
+                          <button
+                            key={check.id}
+                            type="button"
+                            onClick={() => openTycDetail(check)}
+                            className="w-full text-left rounded-xl border border-stone-200 p-3 space-y-1 hover:border-[#0B5D44] hover:bg-stone-50 transition-colors"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-sm font-semibold">{c ? `${c.first_name} ${c.last_name}` : "Child"}</p>
+                              <span className="text-xs bg-stone-100 text-stone-700 px-2 py-0.5 rounded-full">
+                                {check.completed_date || formatDateTimeUK(check.created_at)}
+                              </span>
+                            </div>
+                            {(pa.communication_language || pa.communication) && (
+                              <p className="text-xs text-stone-700"><strong>C&amp;L:</strong> {pa.communication_language || pa.communication}</p>
+                            )}
+                            {check.parents_voice?.summary && <p className="text-xs text-stone-700"><strong>Parents' Voice:</strong> {check.parents_voice.summary}</p>}
+                            {check.delay_concerns && <p className="text-xs text-amber-900"><strong>Delay or SEN concerns:</strong> {check.delay_concerns}</p>}
+                            <p className="text-xs text-stone-500">
+                              By {check.practitioner || "not recorded"}
+                              {check.health_visitor_date ? ` · Health Visitor: ${check.health_visitor_date}` : ""}
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
                   )}
-                </section>
+                />
               </div>
             )}
 
@@ -5130,57 +5167,72 @@ export default function App() {
                   onMarkDoseParentInformed={(log) => once(`informed:${log.id}`, () => handleMarkDoseParentInformed(log))}
                   profile={profile}
                   supabaseFetch={supabaseFetch}
+                  supabaseUrl={supabaseUrl}
+                  supabaseAnonKey={supabaseAnonKey}
+                  accessToken={session?.accessToken}
+                  fetchImpl={fetchWithRenewal}
                   showToast={showToast}
                   formatError={formatError}
                 />
 
                 {(() => {
                   const uninformedAccidents = accidentReports.filter((a) => !a.parent_informed_at);
-                  return (
-                    <section className="lg:col-span-2 rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
-                      {uninformedAccidents.length > 0 && (
-                        <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 space-y-2 text-xs">
-                          <div>
-                            <h3 className="text-sm font-semibold text-amber-950">
-                              Parent not yet informed ({uninformedAccidents.length})
-                            </h3>
-                            <p className="text-amber-900">
-                              Reminder: tell the parent or carer about each accident below and mark it as informed.
-                            </p>
-                          </div>
-                          <ul className="space-y-1.5">
-                            {uninformedAccidents.map((a) => (
-                              <li
-                                key={`acc-rem-${a.id}`}
-                                className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white border border-amber-200 px-3 py-2"
-                              >
-                                <span className="text-stone-800">
-                                  <strong>{a.child_label}</strong> · {a.accident_date || a.date || formatDateTimeUK(a.created_at)}{" "}
-                                  {a.accident_time || ""} ({a.location || "Setting"})
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setAccNotifyId(a.id);
-                                    setAccNotifySigned(false);
-                                    setAccNotifyName("");
-                                  }}
-                                  className="min-h-[36px] px-3 rounded-lg bg-amber-800 text-white text-xs font-medium"
-                                >
-                                  Mark parent informed
-                                </button>
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
+                  const uninformedBanner = uninformedAccidents.length > 0 ? (
+                    <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 space-y-2 text-xs">
+                      <div>
+                        <h3 className="text-sm font-semibold text-amber-950">
+                          Parent not yet informed ({uninformedAccidents.length})
+                        </h3>
+                        <p className="text-amber-900">
+                          Reminder: tell the parent or carer about each accident below and mark it as informed.
+                        </p>
+                      </div>
+                      <ul className="space-y-1.5">
+                        {uninformedAccidents.map((a) => (
+                          <li
+                            key={`acc-rem-${a.id}`}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white border border-amber-200 px-3 py-2"
+                          >
+                            <span className="text-stone-800">
+                              <strong>{a.child_label}</strong> · {a.accident_date || a.date || formatDateTimeUK(a.created_at)}{" "}
+                              {a.accident_time || ""} ({a.location || "Setting"})
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAccNotifyId(a.id);
+                                setAccNotifySigned(false);
+                                setAccNotifyName("");
+                              }}
+                              className="min-h-[36px] px-3 rounded-lg bg-amber-800 text-white text-xs font-medium"
+                            >
+                              Mark parent informed
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null;
 
-                      <h2 className="text-base font-semibold">Recorded Accident &amp; Injury Reports ({accidentReports.length})</h2>
-                      {accidentReports.length === 0 ? (
-                        <p className="text-sm text-stone-500">No accident reports recorded yet.</p>
-                      ) : (
+                  return (
+                    <PagedHistoryPanel
+                      className="lg:col-span-2"
+                      topBanner={uninformedBanner}
+                      title="Recorded Accident & Injury Reports"
+                      table="accident_reports"
+                      settingId={profile?.setting_id}
+                      orderColumn="created_at"
+                      dateColumn="created_at"
+                      pageSize={25}
+                      refreshKey={`${accidentReports.length}:${accidentReports.filter((a) => a.parent_informed_at).length}:${accidentReports[0]?.id || ""}`}
+                      supabaseUrl={supabaseUrl}
+                      supabaseAnonKey={supabaseAnonKey}
+                      accessToken={session?.accessToken}
+                      fetchImpl={fetchWithRenewal}
+                      emptyMessage="No accident reports recorded yet."
+                      renderContent={(pageRows) => (
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                          {accidentReports.slice(0, 20).map((a) => {
+                          {pageRows.map((a) => {
                             const isUninformed = !a.parent_informed_at;
                             const isMarking = accNotifyId === a.id;
                             return (
@@ -5269,7 +5321,7 @@ export default function App() {
                           })}
                         </div>
                       )}
-                    </section>
+                    />
                   );
                 })()}
               </div>
@@ -5842,32 +5894,57 @@ export default function App() {
                     </button>
                   </form>
 
-                  <div className="border-t border-stone-200 pt-4 space-y-2">
-                    <h3 className="text-sm font-semibold">Message History ({messages.length})</h3>
-                    {messages.slice(0, 20).map((m) => {
-                      const ch = childrenRoster.find((x) => x.id === m.child_id);
-                      return (
-                        <div key={m.id} className="rounded-xl border border-stone-200 p-3 text-xs space-y-1">
-                          <div className="flex justify-between gap-2">
-                            <span className="font-semibold text-stone-900">
-                              {m.sender_name} {ch ? `→ ${ch.first_name} ${ch.last_name}` : ""}
-                            </span>
-                            <span className="text-stone-500">{formatDateTimeUK(m.created_at)}</span>
-                          </div>
-                          <p className="text-stone-700">{m.message_text}</p>
-                        </div>
-                      );
-                    })}
-                  </div>
+                  <PagedHistoryPanel
+                    embedded={true}
+                    title="Message History"
+                    table="messages"
+                    settingId={profile?.setting_id}
+                    orderColumn="created_at"
+                    dateColumn="created_at"
+                    pageSize={25}
+                    refreshKey={`${messages.length}:${messages[0]?.id || ""}`}
+                    supabaseUrl={supabaseUrl}
+                    supabaseAnonKey={supabaseAnonKey}
+                    accessToken={session?.accessToken}
+                    fetchImpl={fetchWithRenewal}
+                    emptyMessage="No messages sent yet."
+                    renderContent={(pageRows) => (
+                      <div className="space-y-2">
+                        {pageRows.map((m) => {
+                          const ch = childrenRoster.find((x) => x.id === m.child_id);
+                          return (
+                            <div key={m.id} className="rounded-xl border border-stone-200 p-3 text-xs space-y-1">
+                              <div className="flex justify-between gap-2">
+                                <span className="font-semibold text-stone-900">
+                                  {m.sender_name} {ch ? `→ ${ch.first_name} ${ch.last_name}` : ""}
+                                </span>
+                                <span className="text-stone-500">{formatDateTimeUK(m.created_at)}</span>
+                              </div>
+                              <p className="text-stone-700">{m.message_text}</p>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  />
                 </section>
 
-                <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
-                  <h2 className="text-base font-semibold">Invoices ({invoices.length})</h2>
-                  {invoices.length === 0 ? (
-                    <p className="text-sm text-stone-500">No invoices issued yet.</p>
-                  ) : (
+                <PagedHistoryPanel
+                  title="Invoices"
+                  table="invoices"
+                  settingId={profile?.setting_id}
+                  orderColumn="created_at"
+                  dateColumn="created_at"
+                  pageSize={25}
+                  refreshKey={`${invoices.length}:${invoices[0]?.id || ""}`}
+                  supabaseUrl={supabaseUrl}
+                  supabaseAnonKey={supabaseAnonKey}
+                  accessToken={session?.accessToken}
+                  fetchImpl={fetchWithRenewal}
+                  emptyMessage="No invoices issued yet."
+                  renderContent={(pageRows) => (
                     <div className="space-y-3">
-                      {invoices.map((inv) => (
+                      {pageRows.map((inv) => (
                         <div key={inv.id} className="rounded-xl border border-stone-200 p-4 text-xs space-y-1.5">
                           <div className="flex items-center justify-between gap-2">
                             <p className="text-sm font-semibold text-stone-900">
@@ -5887,7 +5964,7 @@ export default function App() {
                       ))}
                     </div>
                   )}
-                </section>
+                />
               </div>
             )}
 
