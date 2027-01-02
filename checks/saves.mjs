@@ -1282,6 +1282,33 @@ try {
       await context.close();
     }
   });
+
+  // 24. Regression: Sync button stays steady after sign-in with zero self-triggering reload loops
+  await runTest("Sync stability: Initial load settles cleanly without flickering Sync/Syncing or looping RPC reads", async () => {
+    const { context, page, pageErrors } = await newPage();
+    try {
+      await signIn(page, "D");
+      await page.waitForTimeout(300);
+      recordedRequests.length = 0;
+      await page.waitForTimeout(1200);
+      const extraLinkCalls = recordedRequests.filter(
+        (r) => r.pathname === "/api/rest/v1/rpc/list_setting_parent_links"
+      );
+      assert.equal(
+        extraLinkCalls.length,
+        0,
+        `Expected 0 idle reload loops after sign-in, saw ${extraLinkCalls.length}`
+      );
+      assert.equal(
+        await page.locator("header button", { hasText: /^Syncing\.\.\.$/ }).count(),
+        0,
+        "Sync button must not show Syncing... while idle"
+      );
+      assert.equal(pageErrors.length, 0);
+    } finally {
+      await context.close();
+    }
+  });
 } finally {
   await browser.close();
   server.close();
