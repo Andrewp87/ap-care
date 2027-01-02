@@ -32,6 +32,7 @@ export default function SettingsTab({
   onSessionTokenUpgraded = null,
   onOpenPrivacyNotice = null,
   isManagerOrDsl = true,
+  enforceLeaderMfa = false,
   supabaseFetch = null,
   appendAudit = null,
   showToast = null,
@@ -406,7 +407,7 @@ export default function SettingsTab({
             email={session.email}
             roleLabel={profile?.role ? String(profile.role).replace(/_/g, " ") : "managers"}
             recommended={isManagerOrDsl}
-            required={isManagerOrDsl}
+            required={enforceLeaderMfa && isManagerOrDsl}
             onVerified={onSessionTokenUpgraded}
             showToast={showToast}
           />

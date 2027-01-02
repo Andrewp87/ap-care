@@ -646,6 +646,7 @@
   "button: Lock": "SDMF",
   "button: Medication Doses & Voids": "SDM",
   "button: Print current view": "SDM",
+  "button: Remove authenticator": "SDM",
   "button: Safeguarding Chronology (DSL only)": "SD",
   "button: Save settings": "SDM",
   "button: Search": "SDMF",

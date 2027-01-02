@@ -75,6 +75,9 @@ const DRAFT_KEY_PREFIX = "apcare_draft:";
 const IDLE_LOCK_MS = 5 * 60 * 1000; // 5 minutes
 const STAFF_ROLES = ["site_owner", "setting_manager_dsl", "manager", "floor_practitioner"];
 const LEADER_MFA_ROLES = new Set(["site_owner", "setting_manager_dsl", "manager"]);
+// Brief Q3: Set VITE_ENFORCE_LEADER_MFA=true (and core.apcare_enforce_leader_mfa() -> true) to re-enable mandatory leader 2FA.
+const ENFORCE_LEADER_MFA =
+  String(import.meta.env.VITE_ENFORCE_LEADER_MFA || "").toLowerCase() === "true";
 const PRESCRIBERS = ["Doctor", "Dentist", "Nurse", "Pharmacist"]; // EYFS 2026 para 3.61
 
 // Locked state must survive a refresh, otherwise reloading the page bypasses the lock.
@@ -867,7 +870,7 @@ export default function App() {
         if (!cancelled && nextProfile?.setting_id) {
           saved = sessionRef.current || saved; // may have been renewed by the request above
           const restoredRole = String(nextProfile.role || "").toLowerCase();
-          if (LEADER_MFA_ROLES.has(restoredRole) && getTokenAal(saved.accessToken) !== "aal2") {
+          if (ENFORCE_LEADER_MFA && LEADER_MFA_ROLES.has(restoredRole) && getTokenAal(saved.accessToken) !== "aal2") {
             let leaderFactorId = null;
             try {
               const { factors } = await fetchAuthUserFactors(
@@ -1830,7 +1833,7 @@ export default function App() {
       // Check whether this account requires mandatory 2FA (Q3: Site Owner, DSL, Manager)
       // or voluntarily enrolled two-step sign-in and still needs aal2 verification.
       const nextRoleLower = String(nextProfile.role || "").toLowerCase();
-      const requiresLeaderMfa = LEADER_MFA_ROLES.has(nextRoleLower);
+      const requiresLeaderMfa = ENFORCE_LEADER_MFA && LEADER_MFA_ROLES.has(nextRoleLower);
       let verifiedFactor = null;
       try {
         const { factors } = await fetchAuthUserFactors(
@@ -3747,7 +3750,7 @@ export default function App() {
               return;
             }
             const verifiedRole = String(pendingMfa.profile?.role || "").toLowerCase();
-            if (LEADER_MFA_ROLES.has(verifiedRole) && getTokenAal(upgradedSession.accessToken) !== "aal2") {
+            if (ENFORCE_LEADER_MFA && LEADER_MFA_ROLES.has(verifiedRole) && getTokenAal(upgradedSession.accessToken) !== "aal2") {
               throw new Error("Two-step verification was not confirmed by the server.");
             }
             await finalizeTenantSignIn(upgradedSession, pendingMfa.profile);
@@ -6681,6 +6684,7 @@ export default function App() {
                   onSessionTokenUpgraded={handleSessionTokenUpgraded}
                   onOpenPrivacyNotice={() => setShowPrivacyNotice(true)}
                   isManagerOrDsl={isManagerOrDsl}
+                  enforceLeaderMfa={ENFORCE_LEADER_MFA}
                   supabaseFetch={supabaseFetch}
                   appendAudit={appendAudit}
                   showToast={showToast}

@@ -116,6 +116,7 @@ const data = {
 for (const rows of Object.values(data)) for (const row of rows) Object.assign(row, { setting_id: S, created_at: row.created_at || at(-50) });
 
 const LEADER_ROLES = new Set(["S", "D", "M", "M0"]);
+const ENFORCE_LEADER_MFA = String(process.env.VITE_ENFORCE_LEADER_MFA || "").toLowerCase() === "true";
 
 function makeMockJwt(role, aal = "aal1", email = "") {
   const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
@@ -157,8 +158,8 @@ function rowsFor(role, table, query, store = data, aal = "aal2") {
     return [{ id: `u-${role}`, setting_id: S, full_name: "Sample User", role: ROLES[role] }];
   }
   if (role === "N" || role === "G" || role === "A" || role === "A2" || role === "NEWPARENT") return [];
-  // Q3 DB-level enforcement: Site Owner, DSL, and Manager require aal2 for nursery data
-  if (LEADER_ROLES.has(role) && aal !== "aal2") return [];
+  // Q3 DB-level enforcement when ENFORCE_LEADER_MFA is toggled ON
+  if (ENFORCE_LEADER_MFA && LEADER_ROLES.has(role) && aal !== "aal2") return [];
   if (HIDDEN[role]?.includes(table) || (role === "P" && !PARENT_MAY_READ.includes(table))) return [];
   let rows = [...(store[table] || [])];
   if (role === "P" && table === "messages") rows = rows.filter((r) => r.child_id === "c1");
@@ -493,12 +494,13 @@ export function startServer(port, options = {}) {
           safeguarding_excluded: true,
         });
       }
+      const leaderAalOk = !ENFORCE_LEADER_MFA || authAal === "aal2";
       if (url.pathname === "/api/rest/v1/rpc/list_support_access_grants") {
-        if (!["S", "D"].includes(authRole) || authAal !== "aal2") return json(200, []);
+        if (!["S", "D"].includes(authRole) || !leaderAalOk) return json(200, []);
         return json(200, store.support_access_grants || []);
       }
       if (url.pathname === "/api/rest/v1/rpc/grant_support_access") {
-        if (!["S", "D"].includes(authRole) || authAal !== "aal2") {
+        if (!["S", "D"].includes(authRole) || !leaderAalOk) {
           return json(403, { message: "Only the Site Owner or DSL with two-step sign-in can grant support access." });
         }
         const p = JSON.parse(body || "{}");
@@ -523,7 +525,7 @@ export function startServer(port, options = {}) {
         return json(200, grant);
       }
       if (url.pathname === "/api/rest/v1/rpc/revoke_support_access") {
-        if (!["S", "D"].includes(authRole) || authAal !== "aal2") {
+        if (!["S", "D"].includes(authRole) || !leaderAalOk) {
           return json(403, { message: "Only the Site Owner or DSL can revoke support access." });
         }
         const p = JSON.parse(body || "{}");
@@ -549,11 +551,11 @@ export function startServer(port, options = {}) {
         );
       }
       if (url.pathname === "/api/rest/v1/rpc/manage_list_parent_links") {
-        if (!["S", "D", "M", "M0"].includes(authRole) || authAal !== "aal2") return json(200, []);
+        if (!["S", "D", "M", "M0"].includes(authRole) || !leaderAalOk) return json(200, []);
         return json(200, store.parent_child_links || []);
       }
       if (url.pathname === "/api/rest/v1/rpc/link_parent_to_child") {
-        if (!["S", "D", "M", "M0"].includes(authRole) || authAal !== "aal2") {
+        if (!["S", "D", "M", "M0"].includes(authRole) || !leaderAalOk) {
           return json(403, { message: "Only a manager, DSL, or site owner can link parents to children." });
         }
         const p = JSON.parse(body || "{}");
@@ -580,7 +582,7 @@ export function startServer(port, options = {}) {
         return json(200, created);
       }
       if (url.pathname === "/api/rest/v1/rpc/unlink_parent_from_child") {
-        if (!["S", "D", "M", "M0"].includes(authRole) || authAal !== "aal2") {
+        if (!["S", "D", "M", "M0"].includes(authRole) || !leaderAalOk) {
           return json(403, { message: "Only a manager, DSL, or site owner can revoke parent links." });
         }
         const p = JSON.parse(body || "{}");
@@ -673,7 +675,7 @@ export function startServer(port, options = {}) {
         return json(200, updated);
       }
       if (url.pathname === "/api/rest/v1/rpc/list_setting_members") {
-        if (!["S", "D", "M", "M0"].includes(authRole) || authAal !== "aal2") return json(200, []);
+        if (!["S", "D", "M", "M0"].includes(authRole) || !leaderAalOk) return json(200, []);
         return json(200, [
           { id: "u-S", full_name: "Owner Sample", email: "S@sample.test", role: "site_owner" },
           { id: "u-D", full_name: "Dana Lead", email: "D@sample.test", role: "setting_manager_dsl" },
@@ -683,12 +685,12 @@ export function startServer(port, options = {}) {
         ]);
       }
       if (url.pathname === "/api/rest/v1/rpc/update_setting_member_role") {
-        if (!["S", "D"].includes(authRole) || authAal !== "aal2") return json(403, { message: "Only Site Owner or DSL can change roles." });
+        if (!["S", "D"].includes(authRole) || !leaderAalOk) return json(403, { message: "Only Site Owner or DSL can change roles." });
         const p = JSON.parse(body || "{}");
         return json(200, { id: p.p_user_id, role: p.p_role });
       }
       if (url.pathname === "/api/rest/v1/rpc/create_setting_invitation") {
-        if (!["S", "D", "M", "M0"].includes(authRole) || authAal !== "aal2") return json(403, { message: "Only a manager, DSL, or site owner can invite users." });
+        if (!["S", "D", "M", "M0"].includes(authRole) || !leaderAalOk) return json(403, { message: "Only a manager, DSL, or site owner can invite users." });
         const p = JSON.parse(body || "{}");
         const tokenStr = `tok-${Date.now()}`;
         const inv = {
@@ -709,7 +711,7 @@ export function startServer(port, options = {}) {
         return json(200, inv);
       }
       if (url.pathname === "/api/rest/v1/rpc/revoke_setting_invitation") {
-        if (!["S", "D", "M", "M0"].includes(authRole) || authAal !== "aal2") return json(403, { message: "Only a manager, DSL, or site owner can revoke invitations." });
+        if (!["S", "D", "M", "M0"].includes(authRole) || !leaderAalOk) return json(403, { message: "Only a manager, DSL, or site owner can revoke invitations." });
         const p = JSON.parse(body || "{}");
         const rec = (store.setting_invitations || []).find((i) => i.id === p.p_invite_id);
         const updated = { ...(rec || { id: p.p_invite_id }), status: "revoked", revoked_at: at() };
