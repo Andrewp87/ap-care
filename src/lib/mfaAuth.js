@@ -37,6 +37,27 @@ export async function fetchAuthUserFactors(supabaseUrl, anonKey, accessToken) {
 }
 
 export async function enrollTotpFactor(supabaseUrl, anonKey, accessToken, friendlyName = "AP Care Authenticator") {
+  let finalFriendlyName = String(friendlyName || "AP Care Authenticator").trim();
+  try {
+    const { factors } = await fetchAuthUserFactors(supabaseUrl, anonKey, accessToken);
+    const staleUnverified = (factors || []).filter(
+      (f) => f.factor_type === "totp" && f.status === "unverified"
+    );
+    for (const stale of staleUnverified) {
+      await unenrollTotpFactor(supabaseUrl, anonKey, accessToken, stale.id).catch(() => {});
+    }
+    const existingNames = new Set(
+      (factors || [])
+        .filter((f) => f.status === "verified")
+        .map((f) => String(f.friendly_name || "").toLowerCase())
+    );
+    if (existingNames.has(finalFriendlyName.toLowerCase())) {
+      finalFriendlyName = `${finalFriendlyName} #${existingNames.size + 1}`;
+    }
+  } catch {
+    // non-fatal: proceed to enroll
+  }
+
   const res = await fetch(`${supabaseUrl}/auth/v1/factors`, {
     method: "POST",
     headers: {
@@ -46,7 +67,7 @@ export async function enrollTotpFactor(supabaseUrl, anonKey, accessToken, friend
     },
     body: JSON.stringify({
       factor_type: "totp",
-      friendly_name: friendlyName,
+      friendly_name: finalFriendlyName,
     }),
   });
   const text = await res.text();

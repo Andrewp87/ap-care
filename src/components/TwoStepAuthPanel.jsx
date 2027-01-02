@@ -197,9 +197,13 @@ export default function TwoStepAuthPanel({
               type="button"
               disabled={busy}
               onClick={() => {
+                const pendingId = enrolling?.id;
                 setEnrolling(null);
                 setCode("");
                 setError("");
+                if (pendingId && supabaseUrl && supabaseAnonKey && accessToken) {
+                  unenrollTotpFactor(supabaseUrl, supabaseAnonKey, accessToken, pendingId).catch(() => {});
+                }
               }}
               className="min-h-[44px] px-4 rounded-lg border border-stone-300 text-sm"
             >
