@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import PagedHistoryPanel from "./PagedHistoryPanel";
+import { isOfflineNetworkError } from "../lib/offlineQueue";
 
 // ============================================================================
 // AP Care — Phase 1.3: Safer Sleep Panel (Self-Contained Floor Component)
@@ -289,6 +290,7 @@ export default function SaferSleepPanel({
   appendAudit = null,
   showToast = null,
   formatError = null,
+  onQueueOffline = null,
 }) {
   // Isolated live clock: updates every 15s so overdue banners flip automatically
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -429,6 +431,10 @@ export default function SaferSleepPanel({
     if (typeof supabaseFetch !== "function") return;
 
     setStartBusy(true);
+    const selectedChildObj = (childrenRoster || []).find((c) => c.id === startChildId);
+    const childLabel = selectedChildObj
+      ? `${selectedChildObj.first_name || ""} ${selectedChildObj.last_name || ""}`.trim()
+      : "Child";
     try {
       const created = await supabaseFetch("/rest/v1/rpc/start_sleep_session_safe", {
         method: "POST",
@@ -444,11 +450,42 @@ export default function SaferSleepPanel({
       setCustomCot("");
       notify("success", "Sleep session started.");
     } catch (err) {
-      console.error("Start sleep failed:", err);
-      notify(
-        "error",
-        typeof formatError === "function" ? formatError(err) : "Could not start sleep session."
-      );
+      if (isOfflineNetworkError(err) && typeof onQueueOffline === "function") {
+        const nowIso = new Date().toISOString();
+        onQueueOffline({
+          kind: "sleep_start",
+          label: `Start sleep: ${childLabel} (${resolvedCot})`,
+          path: "/rest/v1/rpc/start_sleep_session_safe",
+          method: "POST",
+          body: { p_child_id: startChildId, p_cot_identifier: resolvedCot },
+        });
+        if (typeof setSleepLogs === "function") {
+          setSleepLogs((prev) => [
+            {
+              id: `offline-sleep-${Date.now().toString(36)}`,
+              setting_id: profile?.setting_id,
+              child_id: startChildId,
+              child_label: childLabel,
+              cot_identifier: resolvedCot,
+              started_at: nowIso,
+              is_active: true,
+              ended_at: null,
+              policy_interval_minutes: sleepCheckIntervalMin,
+              _offlinePending: true,
+            },
+            ...prev,
+          ]);
+        }
+        setStartChildId("");
+        setCustomCot("");
+        notify("success", `Sleep session for ${childLabel} saved offline. Will sync when Wi-Fi returns.`);
+      } else {
+        console.error("Start sleep failed:", err);
+        notify(
+          "error",
+          typeof formatError === "function" ? formatError(err) : "Could not start sleep session."
+        );
+      }
     } finally {
       setStartBusy(false);
     }
@@ -457,16 +494,20 @@ export default function SaferSleepPanel({
   const handleEndSleep = async (sleepLog) => {
     if (!sleepLog?.id || typeof supabaseFetch !== "function") return;
     const fallbackIso = new Date().toISOString();
+    const isOfflineTemp = String(sleepLog.id).startsWith("offline-sleep-");
+    const endPayload = {
+      is_active: false,
+      ended_at: fallbackIso,
+      last_check_summary: "Woke up / session ended",
+    };
     try {
-      const updated = await supabaseFetch(`/rest/v1/sleep_logs?id=eq.${sleepLog.id}`, {
-        method: "PATCH",
-        headers: { Prefer: "return=representation" },
-        body: JSON.stringify({
-          is_active: false,
-          ended_at: fallbackIso,
-          last_check_summary: "Woke up / session ended",
-        }),
-      });
+      const updated = isOfflineTemp
+        ? null
+        : await supabaseFetch(`/rest/v1/sleep_logs?id=eq.${sleepLog.id}`, {
+            method: "PATCH",
+            headers: { Prefer: "return=representation" },
+            body: JSON.stringify(endPayload),
+          });
       const serverRow = Array.isArray(updated) && updated[0] ? updated[0] : null;
       const endedAt = serverRow?.ended_at || fallbackIso;
       if (typeof setSleepLogs === "function") {
@@ -483,16 +524,37 @@ export default function SaferSleepPanel({
           )
         );
       }
-      if (typeof appendAudit === "function") {
+      if (!isOfflineTemp && typeof appendAudit === "function") {
         await appendAudit("Safer Sleep", `Ended sleep session for ${sleepLog.child_label || "Child"}`);
       }
       notify("success", `${sleepLog.child_label || "Child"} marked awake.`);
     } catch (err) {
-      console.error("End sleep failed:", err);
-      notify(
-        "error",
-        typeof formatError === "function" ? formatError(err) : "Could not end sleep session."
-      );
+      if (isOfflineNetworkError(err) && typeof onQueueOffline === "function" && !isOfflineTemp) {
+        onQueueOffline({
+          kind: "sleep_end",
+          label: `End sleep: ${sleepLog.child_label || "Child"}`,
+          path: `/rest/v1/sleep_logs?id=eq.${sleepLog.id}`,
+          method: "PATCH",
+          headers: { Prefer: "return=representation" },
+          body: endPayload,
+        });
+        if (typeof setSleepLogs === "function") {
+          setSleepLogs((prev) =>
+            prev.map((s) =>
+              s.id === sleepLog.id
+                ? { ...s, is_active: false, ended_at: fallbackIso, last_check_summary: "Woke up (pending sync)" }
+                : s
+            )
+          );
+        }
+        notify("success", `${sleepLog.child_label || "Child"} marked awake offline. Will sync when Wi-Fi returns.`);
+      } else {
+        console.error("End sleep failed:", err);
+        notify(
+          "error",
+          typeof formatError === "function" ? formatError(err) : "Could not end sleep session."
+        );
+      }
     }
   };
 
@@ -552,31 +614,34 @@ export default function SaferSleepPanel({
       .join(" · ");
 
     const fallbackIso = new Date().toISOString();
+    const checkPayload = {
+      setting_id: profile.setting_id,
+      sleep_log_id: checkTarget.id,
+      checked_at: fallbackIso,
+      checked_by: profile.id,
+      position: checkForm.position,
+      breathing_normal: checkForm.breathingNormal,
+      adult_in_room_confirmed: checkForm.adultInRoomConfirmed,
+      cot_empty_confirmed: checkForm.cotEmptyConfirmed,
+      notes: combinedNotes || null,
+    };
+    const summaryText = `${checkForm.position} · Breathing ${
+      checkForm.breathingNormal ? "normal" : "concern"
+    }`;
+    const isOfflineTemp = String(checkTarget.id).startsWith("offline-sleep-");
+
     setCheckBusy(true);
     try {
       const created = await supabaseFetch("/rest/v1/sleep_checks", {
         method: "POST",
         headers: { Prefer: "return=representation" },
-        body: JSON.stringify({
-          setting_id: profile.setting_id,
-          sleep_log_id: checkTarget.id,
-          checked_at: fallbackIso,
-          checked_by: profile.id,
-          position: checkForm.position,
-          breathing_normal: checkForm.breathingNormal,
-          adult_in_room_confirmed: checkForm.adultInRoomConfirmed,
-          cot_empty_confirmed: checkForm.cotEmptyConfirmed,
-          notes: combinedNotes || null,
-        }),
+        body: JSON.stringify(checkPayload),
       });
       const serverCheck = Array.isArray(created) && created[0] ? created[0] : null;
       if (serverCheck && typeof setSleepChecks === "function") {
         setSleepChecks((prev) => [serverCheck, ...prev]);
       }
 
-      const summaryText = `${checkForm.position} · Breathing ${
-        checkForm.breathingNormal ? "normal" : "concern"
-      }`;
       const serverCheckIso = serverCheck?.checked_at || fallbackIso;
       const updatedLog = await supabaseFetch(`/rest/v1/sleep_logs?id=eq.${checkTarget.id}`, {
         method: "PATCH",
@@ -606,11 +671,44 @@ export default function SaferSleepPanel({
       setCheckTarget(null);
       notify("success", "Sleep check logged.");
     } catch (err) {
-      console.error("Sleep check failed:", err);
-      notify(
-        "error",
-        typeof formatError === "function" ? formatError(err) : "Could not save sleep check."
-      );
+      if (isOfflineNetworkError(err) && typeof onQueueOffline === "function" && !isOfflineTemp) {
+        onQueueOffline({
+          kind: "sleep_check",
+          label: `Sleep check: ${checkTarget.child_label || "Child"} (${summaryText})`,
+          path: "/rest/v1/sleep_checks",
+          method: "POST",
+          headers: { Prefer: "return=representation" },
+          body: checkPayload,
+        });
+        onQueueOffline({
+          kind: "sleep_check_summary",
+          label: `Update sleep summary: ${checkTarget.child_label || "Child"}`,
+          path: `/rest/v1/sleep_logs?id=eq.${checkTarget.id}`,
+          method: "PATCH",
+          headers: { Prefer: "return=representation" },
+          body: { last_check_at: fallbackIso, last_check_summary: summaryText },
+        });
+        if (typeof setSleepChecks === "function") {
+          setSleepChecks((prev) => [{ id: `offline-chk-${Date.now().toString(36)}`, ...checkPayload }, ...prev]);
+        }
+        if (typeof setSleepLogs === "function") {
+          setSleepLogs((prev) =>
+            prev.map((s) =>
+              s.id === checkTarget.id
+                ? { ...s, last_check_at: fallbackIso, last_check_summary: `${summaryText} (pending sync)` }
+                : s
+            )
+          );
+        }
+        setCheckTarget(null);
+        notify("success", "Sleep check saved offline. Will sync automatically when Wi-Fi returns.");
+      } else {
+        console.error("Sleep check failed:", err);
+        notify(
+          "error",
+          typeof formatError === "function" ? formatError(err) : "Could not save sleep check."
+        );
+      }
     } finally {
       setCheckBusy(false);
     }

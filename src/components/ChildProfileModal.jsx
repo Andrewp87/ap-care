@@ -908,6 +908,7 @@ export default function ChildProfileModal({
     allergies: activeChild.allergies || "",
     allergiesStructured: normalizeStructuredAllergies(activeChild.allergies_structured),
     weaningStage: activeChild.weaning_stage || "",
+    photoConsent: Boolean(activeChild.photo_consent),
   }));
 
   const [editContacts, setEditContacts] = useState(() =>
@@ -955,6 +956,7 @@ export default function ChildProfileModal({
         allergies: String(activeChild.allergies || "").trim(),
         allergiesStructured: normalizeStructuredAllergies(activeChild.allergies_structured),
         weaningStage: String(activeChild.weaning_stage || ""),
+        photoConsent: Boolean(activeChild.photo_consent),
         contacts: stripContactKeys(normalizeChildContacts(activeChild)),
       }),
     [activeChild]
@@ -972,6 +974,7 @@ export default function ChildProfileModal({
         allergies: String(currentEditForm?.allergies || "").trim(),
         allergiesStructured: normalizeStructuredAllergies(currentEditForm?.allergiesStructured),
         weaningStage: String(currentEditForm?.weaningStage || ""),
+        photoConsent: Boolean(currentEditForm?.photoConsent),
         contacts: stripContactKeys(editContacts),
       }),
     [currentEditForm, editContacts]
@@ -1280,6 +1283,16 @@ export default function ChildProfileModal({
               }
             >
               Key person: {activeChild.key_person_name || "Not assigned"}
+            </span>
+            <span
+              className={
+                "text-xs px-2.5 py-1 rounded-full " +
+                (activeChild.photo_consent
+                  ? "bg-emerald-50 text-emerald-900 border border-emerald-200 font-medium"
+                  : "bg-stone-100 text-stone-600")
+              }
+            >
+              {activeChild.photo_consent ? "Photo consent: Yes" : "No photo consent"}
             </span>
           </div>
 
@@ -2199,6 +2212,28 @@ export default function ChildProfileModal({
                         <option value="Mashed & soft finger foods">Mashed &amp; soft finger foods</option>
                         <option value="Family foods (choking-safe prep)">Family foods (choking-safe prep)</option>
                       </select>
+                    </div>
+                    <div className="rounded-lg border border-stone-200 bg-stone-50 p-3">
+                      <label className="flex items-start gap-2.5 text-xs text-stone-800 cursor-pointer">
+                        <input
+                          id="edit-photo-consent"
+                          type="checkbox"
+                          checked={Boolean(currentEditForm.photoConsent)}
+                          onChange={(e) =>
+                            updateEditForm({
+                              ...currentEditForm,
+                              photoConsent: e.target.checked,
+                            })
+                          }
+                          className="mt-0.5"
+                        />
+                        <span>
+                          <strong>Parent / carer photo consent recorded (UK GDPR)</strong>
+                          <span className="block text-[11px] text-stone-600 mt-0.5">
+                            Required before staff can attach photos to observations or daily updates. Unticking hides photos from the Parent Portal immediately.
+                          </span>
+                        </span>
+                      </label>
                     </div>
                   </div>
 

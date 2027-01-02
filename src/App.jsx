@@ -63,6 +63,23 @@ import ExportsPanel from "./components/ExportsPanel";
 import SupportAccessPanel from "./components/SupportAccessPanel";
 import ChokingIncidentsPanel from "./components/ChokingIncidentsPanel";
 import PhysicalInterventionsPanel from "./components/PhysicalInterventionsPanel";
+import BodyMapEditor from "./components/BodyMapEditor";
+import PrivateMediaPreview from "./components/PrivateMediaPreview";
+import AlertsCentreModal, { computeLiveSettingAlerts } from "./components/AlertsCentreModal";
+import OfflineSyncBanner from "./components/OfflineSyncBanner";
+import BookingPatternsPanel from "./components/BookingPatternsPanel";
+import {
+  buildChildMediaPath,
+  uploadPrivateFile,
+  validateUploadFile,
+} from "./lib/storageMedia";
+import {
+  enqueueOfflineAction,
+  flushOfflineQueue,
+  isOfflineNetworkError,
+  loadOfflineQueue,
+  removeOfflineAction,
+} from "./lib/offlineQueue";
 import ChildContactsFields, {
   buildContactsPayload,
   createEmptyContactsState,
@@ -134,6 +151,9 @@ const CHILDREN_SAFE_SELECT = [
   "weaning_stage",
   "other_pr_contacts",
   "authorised_collectors_structured",
+  "photo_consent",
+  "photo_consent_updated_at",
+  "photo_consent_updated_by",
   "archived",
   "created_at",
 ].join(",");
@@ -399,6 +419,7 @@ const INITIAL_ENROL_FORM = {
   allergies: "",
   allergiesStructured: [],
   weaningStage: "",
+  photoConsent: false,
   guardianName: "",
   guardianPhone: "",
   initialPin: "", // Excluded from drafts
@@ -435,6 +456,8 @@ function makeInitialAccForm() {
     childId: "",
     date: ukTodayISO(),
     accidentTime: ukTimeNow(),
+    isExistingInjury: false,
+    bodyMapMarks: [],
     ofstedNotifiable: false,
     location: "",
     injurySummary: "",
@@ -628,6 +651,31 @@ export default function App() {
   const [absenceFollowUps, setAbsenceFollowUps] = useState([]);
   const [provisionRecords, setProvisionRecords] = useState([]);
   const [parentLinks, setParentLinks] = useState([]);
+  const [emailOutbox, setEmailOutbox] = useState([]);
+  const [alertAcks, setAlertAcks] = useState([]);
+  const [showAlertsCentre, setShowAlertsCentre] = useState(false);
+  const [bookingPatterns, setBookingPatterns] = useState([]);
+  const [dailyLogs, setDailyLogs] = useState([]);
+  const [openChokingAlerts, setOpenChokingAlerts] = useState([]);
+  const [openPhysAlerts, setOpenPhysAlerts] = useState([]);
+
+  // Offline / Poor Wi-Fi Floor Queue State
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator === "undefined" ? true : navigator.onLine !== false
+  );
+  const [offlineQueue, setOfflineQueue] = useState([]);
+  const [offlineSyncing, setOfflineSyncing] = useState(false);
+  const offlineSyncInFlightRef = useRef(false);
+
+  // Observation photo upload & Quick Daily Care Log state
+  const [itmpPhotoFile, setItmpPhotoFile] = useState(null);
+  const [itmpPhotoError, setItmpPhotoError] = useState("");
+  const [dailyLogForm, setDailyLogForm] = useState({
+    childId: "",
+    logType: "Meal / Snack",
+    note: "",
+  });
+  const [dailyLogBusy, setDailyLogBusy] = useState(false);
 
   // Fire Roll Call & Staff Sign-Out Confirm (offline-first, persisted on device)
   const [activeRollCall, setActiveRollCall] = useState(null);
@@ -1343,7 +1391,7 @@ export default function App() {
         invRows,
         msgRows,
       ] = await Promise.all([
-        supabaseFetch(`/rest/v1/settings?id=eq.${settingId}&select=id,name,regulator_urn,sleep_check_interval_minutes`, {}, tok).catch(failed("setting")),
+        supabaseFetch(`/rest/v1/settings?id=eq.${settingId}&select=id,name,regulator_urn,sleep_check_interval_minutes,email_notifications_enabled,email_notify_accidents,email_notify_medications,email_notify_invoices,email_notify_messages,email_notify_expiries,email_sender_status`, {}, tok).catch(failed("setting")),
         supabaseFetch(`/rest/v1/rooms?setting_id=eq.${settingId}&order=created_at.asc`, {}, tok).catch(failed("rooms")),
         supabaseFetch(
           `/rest/v1/children?setting_id=eq.${settingId}&archived=eq.false&select=${CHILDREN_SAFE_SELECT}&order=first_name.asc`,
@@ -1565,6 +1613,22 @@ export default function App() {
       if (Array.isArray(provisionRows)) setProvisionRecords(provisionRows);
       if (Array.isArray(parentLinkRows)) setParentLinks(parentLinkRows);
 
+      // Load Tier 1 operational data (non-fatal so partial/mock environments still load cleanly)
+      const [outboxRows, ackRows, bookingRows, dailyLogRows, chokingOpenRows, physOpenRows] = await Promise.all([
+        supabaseFetch(`/rest/v1/email_outbox?setting_id=eq.${settingId}&order=created_at.desc&limit=50`, {}, tok).catch(() => []),
+        supabaseFetch(`/rest/v1/alert_acknowledgements?setting_id=eq.${settingId}&order=acknowledged_at.desc&limit=100`, {}, tok).catch(() => []),
+        supabaseFetch(`/rest/v1/child_booking_patterns?setting_id=eq.${settingId}&is_active=eq.true&order=day_of_week.asc`, {}, tok).catch(() => []),
+        supabaseFetch(`/rest/v1/daily_logs?setting_id=eq.${settingId}&order=created_at.desc&limit=40`, {}, tok).catch(() => []),
+        supabaseFetch(`/rest/v1/choking_incidents?setting_id=eq.${settingId}&parent_informed=eq.false&limit=30`, {}, tok).catch(() => []),
+        supabaseFetch(`/rest/v1/physical_interventions?setting_id=eq.${settingId}&parent_informed=eq.false&limit=30`, {}, tok).catch(() => []),
+      ]);
+      if (Array.isArray(outboxRows)) setEmailOutbox(outboxRows);
+      if (Array.isArray(ackRows)) setAlertAcks(ackRows);
+      if (Array.isArray(bookingRows)) setBookingPatterns(bookingRows);
+      if (Array.isArray(dailyLogRows)) setDailyLogs(dailyLogRows);
+      if (Array.isArray(chokingOpenRows)) setOpenChokingAlerts(chokingOpenRows);
+      if (Array.isArray(physOpenRows)) setOpenPhysAlerts(physOpenRows);
+
       if (activeRoleLower === "site_owner" || activeRoleLower === "setting_manager_dsl") {
         try {
           const auditRows = await supabaseFetch(
@@ -1605,6 +1669,229 @@ export default function App() {
       console.error("Failed to refresh floor PFA status:", e);
     }
   };
+
+  const refreshAlertsAndOutbox = async () => {
+    if (!profile?.setting_id) return;
+    const sid = profile.setting_id;
+    const [outboxRows, ackRows] = await Promise.all([
+      supabaseFetch(`/rest/v1/email_outbox?setting_id=eq.${sid}&order=created_at.desc&limit=50`).catch(() => null),
+      supabaseFetch(`/rest/v1/alert_acknowledgements?setting_id=eq.${sid}&order=acknowledged_at.desc&limit=100`).catch(() => null),
+    ]);
+    if (Array.isArray(outboxRows)) setEmailOutbox(outboxRows);
+    if (Array.isArray(ackRows)) setAlertAcks(ackRows);
+  };
+
+  const queueEmailAlert = async ({
+    eventType,
+    recipientEmail,
+    recipientName = "",
+    recipientRole = "parent",
+    subject,
+    bodyText,
+    payload = {},
+    relatedTable = null,
+    relatedId = null,
+    dedupeKey = null,
+  }) => {
+    if (!recipientEmail || !subject || !bodyText) return;
+    try {
+      const res = await supabaseFetch("/rest/v1/rpc/queue_email_notification", {
+        method: "POST",
+        body: JSON.stringify({
+          p_event_type: eventType,
+          p_recipient_email: recipientEmail,
+          p_recipient_name: recipientName || null,
+          p_recipient_role: recipientRole || null,
+          p_subject: subject,
+          p_body_text: bodyText,
+          p_payload: payload,
+          p_related_table: relatedTable,
+          p_related_id: relatedId ? String(relatedId) : null,
+          p_dedupe_key: dedupeKey,
+        }),
+      });
+      if (res?.row?.id) {
+        setEmailOutbox((prev) => [res.row, ...prev.filter((r) => r.id !== res.row.id)]);
+      }
+    } catch {
+      // Non-blocking: never prevent core clinical/safety saves if email outbox fails
+    }
+  };
+
+  const queueChildLinkedParentEmails = (childId, { eventType, subject, bodyText, relatedTable, relatedId }) => {
+    if (!childId) return;
+    const links = parentLinks.filter((pl) => String(pl.child_id) === String(childId));
+    for (const link of links) {
+      const email = link.parent_email || link.email || "";
+      if (!email) continue;
+      queueEmailAlert({
+        eventType,
+        recipientEmail: email,
+        recipientName: link.parent_name || link.full_name || "Parent / Carer",
+        recipientRole: "parent",
+        subject,
+        bodyText,
+        relatedTable,
+        relatedId,
+        dedupeKey: relatedId ? `${eventType}:${relatedId}:${email}` : null,
+      });
+    }
+  };
+
+  const handleQueueOfflineFloorAction = (action) => {
+    if (!profile?.setting_id) return;
+    const { queue } = enqueueOfflineAction(profile.setting_id, action);
+    setOfflineQueue(queue);
+  };
+
+  const handleDiscardOfflineAction = (actionId) => {
+    if (!profile?.setting_id) return;
+    const next = removeOfflineAction(profile.setting_id, actionId);
+    setOfflineQueue(next);
+    showToast("success", "Removed item from offline queue.");
+  };
+
+  const handleFlushOfflineQueue = async ({ silent = false } = {}) => {
+    const sid = profile?.setting_id;
+    if (!sid || !session?.accessToken || offlineSyncInFlightRef.current) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+    const current = loadOfflineQueue(sid);
+    if (current.length === 0) {
+      setOfflineQueue([]);
+      return;
+    }
+    offlineSyncInFlightRef.current = true;
+    setOfflineSyncing(true);
+    try {
+      const { synced, failed, remaining } = await flushOfflineQueue({
+        settingId: sid,
+        supabaseFetch,
+      });
+      setOfflineQueue(remaining);
+      if (synced > 0) {
+        await loadTenantData();
+        if (!silent) {
+          showToast(
+            "success",
+            `Synced ${synced} offline floor update${synced === 1 ? "" : "s"}${failed > 0 ? ` (${failed} need review)` : ""}.`
+          );
+        }
+      } else if (failed > 0 && !silent) {
+        showToast("error", `${failed} offline update${failed === 1 ? "" : "s"} could not sync — review the banner above.`);
+      }
+    } finally {
+      offlineSyncInFlightRef.current = false;
+      setOfflineSyncing(false);
+    }
+  };
+
+  useEffect(() => {
+    const sid = profile?.setting_id;
+    if (sid) {
+      setOfflineQueue(loadOfflineQueue(sid));
+    } else {
+      setOfflineQueue([]);
+    }
+  }, [profile?.setting_id]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onOnline = () => {
+      setIsOnline(true);
+      handleFlushOfflineQueue({ silent: false });
+    };
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, [profile?.setting_id, session?.accessToken]);
+
+  const handleLogDailyCare = async (e) => {
+    e.preventDefault();
+    if (!dailyLogForm.childId || !dailyLogForm.note.trim()) {
+      showToast("error", "Please select a child and enter a short care note.");
+      return;
+    }
+    const child = childrenRoster.find((c) => c.id === dailyLogForm.childId);
+    const childName = child ? `${child.first_name} ${child.last_name}`.trim() : "Child";
+    const payload = {
+      setting_id: profile.setting_id,
+      child_id: dailyLogForm.childId,
+      logged_by: profile.id,
+      log_type: dailyLogForm.logType,
+      note: dailyLogForm.note.trim(),
+      statutory_basis: "EYFS 2026 daily care routine",
+    };
+    setDailyLogBusy(true);
+    try {
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        throw new TypeError("Offline");
+      }
+      const created = await supabaseFetch("/rest/v1/daily_logs", {
+        method: "POST",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify(payload),
+      });
+      if (Array.isArray(created) && created[0]) {
+        setDailyLogs((prev) => [created[0], ...prev]);
+      }
+      setDailyLogForm((prev) => ({ ...prev, note: "" }));
+      showToast("success", `Care log saved for ${childName}.`);
+    } catch (err) {
+      if (isOfflineNetworkError(err)) {
+        handleQueueOfflineFloorAction({
+          kind: "daily_log",
+          label: `Care log (${dailyLogForm.logType}): ${childName}`,
+          path: "/rest/v1/daily_logs",
+          method: "POST",
+          headers: { Prefer: "return=representation" },
+          body: payload,
+        });
+        setDailyLogs((prev) => [
+          { id: `offline-dl-${Date.now().toString(36)}`, created_at: new Date().toISOString(), ...payload },
+          ...prev,
+        ]);
+        setDailyLogForm((prev) => ({ ...prev, note: "" }));
+        showToast("success", `Care log for ${childName} saved offline. Will sync when Wi-Fi returns.`);
+      } else {
+        showToast("error", formatError(err));
+      }
+    } finally {
+      setDailyLogBusy(false);
+    }
+  };
+
+  const liveSettingAlerts = useMemo(
+    () =>
+      computeLiveSettingAlerts({
+        isManagerOrDsl,
+        staffList,
+        childrenRoster,
+        medConsents,
+        accidentReports,
+        chokingIncidents: openChokingAlerts,
+        physicalInterventions: openPhysAlerts,
+        alertAcks,
+      }),
+    [
+      isManagerOrDsl,
+      staffList,
+      childrenRoster,
+      medConsents,
+      accidentReports,
+      openChokingAlerts,
+      openPhysAlerts,
+      alertAcks,
+    ]
+  );
+
+  const activeAlertCount = useMemo(
+    () => liveSettingAlerts.filter((a) => !a.acknowledged).length,
+    [liveSettingAlerts]
+  );
 
   // Detect Supabase password recovery redirect (#access_token=...&type=recovery)
   useEffect(() => {
@@ -2067,18 +2354,22 @@ export default function App() {
   };
 
   const handleChildSignIn = async (child) => {
+    const nowIso = new Date().toISOString();
+    const payload = {
+      setting_id: profile.setting_id,
+      child_id: child.id,
+      room_id: child.room_id,
+      signed_in_at: nowIso,
+      signed_in_by: profile.id,
+    };
     try {
-      const nowIso = new Date().toISOString();
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        throw new TypeError("Offline");
+      }
       const created = await supabaseFetch("/rest/v1/child_attendance", {
         method: "POST",
         headers: { Prefer: "return=representation" },
-        body: JSON.stringify({
-          setting_id: profile.setting_id,
-          child_id: child.id,
-          room_id: child.room_id,
-          signed_in_at: nowIso,
-          signed_in_by: profile.id,
-        }),
+        body: JSON.stringify(payload),
       });
       if (Array.isArray(created) && created[0]) {
         setChildAttendance((prev) => [created[0], ...prev]);
@@ -2086,8 +2377,24 @@ export default function App() {
       await appendAudit("Attendance", `Signed in ${child.first_name} ${child.last_name}`);
       showToast("success", `${child.first_name} signed in.`);
     } catch (err) {
-      console.error("Child sign in failed:", err);
-      showToast("error", formatError(err));
+      if (isOfflineNetworkError(err)) {
+        handleQueueOfflineFloorAction({
+          kind: "child_sign_in",
+          label: `Sign in: ${child.first_name} ${child.last_name}`,
+          path: "/rest/v1/child_attendance",
+          method: "POST",
+          headers: { Prefer: "return=representation" },
+          body: payload,
+        });
+        setChildAttendance((prev) => [
+          { id: `offline-att-${Date.now().toString(36)}`, ...payload, signed_out_at: null },
+          ...prev,
+        ]);
+        showToast("success", `${child.first_name} signed in offline. Will sync when Wi-Fi returns.`);
+      } else {
+        console.error("Child sign in failed:", err);
+        showToast("error", formatError(err));
+      }
     }
   };
 
@@ -2129,19 +2436,24 @@ export default function App() {
       return;
     }
 
+    const signOutPayload = {
+      p_attendance_id: openRow.id,
+      p_child_id: signOutChild.id,
+      p_collector_name: finalCollector,
+      p_pin: requiresOverride ? null : signOutPin,
+      p_override: requiresOverride,
+      p_override_reason: requiresOverride ? signOutReason.trim() : null,
+      p_photo_id_checked: isUnauthorisedCollector ? signOutPhotoIdChecked : false,
+    };
+
     setSignOutBusy(true);
     try {
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        throw new TypeError("Offline");
+      }
       const updatedRow = await supabaseFetch("/rest/v1/rpc/sign_out_child_safe", {
         method: "POST",
-        body: JSON.stringify({
-          p_attendance_id: openRow.id,
-          p_child_id: signOutChild.id,
-          p_collector_name: finalCollector,
-          p_pin: requiresOverride ? null : signOutPin,
-          p_override: requiresOverride,
-          p_override_reason: requiresOverride ? signOutReason.trim() : null,
-          p_photo_id_checked: isUnauthorisedCollector ? signOutPhotoIdChecked : false,
-        }),
+        body: JSON.stringify(signOutPayload),
       });
       if (!updatedRow?.signed_out_at) {
         throw new Error(updatedRow?.message || "Sign-out was not confirmed. The child is still signed in.");
@@ -2175,8 +2487,34 @@ export default function App() {
       setSignOutPhotoIdChecked(false);
       setSignOutNoPinMode(false);
     } catch (err) {
-      console.error("Sign out error:", err);
-      setSignOutError(formatError(err));
+      if (isOfflineNetworkError(err) && !String(openRow.id).startsWith("offline-att-")) {
+        const nowIso = new Date().toISOString();
+        handleQueueOfflineFloorAction({
+          kind: "child_sign_out",
+          label: `Sign out: ${signOutChild.first_name} ${signOutChild.last_name} (${finalCollector})`,
+          path: "/rest/v1/rpc/sign_out_child_safe",
+          method: "POST",
+          body: signOutPayload,
+        });
+        setChildAttendance((prev) =>
+          prev.map((r) =>
+            r.id === openRow.id
+              ? { ...r, signed_out_at: nowIso, collected_by: `${finalCollector} (pending sync)` }
+              : r
+          )
+        );
+        showToast("success", `${signOutChild.first_name} signed out offline. PIN & record will verify when Wi-Fi returns.`);
+        setSignOutChild(null);
+        setSignOutPin("");
+        setSignOutReason("");
+        setSignOutCollector("");
+        setSignOutCustomCollector("");
+        setSignOutPhotoIdChecked(false);
+        setSignOutNoPinMode(false);
+      } else {
+        console.error("Sign out error:", err);
+        setSignOutError(formatError(err));
+      }
     } finally {
       setSignOutBusy(false);
     }
@@ -2250,6 +2588,9 @@ export default function App() {
           key_person_name: (enrolForm.keyPersonName || "").trim() || null,
           allergies: allergyValue,
           allergies_structured: cleanStructuredAllergies,
+          photo_consent: Boolean(enrolForm.photoConsent),
+          photo_consent_updated_at: new Date().toISOString(),
+          photo_consent_updated_by: profile.full_name || session?.email || "Staff",
           ...(enrolForm.weaningStage ? { weaning_stage: enrolForm.weaningStage } : {}),
           ...contactsPayload,
         }),
@@ -2307,6 +2648,7 @@ export default function App() {
       allergies: child.allergies || "",
       allergiesStructured: normalizeStructuredAllergies(child.allergies_structured),
       weaningStage: child.weaning_stage || "",
+      photoConsent: Boolean(child.photo_consent),
       guardianName: child.guardian_name || "",
       guardianPhone: child.guardian_phone || "",
       authorisedCollectorsText: Array.isArray(child.authorised_collectors)
@@ -2334,6 +2676,8 @@ export default function App() {
     }
     setEditChildBusy(true);
     try {
+      const nextConsent = Boolean(editChildForm.photoConsent);
+      const consentChanged = nextConsent !== Boolean(profileChild.photo_consent);
       const payload = {
         first_name: editChildForm.firstName.trim(),
         last_name: editChildForm.lastName.trim(),
@@ -2344,6 +2688,13 @@ export default function App() {
         allergies: summaryAllergies,
         allergies_structured: cleanStructured,
         weaning_stage: editChildForm.weaningStage || null,
+        photo_consent: nextConsent,
+        ...(consentChanged
+          ? {
+              photo_consent_updated_at: new Date().toISOString(),
+              photo_consent_updated_by: profile.full_name || session?.email || "Staff",
+            }
+          : {}),
         ...(contactPayload || {}),
       };
       await supabaseFetch(`/rest/v1/children?id=eq.${profileChild.id}`, {
@@ -2490,7 +2841,16 @@ export default function App() {
           p_parent_informed_at: marDoseForm.parentInformedNow ? new Date().toISOString() : null,
         }),
       });
-      if (created && created.id) setMedLogs((prev) => [created, ...prev]);
+      if (created && created.id) {
+        setMedLogs((prev) => [created, ...prev]);
+        queueChildLinkedParentEmails(consent.child_id, {
+          eventType: "medication_alert",
+          subject: `Medication given: ${consent.medicine_name}`,
+          bodyText: `${amt} ${marDoseForm.doseUnit} of ${consent.medicine_name} was recorded for ${created.child_label || "your child"} at ${settingInfo?.name || "the nursery"}.`,
+          relatedTable: "medication_logs",
+          relatedId: created.id,
+        });
+      }
       showToast("success", "Medication dose recorded.");
       marDoseDraft.clearDraft(INITIAL_MAR_DOSE_FORM);
     } catch (err) {
@@ -2592,6 +2952,8 @@ export default function App() {
       parentDetails = `${accForm.parentInformedDate} ${accForm.parentInformedTime} by ${accForm.parentInformedBy.trim()}`;
     }
     const child = childrenRoster.find((c) => c.id === accForm.childId);
+    const bodyMapMarks = Array.isArray(accForm.bodyMapMarks) ? accForm.bodyMapMarks : [];
+    const isExisting = Boolean(accForm.isExistingInjury);
     setAccBusy(true);
     try {
       const created = await supabaseFetch("/rest/v1/accident_reports", {
@@ -2603,7 +2965,9 @@ export default function App() {
           child_label: child ? `${child.first_name} ${child.last_name}` : "Child",
           accident_date: accForm.date,
           accident_time: accForm.accidentTime.trim(),
-          incident_type: "Accident / Injury",
+          incident_type: isExisting ? "Existing Injury (from home)" : "Accident / Injury",
+          is_existing_injury: isExisting,
+          body_map_marks: bodyMapMarks,
           location: accForm.location.trim(),
           injury_summary: accForm.injurySummary.trim(),
           first_aid_given: accForm.firstAidGiven.trim(),
@@ -2619,10 +2983,21 @@ export default function App() {
           staff_name: profile.full_name || "Staff",
         }),
       });
-      if (Array.isArray(created) && created[0]) setAccidentReports((prev) => [created[0], ...prev]);
+      if (Array.isArray(created) && created[0]) {
+        setAccidentReports((prev) => [created[0], ...prev]);
+        queueChildLinkedParentEmails(accForm.childId, {
+          eventType: "accident_alert",
+          subject: isExisting
+            ? `Existing injury recorded: ${child ? child.first_name : "Your child"}`
+            : `Accident / injury report: ${child ? child.first_name : "Your child"}`,
+          bodyText: `A ${isExisting ? "existing injury" : "accident/injury"} report was recorded for ${child ? `${child.first_name} ${child.last_name}` : "your child"} on ${accForm.date} at ${accForm.accidentTime.trim()} (${accForm.location.trim()}).\n\nSummary: ${accForm.injurySummary.trim()}\nFirst aid: ${accForm.firstAidGiven.trim()}`,
+          relatedTable: "accident_reports",
+          relatedId: created[0].id,
+        });
+      }
       await appendAudit(
         "Accident",
-        `Logged accident report for ${child ? `${child.first_name} ${child.last_name}` : "Child"} at ${accForm.location.trim()}${informedNow ? "" : " (parent not yet informed)"}${accForm.ofstedNotifiable ? " [Ofsted notifiable]" : ""}`
+        `Logged ${isExisting ? "existing injury" : "accident"} report for ${child ? `${child.first_name} ${child.last_name}` : "Child"} at ${accForm.location.trim()}${bodyMapMarks.length > 0 ? ` (${bodyMapMarks.length} body map mark${bodyMapMarks.length === 1 ? "" : "s"})` : ""}${informedNow ? "" : " (parent not yet informed)"}${accForm.ofstedNotifiable ? " [Ofsted notifiable]" : ""}`
       );
       showToast(
         "success",
@@ -3152,12 +3527,45 @@ export default function App() {
 
   const handleSaveItmp = async (e) => {
     e.preventDefault();
+    setItmpPhotoError("");
     if (!itmpForm.childId || !itmpForm.notice.trim()) {
       showToast("error", "Please select a child and enter what you noticed.");
       return;
     }
+    const targetChild = childrenRoster.find((c) => c.id === itmpForm.childId);
+    if (itmpPhotoFile) {
+      if (!targetChild?.photo_consent) {
+        setItmpPhotoError(
+          "Photo upload blocked: this child does not have parent photo consent recorded on their profile (UK GDPR)."
+        );
+        return;
+      }
+      const fileErr = validateUploadFile(itmpPhotoFile, "photo");
+      if (fileErr) {
+        setItmpPhotoError(fileErr);
+        return;
+      }
+    }
     setItmpBusy(true);
     try {
+      let mediaPath = null;
+      let mediaMime = null;
+      let attachmentLabel = null;
+      if (itmpPhotoFile && targetChild?.photo_consent) {
+        const objPath = buildChildMediaPath(profile.setting_id, itmpForm.childId, itmpPhotoFile);
+        const uploaded = await uploadPrivateFile({
+          supabaseUrl,
+          anonKey: supabaseAnonKey,
+          accessToken: sessionRef.current?.accessToken || session?.accessToken,
+          bucket: "child-media",
+          objectPath: objPath,
+          file: itmpPhotoFile,
+        });
+        mediaPath = uploaded.path;
+        mediaMime = uploaded.mime;
+        attachmentLabel = uploaded.fileName;
+      }
+
       const noticeText = itmpForm.notice.trim();
       const recogniseText = itmpForm.recognise.trim();
       const respondText = itmpForm.respond.trim();
@@ -3185,11 +3593,20 @@ export default function App() {
           practitioner: profile.full_name || "Staff",
           source_type: "practitioner",
           approval_status: "approved",
+          ...(mediaPath
+            ? {
+                media_path: mediaPath,
+                media_mime: mediaMime,
+                evidence_attachment_label: attachmentLabel,
+              }
+            : {}),
         }),
       });
       if (Array.isArray(created) && created[0]) setObservations((prev) => [created[0], ...prev]);
       itmpDraft.clearDraft(INITIAL_ITMP_FORM);
-      showToast("success", "ITMP observation saved.");
+      setItmpPhotoFile(null);
+      setItmpPhotoError("");
+      showToast("success", mediaPath ? "ITMP observation saved with private photo." : "ITMP observation saved.");
     } catch (err) {
       console.error("ITMP save failed:", err);
       showToast("error", formatError(err));
@@ -3635,7 +4052,28 @@ export default function App() {
           created_at: new Date().toISOString(),
         }),
       });
-      if (Array.isArray(created) && created[0]) setMessages((prev) => [created[0], ...prev]);
+      if (Array.isArray(created) && created[0]) {
+        setMessages((prev) => [created[0], ...prev]);
+        if (!isInternalOnly && msgForm.recipientUserId) {
+          const targetParent = linkedParents.find(
+            (pl) => String(pl.parent_user_id) === String(msgForm.recipientUserId)
+          );
+          const recipientEmail = targetParent?.parent_email || targetParent?.email || "";
+          if (recipientEmail) {
+            queueEmailAlert({
+              eventType: "message_alert",
+              recipientEmail,
+              recipientName: targetParent?.parent_name || targetParent?.full_name || "Parent / Carer",
+              recipientRole: "parent",
+              subject: `New message from ${settingInfo?.name || "your nursery"}`,
+              bodyText: `You have a new private message in the Sapling Parent Portal from ${profile.full_name || "the nursery team"}.\n\nSign in to view and reply.`,
+              relatedTable: "messages",
+              relatedId: created[0].id,
+              dedupeKey: `msg:${created[0].id}`,
+            });
+          }
+        }
+      }
       msgDraft.clearDraft(INITIAL_MSG_FORM);
       showToast("success", isInternalOnly ? "Internal nursery note saved." : "Message sent.");
     } catch (err) {
@@ -4067,6 +4505,8 @@ export default function App() {
           profile={profile}
           settingInfo={settingInfo}
           supabaseFetch={supabaseFetch}
+          supabaseUrl={supabaseUrl}
+          supabaseAnonKey={supabaseAnonKey}
           onSignOut={() => handleFullLogout()}
           showToast={showToast}
           formatError={formatError}
@@ -4203,11 +4643,27 @@ export default function App() {
             </span>
             <button
               type="button"
-              onClick={() => loadTenantData()}
-              disabled={syncing}
+              onClick={() => setShowAlertsCentre(true)}
+              className={
+                "min-h-[34px] sm:min-h-[44px] px-2 sm:px-3 rounded-lg border text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 " +
+                (activeAlertCount > 0
+                  ? "border-amber-400 bg-amber-50 text-amber-950 hover:bg-amber-100"
+                  : "border-stone-300 bg-white text-stone-700 hover:bg-stone-50")
+              }
+            >
+              Alerts{activeAlertCount > 0 ? ` (${activeAlertCount})` : ""}
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                await handleFlushOfflineQueue({ silent: false });
+                await flushPendingRollCalls({ silent: true });
+                await loadTenantData();
+              }}
+              disabled={syncing || offlineSyncing}
               className="min-h-[34px] sm:min-h-[44px] px-2 sm:px-3 rounded-lg border border-stone-300 bg-white text-stone-700 text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 hover:bg-stone-50"
             >
-              {syncing ? "Syncing..." : "Sync"}
+              {syncing || offlineSyncing ? "Syncing..." : "Sync"}
             </button>
             <button
               type="button"
@@ -4244,6 +4700,17 @@ export default function App() {
       </header>
 
       <main className="max-w-[1360px] mx-auto px-4 py-6 space-y-6">
+        <OfflineSyncBanner
+          isOnline={isOnline}
+          queue={offlineQueue}
+          pendingRollCallCount={pendingRollCallCount}
+          syncing={offlineSyncing || syncing}
+          onSyncNow={async () => {
+            await handleFlushOfflineQueue({ silent: false });
+            await flushPendingRollCalls({ silent: false });
+          }}
+          onDiscardItem={handleDiscardOfflineAction}
+        />
         {loadFailures.length > 0 && (
           <section role="alert" className="rounded-2xl border-2 border-[#B42318] bg-red-50 p-4 flex flex-wrap items-center justify-between gap-3">
             <div className="text-sm text-red-900">
@@ -4626,7 +5093,94 @@ export default function App() {
                   appendAudit={appendAudit}
                   showToast={showToast}
                   formatError={formatError}
+                  onQueueOffline={handleQueueOfflineFloorAction}
                 />
+
+                <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
+                  <div>
+                    <h2 className="text-base font-semibold text-stone-900">
+                      Daily Care Logs (Meals, Nappies, Drinks &amp; Mood)
+                    </h2>
+                    <p className="text-xs text-stone-600">
+                      Quick floor care updates — works offline in baby rooms or gardens and syncs automatically when Wi-Fi returns.
+                    </p>
+                  </div>
+                  <form onSubmit={handleLogDailyCare} className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end">
+                    <div>
+                      <label htmlFor="dl-child" className="block text-xs font-medium text-stone-700 mb-1">
+                        Child *
+                      </label>
+                      <select
+                        id="dl-child"
+                        required
+                        value={dailyLogForm.childId}
+                        onChange={(e) => setDailyLogForm({ ...dailyLogForm, childId: e.target.value })}
+                        className="w-full min-h-[42px] rounded-lg border border-stone-300 bg-white px-2.5 text-sm"
+                      >
+                        <option value="">Select child...</option>
+                        {childrenRoster.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.first_name} {c.last_name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="dl-type" className="block text-xs font-medium text-stone-700 mb-1">
+                        Care type
+                      </label>
+                      <select
+                        id="dl-type"
+                        value={dailyLogForm.logType}
+                        onChange={(e) => setDailyLogForm({ ...dailyLogForm, logType: e.target.value })}
+                        className="w-full min-h-[42px] rounded-lg border border-stone-300 bg-white px-2.5 text-sm"
+                      >
+                        <option>Meal / Snack</option>
+                        <option>Nappy / Toileting</option>
+                        <option>Bottle / Drink</option>
+                        <option>Mood / Settling</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="dl-note" className="block text-xs font-medium text-stone-700 mb-1">
+                        Note *
+                      </label>
+                      <input
+                        id="dl-note"
+                        required
+                        placeholder="e.g. Ate all lunch, wet nappy changed"
+                        value={dailyLogForm.note}
+                        onChange={(e) => setDailyLogForm({ ...dailyLogForm, note: e.target.value })}
+                        className="w-full min-h-[42px] rounded-lg border border-stone-300 px-3 text-sm"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={dailyLogBusy}
+                      className="min-h-[42px] px-4 rounded-lg bg-[#0B5D44] text-white text-sm font-medium hover:bg-[#084431] disabled:opacity-60"
+                    >
+                      {dailyLogBusy ? "Saving..." : "Log care note"}
+                    </button>
+                  </form>
+                  {dailyLogs.length > 0 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 pt-1">
+                      {dailyLogs.slice(0, 6).map((dl) => {
+                        const c = childrenRoster.find((x) => x.id === dl.child_id);
+                        return (
+                          <div key={dl.id} className="rounded-xl border border-stone-200 bg-stone-50/70 p-2.5 text-xs">
+                            <div className="flex justify-between gap-2 font-semibold text-stone-900">
+                              <span>{c ? `${c.first_name} ${c.last_name}` : "Child"} · {dl.log_type}</span>
+                              <span className="text-[11px] font-normal text-stone-500">
+                                {formatDateTimeUK(dl.created_at)}
+                              </span>
+                            </div>
+                            <p className="text-stone-700 mt-0.5">{dl.note}</p>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
 
                 <VisitorSignInPanel
                   visitorLogs={visitorLogs}
@@ -4739,6 +5293,39 @@ export default function App() {
               </div>
             )}
 
+            {activeTab === "bookings" && (
+              <BookingPatternsPanel
+                rooms={rooms}
+                childrenRoster={childrenRoster}
+                bookingPatterns={bookingPatterns}
+                isManagerOrDsl={isManagerOrDsl}
+                supabaseFetch={supabaseFetch}
+                onPatternsSaved={async (childId, res) => {
+                  const newPats = Array.isArray(res?.patterns) ? res.patterns : [];
+                  setBookingPatterns((prev) => [
+                    ...prev.filter((p) => p.child_id !== childId),
+                    ...newPats,
+                  ]);
+                  if (Array.isArray(res?.expected_days)) {
+                    setChildrenRoster((prev) =>
+                      prev.map((c) =>
+                        c.id === childId ? { ...c, expected_days: res.expected_days } : c
+                      )
+                    );
+                  }
+                }}
+                onRoomUpdated={(updatedRoom) => {
+                  if (updatedRoom?.id) {
+                    setRooms((prev) =>
+                      prev.map((r) => (r.id === updatedRoom.id ? { ...r, ...updatedRoom } : r))
+                    );
+                  }
+                }}
+                showToast={showToast}
+                formatError={formatError}
+              />
+            )}
+
             {activeTab === "outings" && (
               <OutingsPanel
                 childrenRoster={childrenRoster}
@@ -4769,7 +5356,7 @@ export default function App() {
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label htmlFor="itmp-child" className="block text-xs font-medium mb-1">Child *</label>
-                        <select id="itmp-child" required value={itmpForm.childId} onChange={(e) => setItmpForm({ ...itmpForm, childId: e.target.value, linkedIlpId: "" })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white">
+                        <select id="itmp-child" required value={itmpForm.childId} onChange={(e) => { setItmpForm({ ...itmpForm, childId: e.target.value, linkedIlpId: "" }); setItmpPhotoFile(null); setItmpPhotoError(""); }} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white">
                           <option value="">Select child...</option>
                           {childrenRoster.map((c) => <option key={c.id} value={c.id}>{c.first_name} {c.last_name}</option>)}
                         </select>
@@ -4805,6 +5392,44 @@ export default function App() {
                       <label htmlFor="itmp-barrier" className="block text-xs font-medium mb-1">Barrier to learning, if any</label>
                       <input id="itmp-barrier" value={itmpForm.barrierNote} onChange={(e) => setItmpForm({ ...itmpForm, barrierNote: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm" />
                     </div>
+                    {(() => {
+                      const obsChild = childrenRoster.find((c) => c.id === itmpForm.childId);
+                      const hasConsent = Boolean(obsChild?.photo_consent);
+                      return (
+                        <div className="rounded-xl border border-stone-200 bg-stone-50/70 p-3 space-y-1.5">
+                          <label htmlFor="itmp-photo" className="block text-xs font-semibold text-stone-800">
+                            Attach private photo (optional — respects UK GDPR photo consent)
+                          </label>
+                          {!obsChild ? (
+                            <p className="text-xs text-stone-500">Select a child first to check photo consent.</p>
+                          ) : !hasConsent ? (
+                            <p role="status" className="text-xs text-amber-950 bg-amber-50 border border-amber-300 rounded-lg px-2.5 py-1.5">
+                              Photo uploads locked for {obsChild.first_name} — no parent photo consent recorded on their profile.
+                            </p>
+                          ) : (
+                            <div className="space-y-1.5">
+                              <input
+                                id="itmp-photo"
+                                type="file"
+                                accept="image/jpeg,image/png,image/webp"
+                                onChange={(e) => {
+                                  const f = e.target.files?.[0] || null;
+                                  setItmpPhotoError(f ? validateUploadFile(f, "photo") : "");
+                                  setItmpPhotoFile(f);
+                                }}
+                                className="block w-full text-xs text-stone-700"
+                              />
+                              {itmpPhotoFile && (
+                                <p className="text-[11px] text-emerald-800">
+                                  Ready to upload privately: <strong>{itmpPhotoFile.name}</strong>
+                                </p>
+                              )}
+                            </div>
+                          )}
+                          {itmpPhotoError && <p className="text-xs text-red-700">{itmpPhotoError}</p>}
+                        </div>
+                      );
+                    })()}
                     {itmpForm.childId && ilpPlans.filter((p) => p.child_id === itmpForm.childId).length > 0 && (
                       <div>
                         <label htmlFor="itmp-ilp" className="block text-xs font-medium mb-1">One-click link to this child's active ILP target</label>
@@ -4857,6 +5482,16 @@ export default function App() {
                             {(o.respond || o.next_steps) && <p className="text-xs text-stone-700"><strong>Respond / Next steps:</strong> {o.respond || o.next_steps}</p>}
                             {o.reflect && <p className="text-xs text-stone-700"><strong>Reflect:</strong> {o.reflect}</p>}
                             {o.barrier_note && <p className="text-xs text-stone-700"><strong>Barrier:</strong> {o.barrier_note}</p>}
+                            {o.media_path && (
+                              <PrivateMediaPreview
+                                supabaseUrl={supabaseUrl}
+                                anonKey={supabaseAnonKey}
+                                accessToken={session?.accessToken}
+                                bucket="child-media"
+                                objectPath={o.media_path}
+                                label={o.evidence_attachment_label || "Observation photo"}
+                              />
+                            )}
                             <p className="text-xs text-stone-500">{o.practitioner ? `${o.practitioner} · ` : ""}{formatDateTimeUK(o.created_at)}</p>
                             <AmendmentTrail
                               recordLabel="observation"
@@ -5465,6 +6100,24 @@ export default function App() {
                           </p>
                         )}
                     </div>
+                    <div className="sm:col-span-2 lg:col-span-3 space-y-2.5">
+                      <label className="flex items-start gap-2 text-xs text-stone-800 cursor-pointer">
+                        <input
+                          id="acc-existing-injury"
+                          type="checkbox"
+                          className="mt-0.5"
+                          checked={Boolean(accForm.isExistingInjury)}
+                          onChange={(e) => setAccForm({ ...accForm, isExistingInjury: e.target.checked })}
+                        />
+                        <span>
+                          <strong>Existing injury observed on arrival (from home)</strong> — log with body map and agree with parent/carer
+                        </span>
+                      </label>
+                      <BodyMapEditor
+                        marks={accForm.bodyMapMarks || []}
+                        onChange={(nextMarks) => setAccForm({ ...accForm, bodyMapMarks: nextMarks })}
+                      />
+                    </div>
                     {accError && <p className="sm:col-span-2 lg:col-span-3 text-sm text-red-700">{accError}</p>}
                     <div className="sm:col-span-2 lg:col-span-3">
                       <button type="submit" disabled={accBusy} className="min-h-[44px] px-5 rounded-lg bg-[#0B5D44] text-white text-sm font-medium">
@@ -5742,6 +6395,14 @@ export default function App() {
                                     </div>
                                   </form>
                                 )}
+                                {a.is_existing_injury && (
+                                  <span className="inline-block px-2 py-0.5 rounded-full bg-sky-100 text-sky-900 font-semibold text-[11px]">
+                                    Existing injury (from home)
+                                  </span>
+                                )}
+                                {Array.isArray(a.body_map_marks) && a.body_map_marks.length > 0 && (
+                                  <BodyMapEditor marks={a.body_map_marks} readOnly compact />
+                                )}
                                 <AmendmentTrail
                                   recordLabel="accident"
                                   amendments={a.amendments}
@@ -5914,6 +6575,23 @@ export default function App() {
                       <option value="Family foods (choking-safe prep)">Family foods (choking-safe prep)</option>
                     </select>
                   </div>
+                  <div className="rounded-xl border border-stone-200 bg-stone-50/70 p-3">
+                    <label className="flex items-start gap-2.5 text-sm text-stone-800 cursor-pointer">
+                      <input
+                        id="enrol-photo-consent"
+                        type="checkbox"
+                        checked={Boolean(enrolForm.photoConsent)}
+                        onChange={(e) => setEnrolForm({ ...enrolForm, photoConsent: e.target.checked })}
+                        className="mt-1"
+                      />
+                      <span>
+                        <strong>Parent / carer photo consent agreed (UK GDPR)</strong>
+                        <span className="block text-xs text-stone-600 mt-0.5">
+                          Leave unticked if not yet agreed. Staff cannot upload observation photos until consent is recorded.
+                        </span>
+                      </span>
+                    </label>
+                  </div>
                   <ChildContactsFields
                     value={enrolContacts}
                     onChange={setEnrolContacts}
@@ -5988,6 +6666,9 @@ export default function App() {
                   profile={profile}
                   isManagerOrDsl={isManagerOrDsl}
                   supabaseFetch={supabaseFetch}
+                  supabaseUrl={supabaseUrl}
+                  supabaseAnonKey={supabaseAnonKey}
+                  accessToken={session?.accessToken}
                   appendAudit={appendAudit}
                   showToast={showToast}
                   formatError={formatError}
@@ -6561,7 +7242,18 @@ export default function App() {
                         childrenRoster={childrenRoster}
                         profile={profile}
                         supabaseFetch={supabaseFetch}
-                        onCreated={(row) => setInvoices((prev) => [row, ...prev])}
+                        onCreated={(row) => {
+                          setInvoices((prev) => [row, ...prev]);
+                          if (row?.child_id) {
+                            queueChildLinkedParentEmails(row.child_id, {
+                              eventType: "invoice_issued",
+                              subject: `New nursery invoice ${row.invoice_number || ""}`.trim(),
+                              bodyText: `A new invoice (${row.invoice_number || "Invoice"}) for ${row.family_label || "your family"} (${row.billing_period || "current period"}) — total £${Number(row.total_amount ?? row.amount ?? 0).toFixed(2)} — has been issued by ${settingInfo?.name || "your nursery"}.`,
+                              relatedTable: "invoices",
+                              relatedId: row.id,
+                            });
+                          }
+                        }}
                         appendAudit={appendAudit}
                         showToast={showToast}
                         formatError={formatError}
@@ -7143,6 +7835,21 @@ export default function App() {
         </div>
       )}
 
+      <AlertsCentreModal
+        open={showAlertsCentre}
+        onClose={() => setShowAlertsCentre(false)}
+        alerts={liveSettingAlerts}
+        emailOutbox={emailOutbox}
+        settingInfo={settingInfo}
+        profile={profile}
+        sessionEmail={session?.email || ""}
+        isManagerOrDsl={isManagerOrDsl}
+        supabaseFetch={supabaseFetch}
+        onRefreshAlerts={refreshAlertsAndOutbox}
+        onSettingUpdated={(updated) => setSettingInfo((prev) => ({ ...(prev || {}), ...updated }))}
+        showToast={showToast}
+        formatError={formatError}
+      />
       {showPrivacyNotice && <PrivacyNoticeModal onClose={() => setShowPrivacyNotice(false)} />}
       {toastView}
     </div>

@@ -1,0 +1,9 @@
+{
+  "name": "Sapling by AP Care",
+  "short_name": "Sapling",
+  "description": "UK early-years operations, safeguarding, and EYFS 2026 compliance platform.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAF8F5",
+  "theme_color": "#0B5D44"
+}

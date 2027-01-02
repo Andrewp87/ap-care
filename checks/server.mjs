@@ -21,22 +21,22 @@ export const ROLES = {
 const data = {
   settings: [{ id: S, name: "Sample Nursery", regulator_urn: "EY000000", sleep_check_interval_minutes: 10, dsl_name: "Dana Lead" }],
   rooms: [
-    { id: "r1", name: "Acorns", age_band: "under2", target_ratio: 3 },
-    { id: "r2", name: "Oaks", age_band: "age3plus", target_ratio: 8 },
+    { id: "r1", name: "Acorns", age_band: "under2", target_ratio: 3, max_capacity: 9 },
+    { id: "r2", name: "Oaks", age_band: "age3plus", target_ratio: 8, max_capacity: 16 },
   ],
   children: [
     {
       id: "c1", first_name: "Ann", last_name: "Sample", date_of_birth: "2025-06-01", room_id: "r1", key_person_id: "p1", key_person_name: "Pat Sample", allergies: "Peanut (severe)",
       weaning_stage: "Mashed & soft finger foods", guardian_name: "Mum Sample", guardian_phone: "07700900000", lives_with: "Both parents",
-      authorised_collectors: ["Mum Sample"], expected_days: ["Mon"], archived: false,
+      authorised_collectors: ["Mum Sample"], expected_days: ["Mon"], photo_consent: true, archived: false,
       parents_details: [{ name: "Mum Sample", phone: "07700900000", address: "1 Sample Road", parental_responsibility: true }],
       other_pr_contacts: [{ name: "Dad Sample", relationship: "Father", phone: "07700900001", address: "2 Sample Road" }],
       emergency_contacts: [{ name: "Gran", phone: "07700900002", relationship: "Gran", priority: 1 }, { name: "Dad", phone: "07700900001", priority: 2 }],
       authorised_collectors_structured: [{ name: "Mum Sample", relationship: "Mother", phone: "07700900000" }],
     },
-    { id: "c2", first_name: "Ben", last_name: "Sample", date_of_birth: "2025-05-01", room_id: "r1", allergies: "No known allergies", archived: false },
-    { id: "c3", first_name: "Cal", last_name: "Sample", date_of_birth: "2022-05-01", room_id: "r2", allergies: "No known allergies", archived: false },
-    { id: "c-arch", first_name: "Dan", last_name: "Archived", date_of_birth: "2023-04-01", room_id: "r2", allergies: "No known allergies", archived: true },
+    { id: "c2", first_name: "Ben", last_name: "Sample", date_of_birth: "2025-05-01", room_id: "r1", allergies: "No known allergies", photo_consent: false, archived: false },
+    { id: "c3", first_name: "Cal", last_name: "Sample", date_of_birth: "2022-05-01", room_id: "r2", allergies: "No known allergies", photo_consent: false, archived: false },
+    { id: "c-arch", first_name: "Dan", last_name: "Archived", date_of_birth: "2023-04-01", room_id: "r2", allergies: "No known allergies", photo_consent: false, archived: true },
   ],
   child_attendance: [
     { id: "a1", child_id: "c1", room_id: "r1", signed_in_at: at(), signed_out_at: null },
@@ -112,6 +112,12 @@ const data = {
   support_access_grants: [],
   choking_incidents: [],
   physical_interventions: [],
+  email_outbox: [],
+  alert_acknowledgements: [],
+  child_booking_patterns: [
+    { id: "bp1", child_id: "c1", day_of_week: 1, session_type: "full_day", start_time: "08:00", end_time: "18:00", effective_from: "2026-09-01", funded_hours_flag: false, is_active: true },
+  ],
+  daily_logs: [],
   roll_calls: [],
   roll_call_entries: [],
 };
@@ -268,10 +274,11 @@ export function startServer(port, options = {}) {
       if (url.pathname === "/api/rest/v1/rpc/get_parent_portal") {
         const ofAnn = (rows) => rows.filter((r) => r.child_id === "c1");
         return json(200, {
-          children: data.children.filter((r) => r.id === "c1"),
-          attendance: ofAnn(data.child_attendance).filter((r) => !r.signed_out_at),
-          observations: ofAnn(data.child_observations).filter((r) => !r.flag_for_discussion),
-          messages: ofAnn(data.messages),
+          children: store.children.filter((r) => r.id === "c1"),
+          attendance: ofAnn(store.child_attendance).filter((r) => !r.signed_out_at),
+          observations: ofAnn(store.child_observations).filter((r) => !r.flag_for_discussion),
+          messages: ofAnn(store.messages),
+          bookings: ofAnn(store.child_booking_patterns || []).filter((b) => b.is_active !== false),
         });
       }
       if (url.pathname === "/api/rest/v1/rpc/add_safeguarding_follow_up") {
@@ -761,6 +768,100 @@ export function startServer(port, options = {}) {
           store.physical_interventions = (store.physical_interventions || []).map((c) => (c.id === p.p_record_id ? updated : c));
         }
         return json(200, updated);
+      }
+      if (url.pathname.startsWith("/api/storage/v1/object/sign/")) {
+        return json(200, { signedURL: `/object/sign/mock-signed?token=ok` });
+      }
+      if (url.pathname.startsWith("/api/storage/v1/object/") && req.method === "POST") {
+        const rest = url.pathname.replace(/^\/api\/storage\/v1\/object\//, "");
+        return json(200, { Key: rest, Id: `obj-${Date.now()}` });
+      }
+      if (url.pathname === "/api/rest/v1/rpc/queue_email_notification") {
+        if (!["S", "D", "M", "M0", "F"].includes(authRole)) return json(403, { message: "Only staff can queue notifications." });
+        const p = JSON.parse(body || "{}");
+        const row = {
+          id: `mail-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          setting_id: S,
+          event_type: p.p_event_type || "expiry_reminder",
+          recipient_email: p.p_recipient_email,
+          recipient_name: p.p_recipient_name || null,
+          recipient_role: p.p_recipient_role || null,
+          subject: p.p_subject,
+          body_text: p.p_body_text,
+          status: "queued",
+          provider: "pending_setup",
+          created_at: at(),
+        };
+        if (options.stateful) store.email_outbox = [row, ...(store.email_outbox || [])];
+        return json(200, { ok: true, row });
+      }
+      if (url.pathname === "/api/rest/v1/rpc/acknowledge_alert") {
+        if (!["S", "D", "M", "M0", "F"].includes(authRole)) return json(403, { message: "Only staff can acknowledge alerts." });
+        const p = JSON.parse(body || "{}");
+        const row = {
+          id: `ack-${Date.now()}`,
+          setting_id: S,
+          alert_key: p.p_alert_key,
+          category: p.p_category || "compliance",
+          acknowledged_by_name: "Sample User",
+          acknowledged_at: at(),
+          snooze_until: "2099-01-01",
+          note: p.p_note || null,
+        };
+        if (options.stateful) store.alert_acknowledgements = [row, ...(store.alert_acknowledgements || [])];
+        return json(200, row);
+      }
+      if (url.pathname === "/api/rest/v1/rpc/update_setting_email_prefs") {
+        if (!["S", "D", "M", "M0"].includes(authRole)) return json(403, { message: "Managers only." });
+        const p = JSON.parse(body || "{}");
+        const updated = {
+          ...(store.settings[0] || { id: S }),
+          email_notifications_enabled: Boolean(p.p_enabled),
+          email_notify_accidents: Boolean(p.p_accidents),
+          email_notify_medications: Boolean(p.p_medications),
+          email_notify_invoices: Boolean(p.p_invoices),
+          email_notify_messages: Boolean(p.p_messages),
+          email_notify_expiries: Boolean(p.p_expiries),
+        };
+        if (options.stateful) store.settings[0] = updated;
+        return json(200, updated);
+      }
+      if (url.pathname === "/api/rest/v1/rpc/update_room_capacity") {
+        if (!["S", "D", "M", "M0"].includes(authRole)) return json(403, { message: "Managers only." });
+        const p = JSON.parse(body || "{}");
+        const rm = (store.rooms || []).find((r) => r.id === p.p_room_id);
+        const updated = { ...(rm || { id: p.p_room_id }), max_capacity: p.p_max_capacity };
+        if (options.stateful) store.rooms = store.rooms.map((r) => (r.id === p.p_room_id ? updated : r));
+        return json(200, updated);
+      }
+      if (url.pathname === "/api/rest/v1/rpc/save_child_weekly_pattern") {
+        if (!["S", "D", "M", "M0", "F"].includes(authRole)) return json(403, { message: "Staff only." });
+        const p = JSON.parse(body || "{}");
+        const dayNames = ["", "Mon", "Tue", "Wed", "Thu", "Fri"];
+        const sessions = Array.isArray(p.p_sessions) ? p.p_sessions : [];
+        const newRows = sessions.map((s, idx) => ({
+          id: `bp-${Date.now()}-${idx}`,
+          setting_id: S,
+          child_id: p.p_child_id,
+          day_of_week: Number(s.day_of_week),
+          session_type: s.session_type || "full_day",
+          start_time: s.start_time || "08:00",
+          end_time: s.end_time || "18:00",
+          effective_from: p.p_effective_from || "2026-10-14",
+          funded_hours_flag: Boolean(s.funded_hours_flag),
+          is_active: true,
+        }));
+        const expectedDays = [...new Set(newRows.map((r) => dayNames[r.day_of_week]).filter(Boolean))];
+        if (options.stateful) {
+          store.child_booking_patterns = [
+            ...(store.child_booking_patterns || []).filter((r) => r.child_id !== p.p_child_id),
+            ...newRows,
+          ];
+          store.children = store.children.map((c) =>
+            c.id === p.p_child_id ? { ...c, expected_days: expectedDays } : c
+          );
+        }
+        return json(200, { ok: true, expected_days: expectedDays, patterns: newRows });
       }
       if (url.pathname.startsWith("/api/rest/v1/")) {
         const table = url.pathname.split("/").pop();

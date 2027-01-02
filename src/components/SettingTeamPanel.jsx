@@ -170,13 +170,33 @@ export default function SettingTeamPanel({
       });
       if (created && created.id) {
         setInvitations((prev) => [created, ...prev]);
+        // Non-blocking: queue invite email in Email Outbox (ready for Resend/domain sender)
+        const inviteUrl =
+          typeof window !== "undefined" && created.token
+            ? `${window.location.origin}/?invite=${encodeURIComponent(created.token)}`
+            : "";
+        supabaseFetch("/rest/v1/rpc/queue_email_notification", {
+          method: "POST",
+          body: JSON.stringify({
+            p_event_type: "invite",
+            p_recipient_email: inviteForm.email.trim().toLowerCase(),
+            p_recipient_name: inviteForm.fullName.trim(),
+            p_recipient_role: inviteForm.role,
+            p_subject: "You've been invited to Sapling by AP Care",
+            p_body_text: `Hello ${inviteForm.fullName.trim()},\n\nYou have been invited to join Sapling as ${ROLE_LABELS[inviteForm.role] || inviteForm.role}.${inviteUrl ? `\n\nOpen your invitation link: ${inviteUrl}` : ""}\n\nThis link expires in 7 days.`,
+            p_payload: { invite_id: created.id, role: inviteForm.role },
+            p_related_table: "setting_invitations",
+            p_related_id: String(created.id),
+            p_dedupe_key: `invite:${created.id}`,
+          }),
+        }).catch(() => {});
       } else {
         setReloadTick((n) => n + 1);
       }
       setInviteForm({ fullName: "", email: "", role: "floor_practitioner", childIds: [] });
       showToast?.(
         "success",
-        `Invitation link created for ${inviteForm.fullName.trim()}. Use "Copy invite link" to share it.`
+        `Invitation link created for ${inviteForm.fullName.trim()} (also queued in Email Outbox). Use "Copy invite link" to share it now.`
       );
     } catch (err) {
       console.error("Create invitation failed:", err);
