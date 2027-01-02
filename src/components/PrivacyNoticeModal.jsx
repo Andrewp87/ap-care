@@ -85,12 +85,42 @@ export default function PrivacyNoticeModal({ onClose }) {
         <section className="space-y-1">
           <h3 className="text-sm font-semibold text-stone-900">6. Your data protection rights</h3>
           <p className="text-xs text-stone-700">
-            <strong>[PLACEHOLDER: Explain how parents and staff can exercise access, rectification, erasure/restriction rights, withdraw consent, contact the Data Protection Lead, or raise a complaint with the Information Commissioner&apos;s Office (ICO).]</strong>
+            <strong>[PLACEHOLDER: Explain how parents and staff can exercise access, rectification, erasure/restriction rights, and withdraw consent where applicable.]</strong>
           </p>
         </section>
 
+        <section className="space-y-1.5 rounded-xl border border-stone-200 bg-stone-50 p-3">
+          <h3 className="text-sm font-semibold text-stone-900">7. Data protection complaints process</h3>
+          <p className="text-xs text-stone-700">
+            If you have a concern or complaint about how personal data is handled:
+          </p>
+          <ol className="list-decimal pl-5 space-y-1 text-xs text-stone-700">
+            <li>
+              <strong>Contact our Data Protection Lead first:</strong>{" "}
+              <strong>[PLACEHOLDER: Dedicated data protection complaints email, telephone number, and postal address]</strong>.
+            </li>
+            <li>
+              <strong>Acknowledgement &amp; investigation:</strong> We will acknowledge your complaint within{" "}
+              <strong>[PLACEHOLDER: e.g. 5 working days]</strong> and provide a written response within{" "}
+              <strong>[PLACEHOLDER: e.g. 30 calendar days / 1 month]</strong> without undue delay.
+            </li>
+            <li>
+              <strong>Escalate to the ICO:</strong> If you remain unhappy with our response, you have the right to lodge a complaint with the UK Information Commissioner&apos;s Office (ICO) at{" "}
+              <a
+                href="https://ico.org.uk/make-a-complaint/"
+                target="_blank"
+                rel="noreferrer"
+                className="underline text-[#0B5D44]"
+              >
+                ico.org.uk/make-a-complaint
+              </a>{" "}
+              or by calling 0303 123 1113.
+            </li>
+          </ol>
+        </section>
+
         <section className="space-y-1">
-          <h3 className="text-sm font-semibold text-stone-900">7. Version &amp; review date</h3>
+          <h3 className="text-sm font-semibold text-stone-900">8. Version &amp; review date</h3>
           <p className="text-xs text-stone-700">
             Last reviewed: <strong>[PLACEHOLDER: Approval date and owner signature]</strong>
           </p>

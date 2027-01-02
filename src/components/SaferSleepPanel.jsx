@@ -205,13 +205,16 @@ export function analyzeSleepSession(
   };
 }
 
-const COT_PRESETS = [
+const CLEAR_COT_PRESETS = [
   "Cot 1",
   "Cot 2",
   "Cot 3",
   "Cot 4",
   "Cot 5",
   "Cot 6",
+];
+
+const SLEEP_MAT_PRESETS = [
   "Sleep Mat 1",
   "Sleep Mat 2",
   "Sleep Mat 3",
@@ -219,6 +222,17 @@ const COT_PRESETS = [
   "Sleep Mat 5",
   "Sleep Mat 6",
 ];
+
+const COT_PRESETS = [...CLEAR_COT_PRESETS, ...SLEEP_MAT_PRESETS];
+
+const UNSAFE_BABY_SLEEP_RE =
+  /\b(mat|mats|sleep\s*mat|floor|bean\s*bag|sofa|couch|cushion|bouncer|pram|buggy|pushchair|car\s*seat|rocker)\b/i;
+const CLEAR_COT_RE = /\b(cot|crib|moses\s*basket)\b/i;
+
+export function isClearCotIdentifier(value) {
+  const clean = String(value || "").trim();
+  return Boolean(clean) && !UNSAFE_BABY_SLEEP_RE.test(clean) && CLEAR_COT_RE.test(clean);
+}
 
 const SLEEP_NOTE_CHIPS = [
   "Settled & calm",
@@ -238,6 +252,24 @@ function calculateAgeInMonths(dob) {
     (now.getMonth() - birth.getMonth());
   if (now.getDate() < birth.getDate()) months -= 1;
   return months;
+}
+
+export function isBaby12MonthsOrUnder(dob) {
+  if (!dob) return false;
+  const parts = String(dob).slice(0, 10).split("-").map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) {
+    const m = calculateAgeInMonths(dob);
+    return m !== null && m <= 12;
+  }
+  const [y, m, d] = parts;
+  const ukToday = new Intl.DateTimeFormat("en-CA", {
+    timeZone: ENGLAND_EYFS_2026.defaultTimezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+  const firstBirthday = new Date(Date.UTC(y + 1, m - 1, d)).toISOString().slice(0, 10);
+  return ukToday <= firstBirthday;
 }
 
 export default function SaferSleepPanel({
@@ -361,6 +393,21 @@ export default function SaferSleepPanel({
     if (typeof showToast === "function") showToast(tone, msg);
   };
 
+  const selectedStartChild = useMemo(
+    () => (childrenRoster || []).find((c) => c.id === startChildId) || null,
+    [childrenRoster, startChildId]
+  );
+  const selectedChildRequiresClearCot = Boolean(
+    selectedStartChild && isBaby12MonthsOrUnder(selectedStartChild.date_of_birth)
+  );
+  const availableSleepPresets = selectedChildRequiresClearCot ? CLEAR_COT_PRESETS : COT_PRESETS;
+
+  useEffect(() => {
+    if (selectedChildRequiresClearCot && SLEEP_MAT_PRESETS.includes(cotChoice)) {
+      setCotChoice(CLEAR_COT_PRESETS[0]);
+    }
+  }, [selectedChildRequiresClearCot, cotChoice]);
+
   const handleStartSleep = async (e) => {
     e.preventDefault();
     const resolvedCot = cotChoice === "__other__" ? customCot.trim() : cotChoice;
@@ -370,6 +417,13 @@ export default function SaferSleepPanel({
     }
     if (!resolvedCot) {
       notify("error", "Please select or enter a cot or sleep mat identifier.");
+      return;
+    }
+    if (selectedChildRequiresClearCot && !isClearCotIdentifier(resolvedCot)) {
+      notify(
+        "error",
+        "Babies 12 months and under must sleep in a clear cot — sleep mats are blocked (EYFS 2026 para 3.86)."
+      );
       return;
     }
     if (typeof supabaseFetch !== "function") return;
@@ -601,21 +655,23 @@ export default function SaferSleepPanel({
             onChange={(e) => setCotChoice(e.target.value)}
             className="min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white"
           >
-            {COT_PRESETS.map((cot) => (
+            {availableSleepPresets.map((cot) => (
               <option key={cot} value={cot}>
                 {cot}
               </option>
             ))}
-            <option value="__other__">Other cot / mat...</option>
+            <option value="__other__">
+              {selectedChildRequiresClearCot ? "Other clear cot..." : "Other cot / mat..."}
+            </option>
           </select>
 
           {cotChoice === "__other__" && (
             <input
               required
-              placeholder="Custom cot / mat ID *"
+              placeholder={selectedChildRequiresClearCot ? "Custom cot ID (e.g. Cot 7) *" : "Custom cot / mat ID *"}
               value={customCot}
               onChange={(e) => setCustomCot(e.target.value)}
-              className="w-40 min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm"
+              className="w-44 min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm"
             />
           )}
 
@@ -628,6 +684,13 @@ export default function SaferSleepPanel({
           </button>
         </form>
       </div>
+
+      {selectedChildRequiresClearCot && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
+          <strong>Clear cot required (EYFS 2026 para 3.86):</strong>{" "}
+          {selectedStartChild.first_name} {selectedStartChild.last_name} is 12 months or under. Sleep mats are blocked on screen and in the database.
+        </div>
+      )}
 
       {/* Prominent Live Overdue Alert Banner */}
       {overdueActiveCount > 0 && (

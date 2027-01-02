@@ -70,10 +70,6 @@ export default function ParentPortalShell({
   const [msgText, setMsgText] = useState("");
   const [msgBusy, setMsgBusy] = useState(false);
 
-  // Collection PIN rotation form
-  const [pin1, setPin1] = useState("");
-  const [pin2, setPin2] = useState("");
-  const [pinBusy, setPinBusy] = useState(false);
   const [portalView, setPortalView] = useState("child");
   const loadParentData = async () => {
     if (!session?.accessToken || !profile?.setting_id) {
@@ -220,41 +216,6 @@ export default function ParentPortalShell({
       }
     } finally {
       setMsgBusy(false);
-    }
-  };
-
-  const handleRotatePin = async (e) => {
-    e.preventDefault();
-    if (!selectedChildId) return;
-    if (!/^\d{4}$/.test(pin1) || pin1 !== pin2) {
-      if (typeof showToast === "function") {
-        showToast("error", "Enter matching 4-digit PINs.");
-      }
-      return;
-    }
-    setPinBusy(true);
-    try {
-      await supabaseFetch("/rest/v1/rpc/set_child_collection_pin", {
-        method: "POST",
-        body: JSON.stringify({ p_child_id: selectedChildId, p_pin: pin1 }),
-      });
-      setPin1("");
-      setPin2("");
-      if (typeof showToast === "function") {
-        showToast("success", "Collection PIN updated.");
-      }
-    } catch (err) {
-      console.error("Parent PIN update failed:", err);
-      if (typeof showToast === "function") {
-        showToast(
-          "error",
-          typeof formatError === "function"
-            ? formatError(err)
-            : "Could not update PIN."
-        );
-      }
-    } finally {
-      setPinBusy(false);
     }
   };
 
@@ -537,53 +498,13 @@ export default function ParentPortalShell({
                   </div>
                 </section>
 
-                <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
+                <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-2">
                   <h2 className="text-base font-semibold">
                     4-Digit Collection PIN
                   </h2>
-                  <form onSubmit={handleRotatePin} className="space-y-3">
-                    <div className="grid grid-cols-2 gap-3">
-                      <input
-                        name="collection-pin"
-                        type="text"
-                        inputMode="numeric"
-                        pattern="[0-9]{4}"
-                        maxLength={4}
-                        autoComplete="one-time-code"
-                        placeholder="New PIN"
-                        value={pin1}
-                        onChange={(e) =>
-                          setPin1(
-                            e.target.value.replace(/\D/g, "").slice(0, 4)
-                          )
-                        }
-                        className="pin-masked min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm"
-                      />
-                      <input
-                        name="collection-pin"
-                        type="text"
-                        inputMode="numeric"
-                        pattern="[0-9]{4}"
-                        maxLength={4}
-                        autoComplete="one-time-code"
-                        placeholder="Confirm PIN"
-                        value={pin2}
-                        onChange={(e) =>
-                          setPin2(
-                            e.target.value.replace(/\D/g, "").slice(0, 4)
-                          )
-                        }
-                        className="pin-masked min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm"
-                      />
-                    </div>
-                    <button
-                      type="submit"
-                      disabled={pinBusy}
-                      className="min-h-[44px] px-4 rounded-lg bg-[#0B5D44] text-white text-sm font-medium disabled:opacity-50"
-                    >
-                      {pinBusy ? "Updating..." : "Update Collection PIN"}
-                    </button>
-                  </form>
+                  <p className="text-xs text-stone-600">
+                    For family safety and to prevent changes without both parents&apos; knowledge, Collection PIN updates are managed exclusively by nursery Managers, the Designated Safeguarding Lead, or the Site Owner. Please message the nursery above or speak to the office if you need a new Collection PIN.
+                  </p>
                 </section>
               </div>
             </div>

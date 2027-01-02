@@ -61,6 +61,8 @@ import OutingsPanel from "./components/OutingsPanel";
 import SettingTeamPanel from "./components/SettingTeamPanel";
 import ExportsPanel from "./components/ExportsPanel";
 import SupportAccessPanel from "./components/SupportAccessPanel";
+import ChokingIncidentsPanel from "./components/ChokingIncidentsPanel";
+import PhysicalInterventionsPanel from "./components/PhysicalInterventionsPanel";
 import ChildContactsFields, {
   buildContactsPayload,
   createEmptyContactsState,
@@ -3604,8 +3606,16 @@ export default function App() {
       return;
     }
     const linkedParents = parentLinks.filter((pl) => String(pl.child_id) === String(msgForm.childId));
+    const isInternalOnly = linkedParents.length === 0 && Boolean(msgForm.isInternalNote);
     if (linkedParents.length > 0 && !msgForm.recipientUserId) {
       showToast("error", "Please choose which parent or carer should receive this reply.");
+      return;
+    }
+    if (linkedParents.length === 0 && !isInternalOnly) {
+      showToast(
+        "error",
+        "No parent account is linked to this child yet. Link a parent under Staff > Parent–Child Portal Links, or tick Save as internal nursery log note only."
+      );
       return;
     }
     setMsgBusy(true);
@@ -3619,14 +3629,15 @@ export default function App() {
           sender_id: profile.id,
           sender_name: profile.full_name || session?.email || "Setting Staff",
           sender_role: profile.role || "staff",
-          recipient_user_id: msgForm.recipientUserId || null,
+          recipient_user_id: isInternalOnly ? null : msgForm.recipientUserId || null,
+          is_internal_note: isInternalOnly,
           message_text: msgForm.text.trim(),
           created_at: new Date().toISOString(),
         }),
       });
       if (Array.isArray(created) && created[0]) setMessages((prev) => [created[0], ...prev]);
       msgDraft.clearDraft(INITIAL_MSG_FORM);
-      showToast("success", "Message sent.");
+      showToast("success", isInternalOnly ? "Internal nursery note saved." : "Message sent.");
     } catch (err) {
       console.error("Message failed:", err);
       showToast("error", formatError(err));
@@ -5442,7 +5453,7 @@ export default function App() {
                           onChange={(e) => setAccForm({ ...accForm, ofstedNotifiable: e.target.checked })}
                         />
                         <span>
-                          Serious accident, injury, or hospital treatment — flag for Ofsted notification (within 14 days, EYFS 2026 para 3.60)
+                          Serious accident, injury, or hospital treatment — flag for Ofsted notification (within 14 days, EYFS 2026 para 3.79)
                         </span>
                       </label>
                       {!accForm.ofstedNotifiable &&
@@ -5490,7 +5501,7 @@ export default function App() {
                         <div className="rounded-xl border-2 border-[#B42318] bg-red-50 p-3.5 space-y-2 text-xs">
                           <div>
                             <h3 className="text-sm font-semibold text-[#B42318]">
-                              Ofsted notification required ({pendingOfsted.length}) — EYFS 2026 para 3.60
+                              Ofsted notification required ({pendingOfsted.length}) — EYFS 2026 para 3.79
                             </h3>
                             <p className="text-red-900">
                               Serious accidents, injuries, or hospital treatment must be reported to Ofsted as soon as reasonably practicable and always within 14 days.
@@ -5744,6 +5755,26 @@ export default function App() {
                     />
                   );
                 })()}
+
+                <ChokingIncidentsPanel
+                  profile={profile}
+                  childrenRoster={childrenRoster}
+                  isManagerOrDsl={isManagerOrDsl}
+                  supabaseFetch={supabaseFetch}
+                  appendAudit={appendAudit}
+                  showToast={showToast}
+                  formatError={formatError}
+                />
+
+                <PhysicalInterventionsPanel
+                  profile={profile}
+                  childrenRoster={childrenRoster}
+                  isManagerOrDsl={isManagerOrDsl}
+                  supabaseFetch={supabaseFetch}
+                  appendAudit={appendAudit}
+                  showToast={showToast}
+                  formatError={formatError}
+                />
               </div>
             )}
 
@@ -6386,6 +6417,7 @@ export default function App() {
                             ...msgForm,
                             childId: nextChildId,
                             recipientUserId: linked.length === 1 ? linked[0].parent_user_id : "",
+                            isInternalNote: false,
                           });
                         }}
                         className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white"
@@ -6398,9 +6430,25 @@ export default function App() {
                       const linkedParents = parentLinks.filter((pl) => String(pl.child_id) === String(msgForm.childId));
                       if (linkedParents.length === 0) {
                         return (
-                          <p className="text-xs text-stone-500">
-                            No parent portal account is linked to this child yet — this message will be saved in the nursery log.
-                          </p>
+                          <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 space-y-2">
+                            <p className="font-semibold">
+                              No parent portal account is linked to this child yet.
+                            </p>
+                            <p>
+                              Messages cannot be delivered to a parent until a Manager or DSL links a parent account under <strong>Staff &rarr; Parent–Child Portal Links</strong>.
+                            </p>
+                            <label className="flex items-center gap-2 font-medium cursor-pointer">
+                              <input
+                                id="msg-internal-only"
+                                type="checkbox"
+                                checked={Boolean(msgForm.isInternalNote)}
+                                onChange={(e) =>
+                                  setMsgForm({ ...msgForm, isInternalNote: e.target.checked })
+                                }
+                              />
+                              Save as internal nursery log note only (no parent will receive this)
+                            </label>
+                          </div>
                         );
                       }
                       return (
@@ -6429,9 +6477,25 @@ export default function App() {
                       <label htmlFor="msg-text" className="block text-xs font-medium mb-1">Message *</label>
                       <textarea id="msg-text" rows={3} required value={msgForm.text} onChange={(e) => setMsgForm({ ...msgForm, text: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
                     </div>
-                    <button type="submit" disabled={msgBusy} className="min-h-[44px] px-4 rounded-lg bg-[#0B5D44] text-white text-sm font-medium">
-                      {msgBusy ? "Sending..." : "Send message"}
-                    </button>
+                    {(() => {
+                      const hasLinked = msgForm.childId
+                        ? parentLinks.some((pl) => String(pl.child_id) === String(msgForm.childId))
+                        : true;
+                      const blockedNoParent = Boolean(msgForm.childId && !hasLinked && !msgForm.isInternalNote);
+                      return (
+                        <button
+                          type="submit"
+                          disabled={msgBusy || blockedNoParent}
+                          className="min-h-[44px] px-4 rounded-lg bg-[#0B5D44] text-white text-sm font-medium disabled:opacity-50"
+                        >
+                          {msgBusy
+                            ? "Sending..."
+                            : !hasLinked && msgForm.isInternalNote
+                            ? "Save internal note"
+                            : "Send message"}
+                        </button>
+                      );
+                    })()}
                   </form>
 
                   <PagedHistoryPanel
@@ -6457,7 +6521,11 @@ export default function App() {
                               <div className="flex flex-wrap justify-between gap-2">
                                 <span className="font-semibold text-stone-900">
                                   {m.sender_name} {ch ? `→ ${ch.first_name} ${ch.last_name}` : ""}
-                                  {m.recipient_name ? (
+                                  {m.is_internal_note ? (
+                                    <span className="ml-1.5 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-medium text-[11px]">
+                                      Internal note (nursery only)
+                                    </span>
+                                  ) : m.recipient_name ? (
                                     <span className="ml-1.5 px-2 py-0.5 rounded-full bg-stone-100 text-stone-700 font-medium text-[11px]">
                                       Private to {m.recipient_name}
                                     </span>
