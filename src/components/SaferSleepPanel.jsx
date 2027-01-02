@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import PagedHistoryPanel from "./PagedHistoryPanel";
 
 // ============================================================================
 // AP Care — Phase 1.3: Safer Sleep Panel (Self-Contained Floor Component)
@@ -249,6 +250,10 @@ export default function SaferSleepPanel({
   sleepCheckIntervalMin = ENGLAND_EYFS_2026.thresholds.defaultSleepPolicyIntervalMinutes,
   profile = null,
   supabaseFetch = null,
+  supabaseUrl = "",
+  supabaseAnonKey = "",
+  accessToken = "",
+  fetchImpl = fetch,
   appendAudit = null,
   showToast = null,
   formatError = null,
@@ -723,18 +728,29 @@ export default function SaferSleepPanel({
         )}
       </div>
 
-      {/* Sleep Sessions History with Gap & Missed-Check Flags */}
-      <div className="border-t border-stone-200 pt-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-stone-900">
-            Recent Sleep Sessions &amp; Gap Audit ({sleepLogs.length})
-          </h3>
-          {flaggedHistoryCount > 0 && (
+      {/* Sleep Sessions History with Gap & Missed-Check Flags (Paged) */}
+      <PagedHistoryPanel
+        embedded={true}
+        title="Recent Sleep Sessions & Gap Audit"
+        table="sleep_logs"
+        settingId={profile?.setting_id}
+        orderColumn="started_at"
+        dateColumn="started_at"
+        pageSize={15}
+        refreshKey={`${sleepLogs.length}:${sleepLogs.filter((s) => s.ended_at).length}:${sleepChecks.length}:${sleepLogs[0]?.id || ""}`}
+        supabaseUrl={supabaseUrl}
+        supabaseAnonKey={supabaseAnonKey}
+        accessToken={accessToken}
+        fetchImpl={fetchImpl}
+        fallbackRows={sleepLogs}
+        emptyMessage="No sleep sessions recorded yet."
+        headerActions={
+          flaggedHistoryCount > 0 ? (
             <button
               type="button"
               onClick={() => setOnlyFlaggedHistory((v) => !v)}
               className={
-                "min-h-[38px] px-3 rounded-lg text-xs font-semibold border transition-colors " +
+                "min-h-[40px] px-3 rounded-lg text-xs font-semibold border transition-colors " +
                 (onlyFlaggedHistory
                   ? "bg-[#B42318] text-white border-[#B42318]"
                   : "bg-red-50 text-red-900 border-red-200 hover:bg-red-100")
@@ -744,153 +760,168 @@ export default function SaferSleepPanel({
                 ? `Showing flagged (${flaggedHistoryCount}) · Show all`
                 : `Filter flagged (${flaggedHistoryCount})`}
             </button>
-          )}
-        </div>
+          ) : null
+        }
+        renderContent={(pageRows) => {
+          const items = pageRows
+            .map((sl) => ({
+              log: sl,
+              analysis: analyzeSleepSession(
+                sl,
+                checksBySleepId[sl.id] || [],
+                sleepCheckIntervalMin,
+                nowMs
+              ),
+            }))
+            .filter((item) => (!onlyFlaggedHistory ? true : item.analysis.isFlagged));
 
-        {analyzedHistory.length === 0 ? (
-          <p className="text-xs text-stone-500">No sleep sessions match this filter.</p>
-        ) : (
-          <div className="space-y-2">
-            {analyzedHistory.slice(0, 15).map(({ log: sl, analysis }) => {
-              const isExpanded = expandedSleepId === sl.id;
-              return (
-                <div
-                  key={sl.id}
-                  className={
-                    "rounded-xl border p-3 text-xs space-y-2 " +
-                    (analysis.isFlagged
-                      ? "border-red-300 bg-red-50/40"
-                      : "border-stone-200 bg-white")
-                  }
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="space-y-1">
-                      <div>
-                        <span className="font-semibold text-stone-900">
-                          {sl.child_label || "Child"}
-                        </span>
-                        <span className="text-stone-500">
-                          {" "}
-                          · {sl.cot_identifier || "Cot"} · Started{" "}
-                          {formatSleepDateTimeUK(sl.started_at || sl.created_at)}
-                        </span>
-                        {sl.ended_at && (
+          if (items.length === 0) {
+            return <p className="text-xs text-stone-500">No sleep sessions on this page match this filter.</p>;
+          }
+
+          return (
+            <div className="space-y-2">
+              {items.map(({ log: sl, analysis }) => {
+                const isExpanded = expandedSleepId === sl.id;
+                return (
+                  <div
+                    key={sl.id}
+                    className={
+                      "rounded-xl border p-3 text-xs space-y-2 " +
+                      (analysis.isFlagged
+                        ? "border-red-300 bg-red-50/40"
+                        : "border-stone-200 bg-white")
+                    }
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="space-y-1">
+                        <div>
+                          <span className="font-semibold text-stone-900">
+                            {sl.child_label || "Child"}
+                          </span>
                           <span className="text-stone-500">
                             {" "}
-                            · Ended {formatSleepTimeUK(sl.ended_at)} ({analysis.totalDurationMinutes}m)
+                            · {sl.cot_identifier || "Cot"} · Started{" "}
+                            {formatSleepDateTimeUK(sl.started_at || sl.created_at)}
                           </span>
-                        )}
+                          {sl.ended_at && (
+                            <span className="text-stone-500">
+                              {" "}
+                              · Ended {formatSleepTimeUK(sl.ended_at)} ({analysis.totalDurationMinutes}m)
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="px-2 py-0.5 rounded-full bg-stone-100 text-stone-700">
+                            Policy: {analysis.intervalMinutes}m
+                          </span>
+
+                          {analysis.usingCurrentPolicyFallback && (
+                            <span className="px-2 py-0.5 rounded-full bg-sky-100 text-sky-900 font-medium">
+                              Using current policy interval
+                            </span>
+                          )}
+
+                          {analysis.noChecksRecorded ? (
+                            <span className="px-2 py-0.5 rounded-full bg-[#B42318] text-white font-semibold">
+                              No checks recorded ({analysis.totalDurationMinutes}m sleep)
+                            </span>
+                          ) : analysis.missedIntervalsCount > 0 ? (
+                            <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-900 border border-red-300 font-semibold">
+                              Missed checks: {analysis.missedIntervalsCount} · Longest gap:{" "}
+                              {analysis.longestGapMinutes}m
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 font-medium">
+                              Within policy (longest gap {analysis.longestGapMinutes}m)
+                            </span>
+                          )}
+                        </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="px-2 py-0.5 rounded-full bg-stone-100 text-stone-700">
-                          Policy: {analysis.intervalMinutes}m
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span
+                          className={
+                            "px-2 py-0.5 rounded-full font-medium " +
+                            (analysis.isActive
+                              ? "bg-amber-100 text-amber-900"
+                              : "bg-stone-100 text-stone-700")
+                          }
+                        >
+                          {analysis.isActive ? "Asleep" : "Completed"}
                         </span>
-
-                        {analysis.usingCurrentPolicyFallback && (
-                          <span className="px-2 py-0.5 rounded-full bg-sky-100 text-sky-900 font-medium">
-                            Using current policy interval
-                          </span>
-                        )}
-
-                        {analysis.noChecksRecorded ? (
-                          <span className="px-2 py-0.5 rounded-full bg-[#B42318] text-white font-semibold">
-                            No checks recorded ({analysis.totalDurationMinutes}m sleep)
-                          </span>
-                        ) : analysis.missedIntervalsCount > 0 ? (
-                          <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-900 border border-red-300 font-semibold">
-                            Missed checks: {analysis.missedIntervalsCount} · Longest gap:{" "}
-                            {analysis.longestGapMinutes}m
-                          </span>
-                        ) : (
-                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 font-medium">
-                            Within policy (longest gap {analysis.longestGapMinutes}m)
-                          </span>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => setExpandedSleepId(isExpanded ? null : sl.id)}
+                          className="min-h-[36px] px-2 text-[#0B5D44] font-semibold underline"
+                        >
+                          {isExpanded ? "Hide" : `Checks (${analysis.checkCount})`}
+                        </button>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span
-                        className={
-                          "px-2 py-0.5 rounded-full font-medium " +
-                          (analysis.isActive
-                            ? "bg-amber-100 text-amber-900"
-                            : "bg-stone-100 text-stone-700")
-                        }
-                      >
-                        {analysis.isActive ? "Asleep" : "Completed"}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setExpandedSleepId(isExpanded ? null : sl.id)}
-                        className="min-h-[36px] px-2 text-[#0B5D44] font-semibold underline"
-                      >
-                        {isExpanded ? "Hide" : `Checks (${analysis.checkCount})`}
-                      </button>
-                    </div>
-                  </div>
-
-                  {isExpanded && (
-                    <div className="border-t border-stone-200 pt-2 space-y-1.5">
-                      {analysis.sortedChecks.length === 0 ? (
-                        <p className="text-stone-600">
-                          {analysis.noChecksRecorded
-                            ? `No checks were recorded during this ${analysis.totalDurationMinutes}-minute sleep (policy: every ${analysis.intervalMinutes}m).`
-                            : `No checks needed — session lasted ${analysis.totalDurationMinutes}m (within ${analysis.intervalMinutes}m policy).`}
-                        </p>
-                      ) : (
-                        <>
-                          {analysis.sortedChecks.map((chk) => (
-                            <div
-                              key={chk.id}
-                              className={
-                                "rounded-lg p-2 flex flex-wrap items-center justify-between gap-2 " +
-                                (chk.wasGapMissed
-                                  ? "bg-red-100/70 border border-red-200 text-red-950"
-                                  : "bg-stone-50 text-stone-800")
-                              }
-                            >
-                              <span>
-                                <strong>{formatSleepDateTimeUK(chk.checked_at)}</strong> ·{" "}
-                                {chk.position} · Breathing{" "}
-                                {chk.breathing_normal ? "normal" : "CONCERN"}
-                                {chk.adult_in_room_confirmed ? " · Adult in room ✓" : ""}
-                                {chk.cot_empty_confirmed ? " · Clear cot ✓" : ""}
-                                {chk.notes ? ` · ${chk.notes}` : ""}
-                              </span>
-                              <span
+                    {isExpanded && (
+                      <div className="border-t border-stone-200 pt-2 space-y-1.5">
+                        {analysis.sortedChecks.length === 0 ? (
+                          <p className="text-stone-600">
+                            {analysis.noChecksRecorded
+                              ? `No checks were recorded during this ${analysis.totalDurationMinutes}-minute sleep (policy: every ${analysis.intervalMinutes}m).`
+                              : `No checks needed — session lasted ${analysis.totalDurationMinutes}m (within ${analysis.intervalMinutes}m policy).`}
+                          </p>
+                        ) : (
+                          <>
+                            {analysis.sortedChecks.map((chk) => (
+                              <div
+                                key={chk.id}
                                 className={
-                                  "font-semibold " +
-                                  (chk.wasGapMissed ? "text-[#B42318]" : "text-stone-500")
+                                  "rounded-lg p-2 flex flex-wrap items-center justify-between gap-2 " +
+                                  (chk.wasGapMissed
+                                    ? "bg-red-100/70 border border-red-200 text-red-950"
+                                    : "bg-stone-50 text-stone-800")
                                 }
                               >
-                                +{chk.gapFromPreviousMinutes}m gap
-                                {chk.wasGapMissed ? " (OVER POLICY)" : ""}
-                              </span>
-                            </div>
-                          ))}
-                          {!analysis.isActive && analysis.gaps.length > 0 && (
-                            <p className="text-[11px] text-stone-500 pt-0.5">
-                              Final gap to wake-up:{" "}
-                              <strong>
-                                {analysis.gaps[analysis.gaps.length - 1].minutes}m
-                              </strong>
-                              {analysis.gaps[analysis.gaps.length - 1].isMissed
-                                ? " (over policy interval)"
-                                : " (within policy)"}
-                            </p>
-                          )}
-                        </>
-                      )}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+                                <span>
+                                  <strong>{formatSleepDateTimeUK(chk.checked_at)}</strong> ·{" "}
+                                  {chk.position} · Breathing{" "}
+                                  {chk.breathing_normal ? "normal" : "CONCERN"}
+                                  {chk.adult_in_room_confirmed ? " · Adult in room ✓" : ""}
+                                  {chk.cot_empty_confirmed ? " · Clear cot ✓" : ""}
+                                  {chk.notes ? ` · ${chk.notes}` : ""}
+                                </span>
+                                <span
+                                  className={
+                                    "font-semibold " +
+                                    (chk.wasGapMissed ? "text-[#B42318]" : "text-stone-500")
+                                  }
+                                >
+                                  +{chk.gapFromPreviousMinutes}m gap
+                                  {chk.wasGapMissed ? " (OVER POLICY)" : ""}
+                                </span>
+                              </div>
+                            ))}
+                            {!analysis.isActive && analysis.gaps.length > 0 && (
+                              <p className="text-[11px] text-stone-500 pt-0.5">
+                                Final gap to wake-up:{" "}
+                                <strong>
+                                  {analysis.gaps[analysis.gaps.length - 1].minutes}m
+                                </strong>
+                                {analysis.gaps[analysis.gaps.length - 1].isMissed
+                                  ? " (over policy interval)"
+                                  : " (within policy)"}
+                              </p>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          );
+        }}
+      />
 
       {/* Log Safer Sleep Check Modal (Quick-Tap Chips + Optional Note) */}
       {checkTarget && (() => {

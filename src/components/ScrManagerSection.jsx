@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 
 // ============================================================================
 // AP Care — Phase 1.1: Staff on the Floor & Single Central Record (SCR)
@@ -291,6 +291,8 @@ export default function ScrManagerSection({
     if (typeof onStaffSignOut === "function") onStaffSignOut(attRow, staffName);
   };
 
+  const editFormRef = useRef(null);
+
   const handleEditClick = (st) => {
     setEditingScrId(st.id);
     setConfirmArchiveId(null);
@@ -316,6 +318,15 @@ export default function ScrManagerSection({
       referencesVerified: Boolean(st.references_verified),
       supervisedOnly: Boolean(st.supervised_only),
     });
+    if (typeof window !== "undefined") {
+      window.requestAnimationFrame(() => {
+        editFormRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+        const nameInput = editFormRef.current?.querySelector("#scr-name");
+        if (nameInput && typeof nameInput.focus === "function") {
+          nameInput.focus({ preventScroll: true });
+        }
+      });
+    }
   };
 
   const handleCancelEdit = () => {
@@ -607,33 +618,27 @@ export default function ScrManagerSection({
             </div>
           </div>
 
-          {/* SCR Table */}
+          {/* SCR Table (tablet/desktop) & Stacked Cards (phones) */}
           {visibleScrRows.length === 0 ? (
             <p className="text-sm text-stone-500">
               No active SCR entries yet. Use the form below to add your first staff member.
             </p>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead>
-                  <tr className="border-b border-stone-200 text-stone-500">
-                    <th className="py-2 pr-3 font-medium">Staff &amp; Start Date</th>
-                    <th className="py-2 pr-3 font-medium">Job Role</th>
-                    <th className="py-2 pr-3 font-medium">DBS Check</th>
-                    <th className="py-2 pr-3 font-medium">Qualification</th>
-                    <th className="py-2 pr-3 font-medium">PFA Certificate</th>
-                    <th className="py-2 pr-3 font-medium">Safeguarding</th>
-                    <th className="py-2 font-medium">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-stone-100">
-                  {visibleScrRows.map((st) => {
-                    const pfaInfo = getPfaStatusInfo(st.pfa_expiry_date, st.pfa_expiry);
-                    const isConfirming = confirmArchiveId === st.id;
-                    return (
-                      <tr key={st.id} className={st.archived ? "bg-stone-50 opacity-70" : ""}>
-                        <td className="py-2.5 pr-3">
-                          <div className="font-semibold text-stone-900">
+            <>
+              <div className="md:hidden space-y-3" data-testid="scr-phone-cards">
+                {visibleScrRows.map((st) => {
+                  const pfaInfo = getPfaStatusInfo(st.pfa_expiry_date, st.pfa_expiry);
+                  const isConfirming = confirmArchiveId === st.id;
+                  return (
+                    <article
+                      key={`card-${st.id}`}
+                      className={`rounded-xl border border-stone-200 p-3.5 space-y-2.5 text-xs ${
+                        st.archived ? "bg-stone-50 opacity-75" : "bg-white"
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold text-stone-900">
                             {st.staff_name}
                             {st.archived && (
                               <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-stone-200 text-stone-700">
@@ -641,96 +646,219 @@ export default function ScrManagerSection({
                               </span>
                             )}
                           </div>
-                          <div className="text-stone-500">
+                          <div className="text-stone-600">{st.staff_role}</div>
+                          <div className="text-stone-500 mt-0.5">
                             Started: {formatDateUK(st.start_date)}
                           </div>
-                        </td>
-                        <td className="py-2.5 pr-3 text-stone-700">
-                          <div>{st.staff_role}</div>
-                          {st.supervised_only && (
-                            <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-950 text-[11px] font-medium">
-                              Supervised only
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-2.5 pr-3 text-stone-700">
-                          <div className="font-mono">{st.vetting_ref || "—"}</div>
-                          <div className="text-stone-500">
-                            {st.dbs_check_date ? formatDateUK(st.dbs_check_date) : "Date not set"}
-                            {st.dbs_obtained_by ? ` · ${st.dbs_obtained_by}` : ""}
-                          </div>
-                        </td>
-                        <td className="py-2.5 pr-3 text-stone-700">
-                          {st.qualification_level || "—"}
-                          {st.has_qts_eyps_eyts ? " (QTS/EYPS/EYTS)" : ""}
-                        </td>
-                        <td className="py-2.5 pr-3">
-                          <span
-                            className={`inline-block px-2 py-0.5 rounded-full border text-[11px] font-medium ${pfaInfo.tone}`}
-                          >
-                            {pfaInfo.label}
+                        </div>
+                        <span
+                          className={`shrink-0 inline-block px-2 py-0.5 rounded-full border text-[11px] font-medium ${pfaInfo.tone}`}
+                        >
+                          {pfaInfo.label}
+                        </span>
+                      </div>
+
+                      {st.supervised_only && (
+                        <div>
+                          <span className="inline-block px-1.5 py-0.5 rounded bg-amber-100 text-amber-950 text-[11px] font-medium">
+                            Supervised only
                           </span>
-                          {st.pfa_issue_date && (
-                            <div className="text-stone-500 mt-0.5">
-                              Cert: {formatDateUK(st.pfa_issue_date)}
+                        </div>
+                      )}
+
+                      <dl className="grid grid-cols-1 gap-1.5 border-t border-stone-100 pt-2 text-stone-700">
+                        <div className="flex justify-between gap-2">
+                          <dt className="text-stone-500">DBS check</dt>
+                          <dd className="text-right">
+                            <span className="font-mono">{st.vetting_ref || "—"}</span>
+                            <div className="text-stone-500">
+                              {st.dbs_check_date ? formatDateUK(st.dbs_check_date) : "Date not set"}
+                              {st.dbs_obtained_by ? ` · ${st.dbs_obtained_by}` : ""}
                             </div>
-                          )}
-                        </td>
-                        <td className="py-2.5 pr-3 text-stone-700">
-                          <div>Trained: {formatDateUK(st.sg_training_date)}</div>
-                          {st.sg_expiry && (
-                            <div className="text-stone-500">Exp: {formatDateUK(st.sg_expiry)}</div>
-                          )}
-                        </td>
-                        <td className="py-2.5 whitespace-nowrap">
-                          <div className="flex flex-wrap items-center gap-2">
+                          </dd>
+                        </div>
+                        <div className="flex justify-between gap-2">
+                          <dt className="text-stone-500">Qualification</dt>
+                          <dd className="text-right">
+                            {st.qualification_level || "—"}
+                            {st.has_qts_eyps_eyts ? " (QTS/EYPS/EYTS)" : ""}
+                          </dd>
+                        </div>
+                        {st.pfa_issue_date && (
+                          <div className="flex justify-between gap-2">
+                            <dt className="text-stone-500">PFA certificate</dt>
+                            <dd className="text-right">Cert: {formatDateUK(st.pfa_issue_date)}</dd>
+                          </div>
+                        )}
+                        <div className="flex justify-between gap-2">
+                          <dt className="text-stone-500">Safeguarding</dt>
+                          <dd className="text-right">
+                            Trained: {formatDateUK(st.sg_training_date)}
+                            {st.sg_expiry ? ` · Exp: ${formatDateUK(st.sg_expiry)}` : ""}
+                          </dd>
+                        </div>
+                      </dl>
+
+                      <div className="flex flex-wrap items-center gap-2 border-t border-stone-100 pt-2.5">
+                        <button
+                          type="button"
+                          onClick={() => handleEditClick(st)}
+                          className="flex-1 min-h-[44px] px-3 rounded-lg border border-stone-300 text-xs font-medium text-[#0B5D44] hover:bg-stone-50"
+                        >
+                          Edit
+                        </button>
+                        {!isConfirming ? (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmArchiveId(st.id)}
+                            className="flex-1 min-h-[44px] px-3 rounded-lg border border-stone-300 text-xs font-medium text-stone-700 hover:bg-stone-50"
+                          >
+                            {st.archived ? "Restore" : "Archive"}
+                          </button>
+                        ) : (
+                          <div className="flex flex-1 items-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() => handleEditClick(st)}
-                              className="min-h-[44px] px-3 rounded-lg border border-stone-300 text-xs font-medium text-[#0B5D44] hover:bg-stone-50"
+                              onClick={() => handleToggleArchive(st)}
+                              className="flex-1 min-h-[44px] px-3 rounded-lg bg-[#B42318] text-white text-xs font-medium"
                             >
-                              Edit
+                              Confirm {st.archived ? "restore" : "archive"}
                             </button>
-                            {!isConfirming ? (
-                              <button
-                                type="button"
-                                onClick={() => setConfirmArchiveId(st.id)}
-                                className="min-h-[44px] px-3 rounded-lg border border-stone-300 text-xs font-medium text-stone-700 hover:bg-stone-50"
-                              >
-                                {st.archived ? "Restore" : "Archive"}
-                              </button>
-                            ) : (
-                              <div className="flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => handleToggleArchive(st)}
-                                  className="min-h-[44px] px-3 rounded-lg bg-[#B42318] text-white text-xs font-medium"
-                                >
-                                  Confirm {st.archived ? "restore" : "archive"}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmArchiveId(null)}
-                                  className="min-h-[44px] px-2.5 rounded-lg border border-stone-300 text-xs"
-                                >
-                                  Cancel
-                                </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmArchiveId(null)}
+                              className="min-h-[44px] px-2.5 rounded-lg border border-stone-300 text-xs"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="border-b border-stone-200 text-stone-500">
+                      <th className="py-2 pr-3 font-medium">Staff &amp; Start Date</th>
+                      <th className="py-2 pr-3 font-medium">Job Role</th>
+                      <th className="py-2 pr-3 font-medium">DBS Check</th>
+                      <th className="py-2 pr-3 font-medium">Qualification</th>
+                      <th className="py-2 pr-3 font-medium">PFA Certificate</th>
+                      <th className="py-2 pr-3 font-medium">Safeguarding</th>
+                      <th className="py-2 font-medium">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-100">
+                    {visibleScrRows.map((st) => {
+                      const pfaInfo = getPfaStatusInfo(st.pfa_expiry_date, st.pfa_expiry);
+                      const isConfirming = confirmArchiveId === st.id;
+                      return (
+                        <tr key={st.id} className={st.archived ? "bg-stone-50 opacity-70" : ""}>
+                          <td className="py-2.5 pr-3">
+                            <div className="font-semibold text-stone-900">
+                              {st.staff_name}
+                              {st.archived && (
+                                <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-stone-200 text-stone-700">
+                                  Archived
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-stone-500">
+                              Started: {formatDateUK(st.start_date)}
+                            </div>
+                          </td>
+                          <td className="py-2.5 pr-3 text-stone-700">
+                            <div>{st.staff_role}</div>
+                            {st.supervised_only && (
+                              <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-950 text-[11px] font-medium">
+                                Supervised only
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-2.5 pr-3 text-stone-700">
+                            <div className="font-mono">{st.vetting_ref || "—"}</div>
+                            <div className="text-stone-500">
+                              {st.dbs_check_date ? formatDateUK(st.dbs_check_date) : "Date not set"}
+                              {st.dbs_obtained_by ? ` · ${st.dbs_obtained_by}` : ""}
+                            </div>
+                          </td>
+                          <td className="py-2.5 pr-3 text-stone-700">
+                            {st.qualification_level || "—"}
+                            {st.has_qts_eyps_eyts ? " (QTS/EYPS/EYTS)" : ""}
+                          </td>
+                          <td className="py-2.5 pr-3">
+                            <span
+                              className={`inline-block px-2 py-0.5 rounded-full border text-[11px] font-medium ${pfaInfo.tone}`}
+                            >
+                              {pfaInfo.label}
+                            </span>
+                            {st.pfa_issue_date && (
+                              <div className="text-stone-500 mt-0.5">
+                                Cert: {formatDateUK(st.pfa_issue_date)}
                               </div>
                             )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                          </td>
+                          <td className="py-2.5 pr-3 text-stone-700">
+                            <div>Trained: {formatDateUK(st.sg_training_date)}</div>
+                            {st.sg_expiry && (
+                              <div className="text-stone-500">Exp: {formatDateUK(st.sg_expiry)}</div>
+                            )}
+                          </td>
+                          <td className="py-2.5 whitespace-nowrap">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleEditClick(st)}
+                                className="min-h-[44px] px-3 rounded-lg border border-stone-300 text-xs font-medium text-[#0B5D44] hover:bg-stone-50"
+                              >
+                                Edit
+                              </button>
+                              {!isConfirming ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmArchiveId(st.id)}
+                                  className="min-h-[44px] px-3 rounded-lg border border-stone-300 text-xs font-medium text-stone-700 hover:bg-stone-50"
+                                >
+                                  {st.archived ? "Restore" : "Archive"}
+                                </button>
+                              ) : (
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleArchive(st)}
+                                    className="min-h-[44px] px-3 rounded-lg bg-[#B42318] text-white text-xs font-medium"
+                                  >
+                                    Confirm {st.archived ? "restore" : "archive"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmArchiveId(null)}
+                                    className="min-h-[44px] px-2.5 rounded-lg border border-stone-300 text-xs"
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
 
           {/* Add / Edit SCR Form */}
           <form
+            ref={editFormRef}
             onSubmit={handleSaveScr}
-            className="border-t border-stone-200 pt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"
+            className="border-t border-stone-200 pt-5 scroll-mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"
           >
             <div className="sm:col-span-2 lg:col-span-3 flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-stone-900">

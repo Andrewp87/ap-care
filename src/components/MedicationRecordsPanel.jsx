@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import PagedHistoryPanel from "./PagedHistoryPanel";
 
 // ============================================================================
 // AP Care — Phase 1.4: Medication Consents, Doses & Voiding Panel
@@ -81,6 +82,10 @@ export default function MedicationRecordsPanel({
   isManagerOrDsl = false,
   profile = null,
   supabaseFetch = null,
+  supabaseUrl = "",
+  supabaseAnonKey = "",
+  accessToken = "",
+  fetchImpl = fetch,
   onMarkDoseParentInformed = null,
   showToast = null,
   formatError = null,
@@ -334,34 +339,37 @@ export default function MedicationRecordsPanel({
         )}
       </section>
 
-      {/* 2. RECORDED MEDICATION DOSES */}
-      <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-base font-semibold text-stone-900">
-              Recorded Medication Doses ({medLogs.length - voidedDoseCount} active
-              {voidedDoseCount > 0 ? ` · ${voidedDoseCount} voided` : ""})
-            </h2>
-            <p className="text-xs text-stone-500">
-              Every dose writes a matching audit entry atomically. Voided doses stay visible for audit.
-            </p>
-          </div>
-          {voidedDoseCount > 0 && (
+      {/* 2. RECORDED MEDICATION DOSES (Paged) */}
+      <PagedHistoryPanel
+        title="Recorded Medication Doses"
+        subtitle="Every dose writes a matching audit entry atomically. Voided doses stay visible for audit."
+        table="medication_logs"
+        settingId={profile?.setting_id}
+        orderColumn="created_at"
+        dateColumn="created_at"
+        extraQuery={showVoidedDoses ? "" : "voided_at=is.null"}
+        pageSize={25}
+        refreshKey={`${medLogs.length}:${voidedDoseCount}:${medLogs.filter((l) => l.parent_informed_at).length}:${medLogs[0]?.id || ""}`}
+        supabaseUrl={supabaseUrl}
+        supabaseAnonKey={supabaseAnonKey}
+        accessToken={accessToken}
+        fetchImpl={fetchImpl}
+        fallbackRows={visibleDoses}
+        emptyMessage="No medication doses recorded."
+        headerActions={
+          voidedDoseCount > 0 ? (
             <button
               type="button"
               onClick={() => setShowVoidedDoses((v) => !v)}
-              className="min-h-[38px] px-3 rounded-lg border border-stone-300 text-xs font-medium text-stone-700 hover:bg-stone-50"
+              className="min-h-[40px] px-3 rounded-lg border border-stone-300 text-xs font-medium text-stone-700 hover:bg-stone-50"
             >
               {showVoidedDoses ? "Hide voided" : `Show voided (${voidedDoseCount})`}
             </button>
-          )}
-        </div>
-
-        {visibleDoses.length === 0 ? (
-          <p className="text-sm text-stone-500">No medication doses recorded.</p>
-        ) : (
+          ) : null
+        }
+        renderContent={(pageRows) => (
           <div className="space-y-2">
-            {visibleDoses.slice(0, 25).map((l) => {
+            {pageRows.map((l) => {
               const isVoided = Boolean(l.voided_at);
               const isOverride = Boolean(l.is_limit_override);
               const medLabel = l.medicine_name || l.medication_name || "Medicine";
@@ -463,7 +471,7 @@ export default function MedicationRecordsPanel({
             })}
           </div>
         )}
-      </section>
+      />
 
       {/* 3. VOID MEDICATION RECORD MODAL (Manager / DSL Only) */}
       {voidTarget && (

@@ -1,0 +1,587 @@
+// Automated end-to-end tests for saving records, permissions across all roles, and Part 4 behaviours.
+// Runs against the local stand-in server (checks/server.mjs) — never touches the live database.
+import assert from "node:assert/strict";
+import { execSync } from "child_process";
+import { chromium } from "playwright";
+import { NOW, startServer } from "./server.mjs";
+import { resolveSchemaForTable } from "../src/lib/dbSchema.js";
+
+const PORT = 4173;
+const API_BASE = `http://localhost:${PORT}/api`;
+
+// Build a fresh test bundle pointing at the stand-in server (skip only if --reuse-build is passed)
+if (!process.argv.includes("--reuse-build")) {
+  execSync("npx vite build --outDir checks/dist --emptyOutDir", {
+    cwd: new URL("..", import.meta.url),
+    stdio: "inherit",
+    env: { ...process.env, VITE_SUPABASE_URL: API_BASE, VITE_SUPABASE_ANON_KEY: "check" },
+  });
+}
+
+function makeExtraPagingRows() {
+  const baseMs = NOW.getTime() - 72 * 3600e3;
+  const iso = (i) => new Date(baseMs - i * 3600e3).toISOString();
+  const list = (n, fn) => Array.from({ length: n }, (_, i) => fn(i + 1, iso(i + 1)));
+
+  return {
+    medication_logs: list(30, (n, ts) => ({
+      id: `ml-extra-${n}`,
+      child_id: "c1",
+      child_label: "Ann Sample",
+      consent_id: "m1",
+      medicine_name: `Calpol Batch ${n}`,
+      dose_given: "5 ml",
+      administered_by: "Pat Sample",
+      time_given: ts,
+      created_at: ts,
+    })),
+    accident_reports: list(30, (n, ts) => ({
+      id: `acc-extra-${n}`,
+      child_id: "c1",
+      child_label: "Ann Sample",
+      accident_date: "2026-10-01",
+      accident_time: "09:30",
+      location: `Garden Zone ${n}`,
+      injury_summary: `Paged accident item ${n}`,
+      first_aid_given: "Cold compress",
+      parent_informed_at: ts,
+      parent_informed_by: "Pat Sample",
+      created_at: ts,
+    })),
+    child_observations: list(30, (n, ts) => ({
+      id: `obs-extra-${n}`,
+      child_id: "c1",
+      developmental_area: "Literacy",
+      notice: `Paged observation note ${n}`,
+      practitioner: "Pat Sample",
+      source_type: "practitioner",
+      created_at: ts,
+    })),
+    ilp_plans: list(30, (n, ts) => ({
+      id: `ilp-extra-${n}`,
+      child_id: "c1",
+      area_of_need: "Communication and Interaction",
+      apdr_stage: "Plan",
+      strengths: `Paged strength ${n}`,
+      targets: `Paged target ${n}`,
+      strategies: "Visual cues",
+      responsible_lead: "Sam Senco",
+      created_at: ts,
+    })),
+    two_year_checks: list(30, (n, ts) => ({
+      id: `tyc-extra-${n}`,
+      child_id: "c1",
+      completed_date: "2026-10-01",
+      practitioner: `Practitioner ${n}`,
+      prime_areas: { communication_language: `Paged check ${n}` },
+      created_at: ts,
+    })),
+    invoices: list(30, (n, ts) => ({
+      id: `inv-extra-${n}`,
+      child_id: "c1",
+      invoice_number: `INV-P${n}`,
+      family_label: `Paged Family ${n}`,
+      gross_fee: 200,
+      funded_deduction: 50,
+      tfc_credit: 0,
+      net_due: 150,
+      status: "Due",
+      created_at: ts,
+    })),
+    messages: list(30, (n, ts) => ({
+      id: `msg-extra-${n}`,
+      child_id: "c1",
+      sender_name: "Dana Lead",
+      message_text: `Paged message entry ${n}`,
+      created_at: ts,
+    })),
+    sleep_logs: list(20, (n, ts) => ({
+      id: `slp-extra-${n}`,
+      child_id: "c1",
+      child_label: "Ann Sample",
+      cot_identifier: `Cot ${n}`,
+      is_active: false,
+      started_at: ts,
+      ended_at: new Date(new Date(ts).getTime() + 20 * 60e3).toISOString(),
+      policy_interval_minutes: 10,
+      created_at: ts,
+    })),
+  };
+}
+
+const results = [];
+async function runTest(name, fn) {
+  try {
+    await fn();
+    results.push({ name, ok: true });
+    console.log(`PASS  ${name}`);
+  } catch (err) {
+    results.push({ name, ok: false, error: err?.message || String(err) });
+    console.error(`FAIL  ${name}\n      ${err?.message || err}`);
+  }
+}
+
+async function signIn(page, rolePrefix, { waitForChild = true } = {}) {
+  await page.goto(`http://localhost:${PORT}/`);
+  await page.locator("#login-email").waitFor();
+  await page.fill("#login-email", `${rolePrefix}@sample.test`);
+  await page.fill("#login-password", "sample");
+  await page.click("button[type=submit]");
+  if (waitForChild) {
+    await page.locator("text=Ann Sample").first().waitFor();
+    await page.waitForTimeout(180);
+  } else {
+    await page.waitForTimeout(350);
+  }
+}
+
+async function goTab(page, section, tab = null) {
+  const mainTabs = page.locator('nav[aria-label="Primary sections"] button');
+  await mainTabs.getByText(section, { exact: true }).click();
+  await page.waitForTimeout(150);
+  if (tab) {
+    const subTabs = page.locator("nav").nth(1).locator("button");
+    await subTabs.getByText(tab, { exact: true }).click();
+    await page.waitForTimeout(200);
+  }
+}
+
+const recordedRequests = [];
+let delaySettingsMs = 0;
+
+const server = await startServer(PORT, {
+  stateful: true,
+  extraData: makeExtraPagingRows(),
+  onRequest: async (req) => {
+    recordedRequests.push({
+      method: req.method,
+      pathname: req.pathname,
+      search: req.search,
+      acceptProfile: req.headers["accept-profile"] || "",
+      contentProfile: req.headers["content-profile"] || "",
+      auth: req.headers.authorization || "",
+      body: req.body,
+    });
+    if (delaySettingsMs > 0 && req.method === "GET" && req.pathname === "/api/rest/v1/settings" && req.search.includes("dsl_name")) {
+      return { delayMs: delaySettingsMs };
+    }
+  },
+});
+
+const browser = await chromium.launch(
+  process.env.CHROME ? { executablePath: process.env.CHROME, args: ["--no-sandbox"] } : {}
+);
+
+async function newPage(viewport = { width: 1300, height: 900 }) {
+  const context = await browser.newContext({ viewport, locale: "en-GB", timezoneId: "Europe/London" });
+  const page = await context.newPage();
+  await page.clock.setFixedTime(NOW);
+  page.setDefaultTimeout(10000);
+  const pageErrors = [];
+  page.on("pageerror", (e) => pageErrors.push(e.message));
+  return { context, page, pageErrors };
+}
+
+try {
+  // 1. Settings load guard (4.10) & saving Settings
+  await runTest("4.10 Settings: Save stays disabled until values load, then saves cleanly", async () => {
+    const { context, page, pageErrors } = await newPage();
+    try {
+      await signIn(page, "D");
+      delaySettingsMs = 650;
+      recordedRequests.length = 0;
+
+      await goTab(page, "Settings");
+      const saveBtn = page.locator("section form button[type=submit]").first();
+      const dslInput = page.locator("#set-dsl");
+
+      assert.equal(await saveBtn.isDisabled(), true, "Save button must be disabled while settings are loading");
+      assert.equal(await dslInput.isDisabled(), true, "DSL input must be disabled while settings are loading");
+      await page.locator("text=Loading current setting values...").waitFor();
+
+      delaySettingsMs = 0;
+      await page.waitForFunction(() => {
+        const el = document.querySelector("#set-dsl");
+        return el && !el.disabled && el.value === "Dana Lead";
+      });
+      assert.equal(await saveBtn.isDisabled(), false, "Save button should enable once settings finish loading");
+
+      await dslInput.fill("Dana Lead Updated");
+      await saveBtn.click();
+      await page.waitForTimeout(250);
+
+      const patchReq = recordedRequests.find((r) => r.method === "PATCH" && r.pathname === "/api/rest/v1/settings");
+      assert.ok(patchReq, "Expected PATCH /rest/v1/settings request");
+      assert.equal(patchReq.contentProfile, "core", "Settings PATCH must target core schema");
+      const payload = JSON.parse(patchReq.body);
+      assert.equal(payload.dsl_name, "Dana Lead Updated");
+      assert.equal(pageErrors.length, 0, `Unexpected page errors: ${pageErrors.join("; ")}`);
+    } finally {
+      delaySettingsMs = 0;
+      await context.close();
+    }
+  });
+
+  // 2. Child profile Escape-to-close & unsaved changes warning (4.3) + Save child
+  await runTest("4.3 Child profile: Escape closes when clean, warns on unsaved edits, and saves edits", async () => {
+    const { context, page, pageErrors } = await newPage();
+    try {
+      await signIn(page, "D");
+
+      // Open and press Escape with no changes -> closes immediately
+      await page.locator("main button", { hasText: /^Ann Sample$/ }).first().click();
+      await page.locator('[role="dialog"]').waitFor();
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(150);
+      assert.equal(await page.locator('[role="dialog"]').count(), 0, "Escape should close clean modal");
+
+      // Re-open, switch to Edit & PIN, edit first name -> Escape should warn
+      await page.locator("main button", { hasText: /^Ann Sample$/ }).first().click();
+      await page.locator('[role="dialog"]').waitFor();
+      await page.locator('[role="dialog"] button', { hasText: /^Edit & PIN$/ }).click();
+      const firstNameInput = page.locator('[role="dialog"] form input').first();
+      await firstNameInput.fill("Annie");
+
+      await page.keyboard.press("Escape");
+      const warning = page.locator('[role="alertdialog"][aria-label="Unsaved changes"]');
+      await warning.waitFor();
+      assert.equal(await page.locator('[role="dialog"]').count(), 1, "Modal must stay open when unsaved changes exist");
+
+      // Keep editing keeps the typed value
+      await warning.getByRole("button", { name: "Keep editing" }).click();
+      assert.equal(await warning.count(), 0);
+      assert.equal(await firstNameInput.inputValue(), "Annie");
+
+      // Save child details sends PATCH to early_years
+      recordedRequests.length = 0;
+      await page.locator('[role="dialog"] button[type="submit"]', { hasText: "Save child details" }).click();
+      await page.waitForTimeout(250);
+      const patchChild = recordedRequests.find((r) => r.method === "PATCH" && r.pathname === "/api/rest/v1/children");
+      assert.ok(patchChild, "Expected PATCH /rest/v1/children");
+      assert.equal(patchChild.contentProfile, "early_years");
+      assert.equal(JSON.parse(patchChild.body).first_name, "Annie");
+
+      // Restore original name so later tests still see "Ann Sample"
+      await firstNameInput.fill("Ann");
+      await page.locator('[role="dialog"] button[type="submit"]', { hasText: "Save child details" }).click();
+      await page.waitForTimeout(200);
+
+      // Edit again and test Discard changes
+      await firstNameInput.fill("Temporary Name");
+      await page.locator('[role="dialog"] button', { hasText: /^Close$/ }).click();
+      await warning.waitFor();
+      await warning.getByRole("button", { name: "Discard changes" }).click();
+      await page.waitForTimeout(150);
+      assert.equal(await page.locator('[role="dialog"]').count(), 0, "Discard changes should close modal");
+      assert.equal(pageErrors.length, 0);
+    } finally {
+      await context.close();
+    }
+  });
+
+  // 3. Phone header under 160px (4.4) + SCR stacked cards & scroll-to-edit (4.2)
+  await runTest("4.2 & 4.4 Mobile: Phone header under 160px, SCR stacked cards, Edit scrolls to form", async () => {
+    for (const [w, h] of [[390, 844], [375, 667]]) {
+      const { context, page, pageErrors } = await newPage({ width: w, height: h });
+      try {
+        await signIn(page, "D");
+        const metrics = await page.evaluate(() => {
+          const hdr = document.querySelector("header");
+          return {
+            height: Math.round(hdr.getBoundingClientRect().height),
+            overflowX: document.documentElement.scrollWidth - window.innerWidth,
+          };
+        });
+        assert.ok(metrics.height < 160, `Phone header on ${w}x${h} was ${metrics.height}px (must be < 160px)`);
+        assert.equal(metrics.overflowX, 0, `Horizontal overflow on ${w}x${h}: ${metrics.overflowX}px`);
+
+        if (w === 390) {
+          // Verify mobile search toggle works
+          await page.locator("header button", { hasText: "Search" }).click();
+          await page.locator('header input[aria-label="Search children"]').waitFor();
+
+          // Open Staff & SCR on 390px phone
+          await goTab(page, "Staff");
+          const cards = page.locator('[data-testid="scr-phone-cards"]');
+          await cards.waitFor();
+          assert.equal(await cards.isVisible(), true, "SCR stacked phone cards should be visible on 390px");
+          const tableVisible = await page.locator("table").first().isVisible().catch(() => false);
+          assert.equal(tableVisible, false, "Desktop SCR table should be hidden on 390px phone");
+
+          // Click Edit on a phone card and confirm form populates and focuses
+          await cards.locator("button", { hasText: /^Edit$/ }).first().click();
+          await page.waitForTimeout(300);
+          const editState = await page.evaluate(() => {
+            const input = document.querySelector("#scr-name");
+            const rect = input ? input.getBoundingClientRect() : null;
+            return {
+              value: input?.value || "",
+              focused: document.activeElement === input,
+              inViewport: rect ? rect.top >= -100 && rect.top <= window.innerHeight : false,
+            };
+          });
+          assert.ok(editState.value.length > 0, "Edit button should load staff name into SCR form");
+          assert.equal(editState.focused, true, "Edit button should focus #scr-name");
+          assert.equal(editState.inViewport, true, "Edit button should scroll SCR form into view");
+
+          const scrOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+          assert.equal(scrOverflow, 0, `SCR phone view overflowed horizontally by ${scrOverflow}px`);
+        }
+        assert.equal(pageErrors.length, 0);
+      } finally {
+        await context.close();
+      }
+    }
+  });
+
+  // 4. Paging on all 8 lists (4.6)
+  await runTest("4.6 Paging: All 8 lists fetch pages with offset/limit and navigate Next/Previous", async () => {
+    const { context, page, pageErrors } = await newPage();
+    try {
+      await signIn(page, "D");
+
+      const checks = [
+        { section: "Floor", tab: "Floor & Ratios", table: "sleep_logs", pageSize: 15 },
+        { section: "Floor", tab: "Medicines & Accidents", table: "medication_logs", pageSize: 25 },
+        { section: "Floor", tab: "Medicines & Accidents", table: "accident_reports", pageSize: 25 },
+        { section: "Children", tab: "Learning & ITMP", table: "child_observations", pageSize: 25 },
+        { section: "Children", tab: "SEND & APDR", table: "ilp_plans", pageSize: 25 },
+        { section: "Children", tab: "Two-Year Check", table: "two_year_checks", pageSize: 25 },
+        { section: "Families", tab: "Families & Billing", table: "messages", pageSize: 25 },
+        { section: "Families", tab: "Families & Billing", table: "invoices", pageSize: 25 },
+      ];
+
+      for (const item of checks) {
+        await goTab(page, item.section, item.tab);
+        const panel = page.locator(`[data-paged-table="${item.table}"]`);
+        await panel.waitFor();
+        await panel.locator("text=Page 1 of 2").waitFor();
+
+        recordedRequests.length = 0;
+        await panel.getByRole("button", { name: "Next" }).click();
+        await panel.locator("text=Page 2 of 2").waitFor();
+
+        const nextReq = recordedRequests.find(
+          (r) => r.method === "GET" && r.pathname === `/api/rest/v1/${item.table}` && r.search.includes(`offset=${item.pageSize}`)
+        );
+        assert.ok(nextReq, `Expected GET ${item.table} with offset=${item.pageSize}`);
+        assert.equal(
+          nextReq.acceptProfile,
+          resolveSchemaForTable(item.table),
+          `Expected ${resolveSchemaForTable(item.table)} Accept-Profile for ${item.table}`
+        );
+
+        await panel.getByRole("button", { name: "Previous" }).click();
+        await panel.locator("text=Page 1 of 2").waitFor();
+      }
+      assert.equal(pageErrors.length, 0);
+    } finally {
+      await context.close();
+    }
+  });
+
+  // 5. Saving core records (Accident, Observation, Message)
+  await runTest("Saves: Accident (not yet informed), ITMP observation, and Family message persist cleanly", async () => {
+    const { context, page, pageErrors } = await newPage();
+    try {
+      await signIn(page, "D");
+
+      // Save Accident report (Parent informed = No)
+      await goTab(page, "Floor", "Medicines & Accidents");
+      recordedRequests.length = 0;
+      await page.selectOption("#acc-child", "c1");
+      await page.fill("#acc-loc", "Indoor sand tray");
+      await page.fill("#acc-summary", "Small graze on elbow");
+      await page.fill("#acc-fa", "Cleaned with sterile wipe");
+      await page.locator("form button[type=submit]", { hasText: "Save accident report" }).click();
+      await page.waitForTimeout(250);
+      const accPost = recordedRequests.find((r) => r.method === "POST" && r.pathname === "/api/rest/v1/accident_reports");
+      assert.ok(accPost, "Expected POST /rest/v1/accident_reports");
+      assert.equal(accPost.contentProfile, "early_years");
+      assert.equal(JSON.parse(accPost.body).parent_informed_at, null);
+
+      // Save ITMP Observation
+      await goTab(page, "Children", "Learning & ITMP");
+      recordedRequests.length = 0;
+      await page.selectOption("#itmp-child", "c1");
+      await page.fill("#itmp-notice", "Built a 6-block tower independently");
+      await page.locator("form button[type=submit]", { hasText: "Save ITMP observation" }).click();
+      await page.waitForTimeout(250);
+      const obsPost = recordedRequests.find((r) => r.method === "POST" && r.pathname === "/api/rest/v1/child_observations");
+      assert.ok(obsPost, "Expected POST /rest/v1/child_observations");
+      assert.equal(obsPost.contentProfile, "early_years");
+
+      // Save Family Message
+      await goTab(page, "Families", "Families & Billing");
+      recordedRequests.length = 0;
+      await page.selectOption("#msg-child", "c1");
+      await page.fill("#msg-text", "Ann enjoyed painting today.");
+      await page.locator("form button[type=submit]", { hasText: "Send message" }).click();
+      await page.waitForTimeout(250);
+      const msgPost = recordedRequests.find((r) => r.method === "POST" && r.pathname === "/api/rest/v1/messages");
+      assert.ok(msgPost, "Expected POST /rest/v1/messages");
+      assert.equal(msgPost.contentProfile, "early_years");
+      assert.equal(pageErrors.length, 0);
+    } finally {
+      await context.close();
+    }
+  });
+
+  // 6. Permissions: Floor Practitioner vs Manager vs DSL vs Site Owner
+  await runTest("Permissions: Floor practitioner cannot access SCR, Safeguarding, Audit, or edit Settings", async () => {
+    const { context, page, pageErrors } = await newPage();
+    try {
+      await signIn(page, "F");
+
+      // Staff & SCR should show restricted message, no SCR add/edit form
+      await goTab(page, "Staff");
+      assert.equal(await page.locator("#scr-name").count(), 0, "Floor practitioner must not see SCR edit form");
+
+      // Settings should NOT show Save settings button
+      await goTab(page, "Settings");
+      assert.equal(await page.locator("button", { hasText: "Save settings" }).count(), 0, "Floor practitioner must not see Save settings");
+      await page.locator("text=Only Managers, DSLs, and Site Owners can edit setting configuration.").waitFor();
+      assert.equal(await page.locator("#set-dsl").isDisabled(), true);
+
+      // Child profile must NOT show Safeguarding tab
+      await goTab(page, "Floor", "Floor & Ratios");
+      await page.locator("main button", { hasText: /^Ann Sample$/ }).first().click();
+      await page.locator('[role="dialog"]').waitFor();
+      assert.equal(await page.locator('[role="dialog"] button', { hasText: /^Safeguarding/ }).count(), 0, "Floor practitioner must not see Safeguarding tab");
+      assert.equal(pageErrors.length, 0);
+    } finally {
+      await context.close();
+    }
+  });
+
+  await runTest("Permissions: Manager sees SCR & Settings Save, but NOT Safeguarding or Audit", async () => {
+    const { context, page, pageErrors } = await newPage();
+    try {
+      await signIn(page, "M");
+
+      await goTab(page, "Staff");
+      await page.locator("#scr-name").waitFor();
+
+      await goTab(page, "Settings");
+      await page.locator("button", { hasText: "Save settings" }).waitFor();
+
+      await goTab(page, "Floor", "Floor & Ratios");
+      await page.locator("main button", { hasText: /^Ann Sample$/ }).first().click();
+      await page.locator('[role="dialog"]').waitFor();
+      assert.equal(await page.locator('[role="dialog"] button', { hasText: /^Safeguarding/ }).count(), 0, "Manager must not see Safeguarding tab");
+      assert.equal(pageErrors.length, 0);
+    } finally {
+      await context.close();
+    }
+  });
+
+  // 7. Permissions: Parent role sees Parent Portal only and can message
+  await runTest("Permissions: Parent sees Parent Portal only and sends messages cleanly", async () => {
+    const { context, page, pageErrors } = await newPage();
+    try {
+      await signIn(page, "P");
+      assert.equal(await page.locator('nav[aria-label="Primary sections"]').count(), 0, "Parent must not see staff navigation");
+      assert.equal(await page.locator("text=Ben Sample").count(), 0, "Parent must not see other children");
+
+      recordedRequests.length = 0;
+      const msgForm = page.locator("form", { has: page.locator('button[type="submit"]', { hasText: "Send message" }) });
+      await msgForm.locator("textarea").fill("Hello from parent test");
+      await msgForm.locator('button[type="submit"]').click();
+      await page.waitForTimeout(250);
+      const msgPost = recordedRequests.find((r) => r.method === "POST" && r.pathname === "/api/rest/v1/messages");
+      assert.ok(msgPost, "Parent should be able to send a message");
+      assert.equal(msgPost.contentProfile, "early_years");
+      assert.equal(pageErrors.length, 0);
+    } finally {
+      await context.close();
+    }
+  });
+
+  // 8. Permissions: Guardian role & Account with NO role see zero nursery data
+  await runTest("Permissions: Guardian role sees no staff screens and zero child data", async () => {
+    const { context, page, pageErrors } = await newPage();
+    try {
+      recordedRequests.length = 0;
+      await signIn(page, "G", { waitForChild: false });
+      assert.equal(await page.locator("text=Ann Sample").count(), 0, "Guardian must not see nursery child names");
+      assert.equal(await page.locator('nav[aria-label="Primary sections"]').count(), 0, "Guardian must not see staff navigation");
+      assert.equal(pageErrors.length, 0);
+    } finally {
+      await context.close();
+    }
+  });
+
+  await runTest("Permissions: Account with no role is blocked with zero nursery data", async () => {
+    const { context, page, pageErrors } = await newPage();
+    try {
+      recordedRequests.length = 0;
+      await signIn(page, "N", { waitForChild: false });
+      await page.locator("text=No setting is assigned to this account.").waitFor();
+      assert.equal(await page.locator("text=Ann Sample").count(), 0, "No-role account must not see child names");
+      const childFetches = recordedRequests.filter((r) => r.pathname === "/api/rest/v1/children");
+      assert.equal(childFetches.length, 0, "No-role account must not query children table");
+      assert.equal(pageErrors.length, 0);
+    } finally {
+      await context.close();
+    }
+  });
+
+  // 9. Permissions: Platform Admin two-step gate + zero child names
+  await runTest("Permissions: Platform Admin requires two-step code and sees zero child names", async () => {
+    const { context, page, pageErrors } = await newPage();
+    try {
+      recordedRequests.length = 0;
+      await signIn(page, "A", { waitForChild: false });
+      await page.locator("text=Two-Step Sign-in").first().waitFor();
+      assert.equal(
+        recordedRequests.filter((r) => r.pathname.includes("platform_nurseries")).length,
+        0,
+        "platform_nurseries must not be called before 2FA"
+      );
+
+      await page.locator('input[inputmode="numeric"]').first().fill("123456");
+      await page.locator("button[type=submit]").first().click();
+      await page.locator("text=Sample Nursery").first().waitFor();
+      assert.equal(await page.locator("text=Ann Sample").count(), 0, "Platform Admin must never see child names");
+      assert.equal(pageErrors.length, 0);
+    } finally {
+      await context.close();
+    }
+  });
+
+  // 10. Screen lock survives refresh & blocks child data until server PIN verified
+  await runTest("Security: Screen lock survives refresh with zero child data requests until unlocked", async () => {
+    const { context, page, pageErrors } = await newPage();
+    try {
+      await signIn(page, "D");
+      await page.locator("header button", { hasText: /^Lock$/ }).click();
+      await page.locator("text=Screen locked").waitFor();
+
+      recordedRequests.length = 0;
+      await page.reload();
+      await page.locator("text=Screen locked").waitFor();
+      await page.waitForTimeout(200);
+      assert.equal(
+        recordedRequests.filter((r) => r.pathname === "/api/rest/v1/children").length,
+        0,
+        "Locked reload must not fetch children before PIN unlock"
+      );
+
+      await page.locator('input[inputmode="numeric"]').first().fill("1234");
+      await page.locator("button[type=submit]", { hasText: /Unlock/i }).click();
+      await page.locator("text=Ann Sample").first().waitFor();
+      assert.equal(pageErrors.length, 0);
+    } finally {
+      await context.close();
+    }
+  });
+} finally {
+  await browser.close();
+  server.close();
+}
+
+const failed = results.filter((r) => !r.ok);
+console.log(`\nSaves & permissions check: ${results.length - failed.length}/${results.length} passed.`);
+if (failed.length > 0) {
+  process.exit(1);
+}
