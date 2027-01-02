@@ -767,8 +767,8 @@ try {
     }
   });
 
-  // 15. Q3 Mandatory Leader 2FA (enrolled manager & unenrolled manager setup gate)
-  await runTest("Q3 Mandatory Leader 2FA: Manager blocked at aal1 with zero child data until 2FA verified; unenrolled leader prompted to enrol", async () => {
+  // 15. Q3 Leader 2FA (enrolled manager gated at aal1; unenrolled manager allowed while mandatory flag is off & can enrol voluntarily)
+  await runTest("Q3 Leader 2FA: Enrolled manager blocked at aal1 until 2FA verified; unenrolled leader enters while toggle is off and can enrol in Settings", async () => {
     const { context, page, pageErrors } = await newPage();
     try {
       recordedRequests.length = 0;
@@ -777,7 +777,7 @@ try {
       assert.equal(
         recordedRequests.filter((r) => r.pathname === "/api/rest/v1/children").length,
         0,
-        "Manager at aal1 must not load any child records before 2FA"
+        "Enrolled manager at aal1 must not load any child records before 2FA"
       );
 
       // Wrong 6-digit code stays blocked
@@ -794,22 +794,16 @@ try {
       await context.close();
     }
 
-    // Unenrolled leader (M0) must see mandatory authenticator enrolment gate with zero child data
+    // While ENFORCE_LEADER_MFA is toggled off, unenrolled leader (M0) enters with password and can still enrol voluntarily in Settings
     const { context: ctx2, page: page2, pageErrors: errs2 } = await newPage();
     try {
-      recordedRequests.length = 0;
-      await signIn(page2, "M0", { waitForChild: false });
-      await page2.locator("button", { hasText: "Set up authenticator app" }).waitFor();
-      assert.equal(
-        recordedRequests.filter((r) => r.pathname === "/api/rest/v1/children").length,
-        0,
-        "Unenrolled leader must not load child records before enrolling 2FA"
-      );
-      await page2.locator("button", { hasText: "Set up authenticator app" }).click();
+      await signIn(page2, "M0", { waitForChild: true, completeMfa: false });
+      await goTab(page2, "Settings");
+      await page2.locator("button", { hasText: "Set up two-step sign-in" }).click();
       await page2.locator("#mfa-enroll-code").waitFor();
       await page2.fill("#mfa-enroll-code", "123456");
       await page2.locator("button[type=submit]", { hasText: "Confirm & enable two-step sign-in" }).click();
-      await page2.locator("text=Ann Sample").first().waitFor();
+      await page2.locator("text=Two-step sign-in is now active on this account.").waitFor();
       assert.equal(errs2.length, 0);
     } finally {
       await ctx2.close();
