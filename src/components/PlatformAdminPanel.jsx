@@ -46,6 +46,9 @@ export default function PlatformAdminPanel({
   const [nurseries, setNurseries] = useState([]);
   const [accounts, setAccounts] = useState([]);
   const [activity, setActivity] = useState([]);
+  const [supportGrants, setSupportGrants] = useState([]);
+  const [snapshot, setSnapshot] = useState(null);
+  const [snapshotBusyId, setSnapshotBusyId] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -89,13 +92,17 @@ export default function PlatformAdminPanel({
     setLoading(true);
     setError("");
     try {
-      const [nRows, aRows, actRows] = await Promise.all([
+      const [nRows, aRows, actRows, grantRows] = await Promise.all([
         supabaseFetch("/rest/v1/rpc/platform_nurseries", { method: "POST", body: "{}" }),
         supabaseFetch("/rest/v1/rpc/platform_accounts", { method: "POST", body: "{}" }),
         supabaseFetch("/rest/v1/rpc/platform_activity", {
           method: "POST",
           body: JSON.stringify({ p_limit: 200 }),
         }),
+        supabaseFetch("/rest/v1/rpc/platform_active_support_grants", {
+          method: "POST",
+          body: "{}",
+        }).catch(() => []),
       ]);
       const nList = Array.isArray(nRows) ? nRows : [];
       const aList = Array.isArray(aRows) ? aRows : [];
@@ -103,6 +110,7 @@ export default function PlatformAdminPanel({
       setNurseries(nList);
       setAccounts(aList);
       setActivity(actList);
+      setSupportGrants(Array.isArray(grantRows) ? grantRows : []);
       const nextDrafts = {};
       for (const acc of aList) {
         nextDrafts[acc.id] = {
@@ -122,6 +130,25 @@ export default function PlatformAdminPanel({
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  const handleOpenSupportSnapshot = async (settingId) => {
+    setError("");
+    setNotice("");
+    setSnapshotBusyId(settingId);
+    try {
+      const snap = await supabaseFetch("/rest/v1/rpc/platform_support_snapshot", {
+        method: "POST",
+        body: JSON.stringify({ p_setting_id: settingId }),
+      });
+      setSnapshot(snap || null);
+      setNotice("Opened read-only support diagnostics. This view was recorded in the nursery's Audit Log.");
+      await loadAll();
+    } catch (err) {
+      setError(err?.message || "Could not load read-only support diagnostics.");
+    } finally {
+      setSnapshotBusyId("");
+    }
+  };
 
   const handleSaveNursery = async (e) => {
     e.preventDefault();
@@ -364,33 +391,148 @@ export default function PlatformAdminPanel({
                 <p className="text-sm text-stone-500">No nurseries found.</p>
               ) : (
                 <div className="space-y-2.5">
-                  {nurseries.map((n) => (
-                    <div
-                      key={n.id}
-                      className="rounded-xl border border-stone-200 p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs"
-                    >
-                      <div className="space-y-0.5">
-                        <p className="text-sm font-semibold text-stone-900">{n.name}</p>
-                        <p className="text-stone-600">
-                          Ofsted URN: {n.regulator_urn || "Not set"} · {Number(n.children || 0)} children · {Number(n.staff_logins || 0)} staff logins · {Number(n.parent_logins || 0)} parent logins
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingNurseryId(n.id);
-                          setNurseryName(n.name || "");
-                          setNurseryUrn(n.regulator_urn || "");
-                        }}
-                        className="min-h-[38px] px-3 rounded-lg border border-stone-300 font-medium text-stone-700 hover:bg-stone-50"
+                  {nurseries.map((n) => {
+                    const activeGrant = supportGrants.find((g) => g.setting_id === n.id);
+                    return (
+                      <div
+                        key={n.id}
+                        className="rounded-xl border border-stone-200 p-3.5 space-y-2 text-xs"
                       >
-                        Rename / URN
-                      </button>
-                    </div>
-                  ))}
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div className="space-y-0.5">
+                            <p className="text-sm font-semibold text-stone-900">{n.name}</p>
+                            <p className="text-stone-600">
+                              Ofsted URN: {n.regulator_urn || "Not set"} · {Number(n.children || 0)} children · {Number(n.staff_logins || 0)} staff logins · {Number(n.parent_logins || 0)} parent logins
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            {activeGrant && (
+                              <button
+                                type="button"
+                                disabled={snapshotBusyId === n.id}
+                                onClick={() => handleOpenSupportSnapshot(n.id)}
+                                className="min-h-[38px] px-3 rounded-lg bg-[#0B5D44] text-white font-medium hover:bg-[#094a36] disabled:opacity-50"
+                              >
+                                {snapshotBusyId === n.id ? "Loading..." : "View read-only diagnostics"}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingNurseryId(n.id);
+                                setNurseryName(n.name || "");
+                                setNurseryUrn(n.regulator_urn || "");
+                              }}
+                              className="min-h-[38px] px-3 rounded-lg border border-stone-300 font-medium text-stone-700 hover:bg-stone-50"
+                            >
+                              Rename / URN
+                            </button>
+                          </div>
+                        </div>
+                        {activeGrant && (
+                          <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-emerald-950">
+                            <strong>Temporary support access granted</strong> until {formatDateTimeUK(activeGrant.expires_at)} by {activeGrant.granted_by_name} · Reason: {activeGrant.reason} (read-only; safeguarding excluded)
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </section>
+
+            {snapshot && (
+              <section className="lg:col-span-3 rounded-2xl bg-white border-2 border-[#0B5D44] p-5 space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-base font-semibold text-stone-900">
+                      Read-Only Support Diagnostics: {snapshot.setting?.name || "Nursery"}
+                    </h2>
+                    <p className="text-xs text-stone-600 mt-0.5">
+                      Grant reason: {snapshot.grant?.reason || "—"} · Approved by {snapshot.grant?.granted_by_name || "—"} · Expires {formatDateTimeUK(snapshot.grant?.expires_at)}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSnapshot(null)}
+                    className="min-h-[38px] px-3 rounded-lg border border-stone-300 text-xs font-medium hover:bg-stone-50"
+                  >
+                    Close diagnostics
+                  </button>
+                </div>
+
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">
+                  <strong>Read-only &amp; Safeguarding Excluded:</strong> Safeguarding concerns, follow-ups, child names, collection PINs, and private parent messages are strictly excluded. This diagnostic view has been recorded in the nursery&apos;s Audit Log.
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                  <div className="rounded-xl border border-stone-200 p-3">
+                    <p className="text-stone-500">Active / Archived children</p>
+                    <p className="text-base font-semibold text-stone-900 mt-0.5">
+                      {Number(snapshot.counts?.active_children || 0)} / {Number(snapshot.counts?.archived_children || 0)}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-stone-200 p-3">
+                    <p className="text-stone-500">Signed in (children / staff)</p>
+                    <p className="text-base font-semibold text-stone-900 mt-0.5">
+                      {Number(snapshot.counts?.signed_in_children || 0)} / {Number(snapshot.counts?.signed_in_staff || 0)}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-stone-200 p-3">
+                    <p className="text-stone-500">Active staff SCR / Valid PFA</p>
+                    <p className="text-base font-semibold text-stone-900 mt-0.5">
+                      {Number(snapshot.counts?.active_staff_scr || 0)} / {Number(snapshot.counts?.valid_pfa_staff || 0)}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-stone-200 p-3">
+                    <p className="text-stone-500">Parent accounts / Active links</p>
+                    <p className="text-base font-semibold text-stone-900 mt-0.5">
+                      {Number(snapshot.counts?.parent_accounts || 0)} / {Number(snapshot.counts?.active_parent_links || 0)}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-stone-200 p-3">
+                    <p className="text-stone-500">Pending invitations</p>
+                    <p className="text-base font-semibold text-stone-900 mt-0.5">
+                      {Number(snapshot.counts?.pending_invitations || 0)}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-stone-200 p-3">
+                    <p className="text-stone-500">Open outings / Active sleeps</p>
+                    <p className="text-base font-semibold text-stone-900 mt-0.5">
+                      {Number(snapshot.counts?.open_outings || 0)} / {Number(snapshot.counts?.active_sleeps || 0)}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-stone-200 p-3">
+                    <p className="text-stone-500">Pending Ofsted accident alerts</p>
+                    <p className="text-base font-semibold text-stone-900 mt-0.5">
+                      {Number(snapshot.counts?.pending_ofsted_accidents || 0)}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-stone-200 p-3">
+                    <p className="text-stone-500">Named DSL / Sleep interval</p>
+                    <p className="text-sm font-semibold text-stone-900 mt-0.5">
+                      {snapshot.setting?.dsl_name || "Unset"} · {snapshot.setting?.sleep_check_interval_minutes || 10}m
+                    </p>
+                  </div>
+                </div>
+
+                {Array.isArray(snapshot.rooms) && snapshot.rooms.length > 0 && (
+                  <div className="space-y-2">
+                    <h3 className="text-xs font-semibold text-stone-700">Room Occupancy Counts</h3>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                      {snapshot.rooms.map((r) => (
+                        <div key={r.id} className="rounded-xl border border-stone-200 p-3">
+                          <p className="font-semibold text-stone-900">{r.name}</p>
+                          <p className="text-stone-600">
+                            {r.age_band} · Target 1:{r.target_ratio} · {Number(r.children_signed_in || 0)} children, {Number(r.staff_signed_in || 0)} staff
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </section>
+            )}
           </div>
         )}
 

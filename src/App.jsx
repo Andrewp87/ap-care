@@ -60,6 +60,7 @@ import MealtimePfaPanel from "./components/MealtimePfaPanel";
 import OutingsPanel from "./components/OutingsPanel";
 import SettingTeamPanel from "./components/SettingTeamPanel";
 import ExportsPanel from "./components/ExportsPanel";
+import SupportAccessPanel from "./components/SupportAccessPanel";
 import ChildContactsFields, {
   buildContactsPayload,
   createEmptyContactsState,
@@ -69,9 +70,11 @@ const SESSION_STORAGE_KEY = "apcare_session_v1";
 const LOCKED_STORAGE_KEY = "apcare_locked_v1";
 const LAST_ACTIVE_STORAGE_KEY = "apcare_last_active_v1";
 const LOGOUT_REASON_KEY = "apcare_logout_reason";
+const INVITE_TOKEN_STORAGE_KEY = "apcare_pending_invite_v1";
 const DRAFT_KEY_PREFIX = "apcare_draft:";
 const IDLE_LOCK_MS = 5 * 60 * 1000; // 5 minutes
 const STAFF_ROLES = ["site_owner", "setting_manager_dsl", "manager", "floor_practitioner"];
+const LEADER_MFA_ROLES = new Set(["site_owner", "setting_manager_dsl", "manager"]);
 const PRESCRIBERS = ["Doctor", "Dentist", "Nurse", "Pharmacist"]; // EYFS 2026 para 3.61
 
 // Locked state must survive a refresh, otherwise reloading the page bypasses the lock.
@@ -535,7 +538,39 @@ export default function App() {
   const [recoveryToken, setRecoveryToken] = useState("");
   const [newPassword1, setNewPassword1] = useState("");
   const [newPassword2, setNewPassword2] = useState("");
-  const [pendingMfa, setPendingMfa] = useState(null); // { session, profile, factorId, required, isPlatformAdmin }
+  const [pendingMfa, setPendingMfa] = useState(null); // { session, profile, factorId, required, isPlatformAdmin, roleLabel }
+  const [pendingInviteToken, setPendingInviteToken] = useState(() => {
+    if (typeof window === "undefined") return "";
+    try {
+      const params = new window.URLSearchParams(window.location.search || "");
+      const fromUrl = (params.get("invite") || "").trim();
+      if (fromUrl) {
+        window.sessionStorage.setItem(INVITE_TOKEN_STORAGE_KEY, fromUrl);
+        return fromUrl;
+      }
+      return (window.sessionStorage.getItem(INVITE_TOKEN_STORAGE_KEY) || "").trim();
+    } catch {
+      return "";
+    }
+  });
+  const clearPendingInviteToken = () => {
+    setPendingInviteToken("");
+    try {
+      window.sessionStorage.removeItem(INVITE_TOKEN_STORAGE_KEY);
+      if (typeof window !== "undefined" && window.location.search.includes("invite=")) {
+        const params = new window.URLSearchParams(window.location.search);
+        params.delete("invite");
+        const nextSearch = params.toString();
+        window.history.replaceState(
+          null,
+          "",
+          window.location.pathname + (nextSearch ? `?${nextSearch}` : "") + (window.location.hash || "")
+        );
+      }
+    } catch {
+      // ignore storage/history errors
+    }
+  };
   const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
   const [isLocked, setIsLockedState] = useState(readInitialLock);
   const isLockedRef = useRef(isLocked);
@@ -831,6 +866,33 @@ export default function App() {
         const nextProfile = Array.isArray(profileRows) ? profileRows[0] : null;
         if (!cancelled && nextProfile?.setting_id) {
           saved = sessionRef.current || saved; // may have been renewed by the request above
+          const restoredRole = String(nextProfile.role || "").toLowerCase();
+          if (LEADER_MFA_ROLES.has(restoredRole) && getTokenAal(saved.accessToken) !== "aal2") {
+            let leaderFactorId = null;
+            try {
+              const { factors } = await fetchAuthUserFactors(
+                supabaseUrl,
+                supabaseAnonKey,
+                saved.accessToken
+              );
+              leaderFactorId =
+                (factors || []).find(
+                  (f) => f.factor_type === "totp" && f.status === "verified"
+                )?.id || null;
+            } catch {
+              // allow enrolment if factors check failed
+            }
+            if (!cancelled) {
+              setPendingMfa({
+                session: saved,
+                profile: nextProfile,
+                factorId: leaderFactorId,
+                required: true,
+                roleLabel: restoredRole.replace(/_/g, " "),
+              });
+            }
+            return;
+          }
           const updatedSession = { ...saved, profile: nextProfile };
           sessionRef.current = updatedSession;
           try {
@@ -1698,6 +1760,25 @@ export default function App() {
         email: data.user?.email,
       };
       sessionRef.current = nextSession;
+      let acceptedInviteInfo = null;
+      if (pendingInviteToken) {
+        try {
+          acceptedInviteInfo = await supabaseFetch(
+            "/rest/v1/rpc/accept_setting_invitation",
+            {
+              method: "POST",
+              body: JSON.stringify({ p_token: pendingInviteToken }),
+            },
+            nextSession.accessToken
+          );
+          clearPendingInviteToken();
+        } catch (invErr) {
+          sessionRef.current = null;
+          window.localStorage.removeItem(SESSION_STORAGE_KEY);
+          setAuthError(friendlyErrorMessage(invErr, "manager"));
+          return;
+        }
+      }
       const profileRows = await supabaseFetch(
         `/rest/v1/profiles?id=eq.${nextSession.userId}&select=id,setting_id,full_name,role`,
         {},
@@ -1742,10 +1823,14 @@ export default function App() {
           factorId: adminFactorId,
           required: true,
           isPlatformAdmin: true,
+          roleLabel: "Platform Administrators",
         });
         return;
       }
-      // Check whether this account has two-step sign-in enrolled and still needs aal2 verification
+      // Check whether this account requires mandatory 2FA (Q3: Site Owner, DSL, Manager)
+      // or voluntarily enrolled two-step sign-in and still needs aal2 verification.
+      const nextRoleLower = String(nextProfile.role || "").toLowerCase();
+      const requiresLeaderMfa = LEADER_MFA_ROLES.has(nextRoleLower);
       let verifiedFactor = null;
       try {
         const { factors } = await fetchAuthUserFactors(
@@ -1759,16 +1844,23 @@ export default function App() {
       } catch {
         // non-fatal if factor endpoint unavailable
       }
-      if (verifiedFactor && getTokenAal(nextSession.accessToken) !== "aal2") {
+      if ((requiresLeaderMfa || verifiedFactor) && getTokenAal(nextSession.accessToken) !== "aal2") {
         setPendingMfa({
           session: nextSession,
           profile: nextProfile,
-          factorId: verifiedFactor.id,
+          factorId: verifiedFactor?.id || null,
           required: true,
+          roleLabel: nextRoleLower.replace(/_/g, " "),
         });
         return;
       }
       await finalizeTenantSignIn(nextSession, nextProfile);
+      if (acceptedInviteInfo?.ok) {
+        showToast(
+          "success",
+          `Invitation accepted! Joined ${acceptedInviteInfo.setting_name || "nursery"} as ${String(acceptedInviteInfo.role || "").replace(/_/g, " ")}.`
+        );
+      }
     } catch (err) {
       console.error("Login error:", err);
       setAuthError(friendlyErrorMessage(err));
@@ -3631,6 +3723,7 @@ export default function App() {
           supabaseAnonKey={supabaseAnonKey}
           accessToken={pendingMfa.session?.accessToken}
           email={pendingMfa.session?.email}
+          roleLabel={pendingMfa.roleLabel || ""}
           required={Boolean(pendingMfa.required)}
           initialFactorId={pendingMfa.factorId || null}
           onVerified={async (verified) => {
@@ -3652,6 +3745,10 @@ export default function App() {
               }
               finalizePlatformAdminSignIn(upgradedSession);
               return;
+            }
+            const verifiedRole = String(pendingMfa.profile?.role || "").toLowerCase();
+            if (LEADER_MFA_ROLES.has(verifiedRole) && getTokenAal(upgradedSession.accessToken) !== "aal2") {
+              throw new Error("Two-step verification was not confirmed by the server.");
             }
             await finalizeTenantSignIn(upgradedSession, pendingMfa.profile);
           }}
@@ -3703,6 +3800,24 @@ export default function App() {
           {!hasLiveEnv && (
             <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
               Preview mode: <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> are not injected in this sandbox.
+            </div>
+          )}
+
+          {pendingInviteToken && resetMode === "login" && (
+            <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-950 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <strong className="font-semibold">Nursery Invitation Ready</strong>
+                <button
+                  type="button"
+                  onClick={clearPendingInviteToken}
+                  className="underline text-emerald-900 hover:text-emerald-700"
+                >
+                  Dismiss
+                </button>
+              </div>
+              <p>
+                Sign in below with your invited email address to join the nursery automatically. Need to set a password first? Use <strong>Forgot password?</strong> below.
+              </p>
             </div>
           )}
 
@@ -5850,6 +5965,12 @@ export default function App() {
                   isManagerOrDsl={isManagerOrDsl}
                   isSiteOwnerOrDsl={isSiteOwnerOrDsl}
                   supabaseFetch={supabaseFetch}
+                  onParentLinksChanged={async () => {
+                    const refreshed = await supabaseFetch("/rest/v1/rpc/list_setting_parent_links", {
+                      method: "POST",
+                    }).catch(() => null);
+                    if (Array.isArray(refreshed)) setParentLinks(refreshed);
+                  }}
                   showToast={showToast}
                   formatError={formatError}
                 />
@@ -6579,6 +6700,13 @@ export default function App() {
                   isSiteOwnerOrDsl={isSiteOwnerOrDsl}
                   appendAudit={appendAudit}
                   showToast={showToast}
+                />
+                <SupportAccessPanel
+                  profile={profile}
+                  isSiteOwnerOrDsl={isSiteOwnerOrDsl}
+                  supabaseFetch={supabaseFetch}
+                  showToast={showToast}
+                  formatError={formatError}
                 />
               </div>
             )}

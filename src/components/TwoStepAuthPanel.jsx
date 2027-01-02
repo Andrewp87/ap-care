@@ -244,7 +244,7 @@ export default function TwoStepAuthPanel({
       ) : mode === "gate" && required ? (
         <div className="space-y-3">
           <p className="text-xs text-stone-700">
-            This account requires two-step sign-in before access is granted. Password alone is refused by the server.
+            Two-step sign-in is required for <strong>{roleLabel || "this account"}</strong> before nursery or administration data is loaded. Password alone is refused by the server.
           </p>
           {error && <p className="text-xs text-red-700 rounded-lg bg-red-50 border border-red-200 p-2.5">{error}</p>}
           <button
@@ -263,23 +263,31 @@ export default function TwoStepAuthPanel({
               <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-950 flex flex-wrap items-center justify-between gap-2">
                 <span>
                   <strong>Two-step sign-in is active</strong> ({verifiedFactors.length} authenticator{" "}
-                  {verifiedFactors.length === 1 ? "app" : "apps"} linked).
+                  {verifiedFactors.length === 1 ? "app" : "apps"} linked)
+                  {required ? " · Required for your role" : ""}.
                 </span>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => handleRemoveFactor(verifiedFactors[0].id)}
-                  className="min-h-[36px] px-3 rounded-lg border border-red-300 bg-white text-red-800 font-medium hover:bg-red-50"
-                >
-                  Remove authenticator
-                </button>
+                {(!required || verifiedFactors.length > 1) && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleRemoveFactor(verifiedFactors[0].id)}
+                    className="min-h-[36px] px-3 rounded-lg border border-red-300 bg-white text-red-800 font-medium hover:bg-red-50"
+                  >
+                    Remove authenticator
+                  </button>
+                )}
               </div>
+              {required && verifiedFactors.length === 1 && (
+                <p className="text-[11px] text-stone-500">
+                  Two-step sign-in is mandatory for Site Owners, DSLs, and Managers. To switch phones, add a second authenticator first before removing this one.
+                </p>
+              )}
             </>
           ) : (
             <>
               {recommended && (
                 <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
-                  <strong>Recommended for {roleLabel || "managers & DSLs"}:</strong> Turn on two-step sign-in with an authenticator app to protect children&apos;s and safeguarding records.
+                  <strong>{required ? "Required" : "Recommended"} for {roleLabel || "managers & DSLs"}:</strong> Turn on two-step sign-in with an authenticator app to protect children&apos;s and safeguarding records.
                 </div>
               )}
               <p className="text-xs text-stone-600">
