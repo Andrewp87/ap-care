@@ -7,6 +7,7 @@ export const NAV_GROUPS = [
     defaultTab: "floor",
     tabs: [
       { id: "floor", label: "Floor & Ratios" },
+      { id: "bookings", label: "Bookings & Forecast" },
       { id: "health", label: "Medicines & Accidents" },
       { id: "outings", label: "Outings & Risk" },
     ],

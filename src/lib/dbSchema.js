@@ -18,6 +18,8 @@ export const CORE_TABLES = new Set([
   "setting_frameworks",
   "setting_invitations",
   "support_access_grants",
+  "email_outbox",
+  "alert_acknowledgements",
 ]);
 
 export const CORE_RPCS = new Set([
@@ -41,6 +43,10 @@ export const CORE_RPCS = new Set([
   "list_support_access_grants",
   "grant_support_access",
   "revoke_support_access",
+  "queue_email_notification",
+  "acknowledge_alert",
+  "update_setting_email_prefs",
+  "update_room_capacity",
 ]);
 
 export function resolveSchemaForTable(tableName) {

@@ -1,4 +1,10 @@
 import React, { useMemo, useRef, useState } from "react";
+import PrivateMediaPreview from "./PrivateMediaPreview";
+import {
+  buildScrDocumentPath,
+  uploadPrivateFile,
+  validateUploadFile,
+} from "../lib/storageMedia";
 
 // ============================================================================
 // AP Care — Phase 1.1: Staff on the Floor & Single Central Record (SCR)
@@ -196,6 +202,9 @@ export default function ScrManagerSection({
   profile = null,
   isManagerOrDsl = true,
   supabaseFetch = null,
+  supabaseUrl = "",
+  supabaseAnonKey = "",
+  accessToken = "",
   appendAudit = null,
   showToast = null,
   formatError = null,
@@ -204,6 +213,57 @@ export default function ScrManagerSection({
   const [previewStaff, setPreviewStaff] = useState(PREVIEW_STAFF);
   const [previewOpenAtt, setPreviewOpenAtt] = useState([]);
   const [previewRoomChoice, setPreviewRoomChoice] = useState({});
+  const [uploadingCertKey, setUploadingCertKey] = useState("");
+
+  const handleUploadCertificate = async (st, certType, file) => {
+    if (!file || !st?.id || !isManagerOrDsl) return;
+    const errMsg = validateUploadFile(file, "scr");
+    if (errMsg) {
+      if (typeof showToast === "function") showToast("error", errMsg);
+      return;
+    }
+    if (!supabaseUrl || !supabaseAnonKey || !accessToken || !profile?.setting_id) {
+      if (typeof showToast === "function") showToast("error", "Certificate upload requires a live sign-in session.");
+      return;
+    }
+    const key = `${st.id}:${certType}`;
+    setUploadingCertKey(key);
+    try {
+      const objectPath = buildScrDocumentPath(profile.setting_id, st.id, certType, file);
+      const uploaded = await uploadPrivateFile({
+        supabaseUrl,
+        anonKey: supabaseAnonKey,
+        accessToken,
+        bucket: "scr-documents",
+        objectPath,
+        file,
+      });
+      const patch =
+        certType === "dbs"
+          ? { dbs_certificate_path: uploaded.path, dbs_certificate_name: uploaded.fileName }
+          : { pfa_certificate_path: uploaded.path, pfa_certificate_name: uploaded.fileName };
+      await supabaseFetch(`/rest/v1/scr_entries?id=eq.${st.id}`, {
+        method: "PATCH",
+        body: JSON.stringify(patch),
+      });
+      if (typeof setStaffList === "function") {
+        setStaffList((prev) => prev.map((row) => (row.id === st.id ? { ...row, ...patch } : row)));
+      }
+      if (typeof appendAudit === "function") {
+        await appendAudit("SCR", `Uploaded ${certType.toUpperCase()} certificate (${uploaded.fileName}) for ${st.staff_name}`);
+      }
+      if (typeof showToast === "function") {
+        showToast("success", `${certType.toUpperCase()} certificate uploaded securely for ${st.staff_name}.`);
+      }
+    } catch (err) {
+      console.error("SCR certificate upload failed:", err);
+      if (typeof showToast === "function") {
+        showToast("error", typeof formatError === "function" ? formatError(err) : err?.message || "Could not upload certificate.");
+      }
+    } finally {
+      setUploadingCertKey("");
+    }
+  };
 
   const activeStaffList = isStandalonePreview ? previewStaff : staffList || [];
   const activeRooms = isStandalonePreview ? PREVIEW_ROOMS : rooms || [];
@@ -785,6 +845,37 @@ export default function ScrManagerSection({
                               {st.dbs_check_date ? formatDateUK(st.dbs_check_date) : "Date not set"}
                               {st.dbs_obtained_by ? ` · ${st.dbs_obtained_by}` : ""}
                             </div>
+                            <div className="mt-1 flex flex-wrap items-center gap-2">
+                              {st.dbs_certificate_path && (
+                                <PrivateMediaPreview
+                                  supabaseUrl={supabaseUrl}
+                                  anonKey={supabaseAnonKey}
+                                  accessToken={accessToken}
+                                  bucket="scr-documents"
+                                  objectPath={st.dbs_certificate_path}
+                                  label={st.dbs_certificate_name || "DBS cert"}
+                                  isDocument={true}
+                                />
+                              )}
+                              <label className="text-[11px] font-medium text-stone-700 underline cursor-pointer hover:text-stone-900">
+                                {uploadingCertKey === `${st.id}:dbs`
+                                  ? "Uploading..."
+                                  : st.dbs_certificate_path
+                                  ? "Replace DBS"
+                                  : "Upload DBS"}
+                                <input
+                                  type="file"
+                                  accept="application/pdf,image/jpeg,image/png,image/webp"
+                                  className="sr-only"
+                                  disabled={uploadingCertKey === `${st.id}:dbs`}
+                                  onChange={(e) => {
+                                    const file = e.target.files?.[0];
+                                    e.target.value = "";
+                                    if (file) handleUploadCertificate(st, "dbs", file);
+                                  }}
+                                />
+                              </label>
+                            </div>
                           </td>
                           <td className="py-2.5 pr-3 text-stone-700">
                             {st.qualification_level || "—"}
@@ -801,6 +892,37 @@ export default function ScrManagerSection({
                                 Cert: {formatDateUK(st.pfa_issue_date)}
                               </div>
                             )}
+                            <div className="mt-1 flex flex-wrap items-center gap-2">
+                              {st.pfa_certificate_path && (
+                                <PrivateMediaPreview
+                                  supabaseUrl={supabaseUrl}
+                                  anonKey={supabaseAnonKey}
+                                  accessToken={accessToken}
+                                  bucket="scr-documents"
+                                  objectPath={st.pfa_certificate_path}
+                                  label={st.pfa_certificate_name || "PFA cert"}
+                                  isDocument={true}
+                                />
+                              )}
+                              <label className="text-[11px] font-medium text-stone-700 underline cursor-pointer hover:text-stone-900">
+                                {uploadingCertKey === `${st.id}:pfa`
+                                  ? "Uploading..."
+                                  : st.pfa_certificate_path
+                                  ? "Replace PFA"
+                                  : "Upload PFA"}
+                                <input
+                                  type="file"
+                                  accept="application/pdf,image/jpeg,image/png,image/webp"
+                                  className="sr-only"
+                                  disabled={uploadingCertKey === `${st.id}:pfa`}
+                                  onChange={(e) => {
+                                    const file = e.target.files?.[0];
+                                    e.target.value = "";
+                                    if (file) handleUploadCertificate(st, "pfa", file);
+                                  }}
+                                />
+                              </label>
+                            </div>
                           </td>
                           <td className="py-2.5 pr-3 text-stone-700">
                             <div>Trained: {formatDateUK(st.sg_training_date)}</div>

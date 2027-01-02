@@ -1,11 +1,25 @@
 import React, { useEffect, useMemo, useState } from "react";
 import BRAND from "../config/brand";
 import SuggestedActivities from "./SuggestedActivities";
+import PrivateMediaPreview from "./PrivateMediaPreview";
 // ============================================================================
 // AP Care — Dedicated Parent Portal Shell (Task 4.6)
 // Rendered automatically when a signed-in user has profile.role === 'parent'.
 // Strictly scoped to linked children (enforced by Postgres RLS).
 // ============================================================================
+
+const BOOKING_DAY_LABELS = { 1: "Mon", 2: "Tue", 3: "Wed", 4: "Thu", 5: "Fri" };
+
+function formatBookingSession(bp) {
+  const day = BOOKING_DAY_LABELS[Number(bp?.day_of_week)] || "Day";
+  const type = String(bp?.session_type || "full_day");
+  if (type === "full_day") return `${day} Full day`;
+  if (type === "morning") return `${day} AM`;
+  if (type === "afternoon") return `${day} PM`;
+  const st = String(bp?.start_time || "").slice(0, 5);
+  const en = String(bp?.end_time || "").slice(0, 5);
+  return `${day} ${st}${en ? `–${en}` : ""}`;
+}
 
 function ukDateISO(value) {
   const d = new Date(value);
@@ -50,6 +64,8 @@ export default function ParentPortalShell({
   profile,
   settingInfo,
   supabaseFetch,
+  supabaseUrl = "",
+  supabaseAnonKey = "",
   onSignOut,
   showToast,
   formatError,
@@ -61,6 +77,7 @@ export default function ParentPortalShell({
   const [attendance, setAttendance] = useState([]);
   const [observations, setObservations] = useState([]);
   const [messages, setMessages] = useState([]);
+  const [bookings, setBookings] = useState([]);
 
   // Home Voice form
   const [voiceText, setVoiceText] = useState("");
@@ -89,6 +106,7 @@ export default function ParentPortalShell({
       setAttendance(page.attendance);
       setObservations(page.observations);
       setMessages(page.messages);
+      setBookings(Array.isArray(page.bookings) ? page.bookings : []);
       setLoadFailed(false);
     } catch (err) {
       // Keeps what was on screen and says so, instead of looking like "no records"
@@ -129,6 +147,14 @@ export default function ParentPortalShell({
   const childMessages = useMemo(
     () => messages.filter((m) => m.child_id === selectedChildId),
     [messages, selectedChildId]
+  );
+
+  const childBookings = useMemo(
+    () =>
+      bookings
+        .filter((b) => b.child_id === selectedChildId)
+        .sort((a, b) => Number(a.day_of_week) - Number(b.day_of_week)),
+    [bookings, selectedChildId]
   );
 
   const handleShareHomeVoice = async (e) => {
@@ -386,6 +412,22 @@ export default function ParentPortalShell({
                     {activeChild.allergies}
                   </p>
                 )}
+                {childBookings.length > 0 && (
+                  <div className="pt-1">
+                    <p className="text-xs font-medium text-stone-700 mb-1">Regular weekly sessions:</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {childBookings.map((bp) => (
+                        <span
+                          key={bp.id || `${bp.day_of_week}-${bp.session_type}`}
+                          className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-900 border border-emerald-200"
+                        >
+                          {formatBookingSession(bp)}
+                          {bp.funded_hours_flag ? " · Funded" : ""}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </section>
             )}
 
@@ -444,6 +486,16 @@ export default function ParentPortalShell({
                             o.notice ||
                             o.what_child_can_do}
                         </p>
+                        {o.media_path && activeChild?.photo_consent && (
+                          <PrivateMediaPreview
+                            supabaseUrl={supabaseUrl}
+                            anonKey={supabaseAnonKey}
+                            accessToken={session?.accessToken}
+                            bucket="child-media"
+                            objectPath={o.media_path}
+                            label={o.evidence_attachment_label || "Observation photo"}
+                          />
+                        )}
                       </div>
                     ))
                   )}

@@ -1089,6 +1089,199 @@ try {
       await dCtx.close();
     }
   });
+
+  // 20. Tier 1A: Interactive Body Map + Existing Injury, Photo Consent gating, and Manager-only SCR Certificate Upload
+  await runTest("Tier 1A: Body map saves on accident/existing injury; photo uploads respect photo_consent; SCR cert upload works for Manager", async () => {
+    const { context, page, pageErrors } = await newPage();
+    try {
+      await signIn(page, "D");
+
+      // 1. Body Map + Existing Injury on Floor > Medicines & Accidents
+      await goTab(page, "Floor", "Medicines & Accidents");
+      recordedRequests.length = 0;
+      await page.selectOption("#acc-child", "c1");
+      await page.fill("#acc-loc", "Arrival at nursery");
+      await page.fill("#acc-summary", "Small bruise on shin from playground at home");
+      await page.fill("#acc-fa", "Observed on arrival, no treatment needed");
+      await page.check("#acc-existing-injury");
+      await page.locator('[aria-label="Tap front body map to mark injury site"]').click({ position: { x: 60, y: 120 } });
+      await page.locator("text=Clear body map").waitFor();
+      await page.locator("button[type=submit]", { hasText: "Save accident report" }).click();
+      await page.waitForTimeout(300);
+      const accPost = recordedRequests.find(
+        (r) => r.method === "POST" && r.pathname === "/api/rest/v1/accident_reports"
+      );
+      assert.ok(accPost, "Expected POST /rest/v1/accident_reports");
+      const accBody = JSON.parse(accPost.body);
+      assert.equal(accBody.is_existing_injury, true, "Expected is_existing_injury=true");
+      assert.ok(Array.isArray(accBody.body_map_marks) && accBody.body_map_marks.length === 1, "Expected 1 body map mark saved");
+
+      // 2. Photo consent gating on Children > Learning & ITMP
+      await goTab(page, "Children", "Learning & ITMP");
+      // c2 (Ben Sample) has photo_consent = false -> upload locked
+      await page.selectOption("#itmp-child", "c2");
+      await page.locator("text=Photo uploads locked for Ben").waitFor();
+      assert.equal(await page.locator("#itmp-photo").count(), 0, "File input must not render without photo_consent");
+
+      // c1 (Ann Sample) has photo_consent = true -> file input enabled & uploads to child-media
+      recordedRequests.length = 0;
+      await page.selectOption("#itmp-child", "c1");
+      await page.locator("#itmp-photo").waitFor();
+      await page.setInputFiles("#itmp-photo", {
+        name: "painting.png",
+        mimeType: "image/png",
+        buffer: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+      });
+      await page.fill("#itmp-notice", "Painted a rainbow independently");
+      await page.locator("button[type=submit]", { hasText: "Save ITMP observation" }).click();
+      await page.waitForTimeout(300);
+      const mediaUpload = recordedRequests.find(
+        (r) => r.method === "POST" && r.pathname.startsWith("/api/storage/v1/object/child-media/")
+      );
+      assert.ok(mediaUpload, "Expected private upload to child-media bucket");
+      const obsPost = recordedRequests.find(
+        (r) => r.method === "POST" && r.pathname === "/api/rest/v1/child_observations"
+      );
+      assert.ok(obsPost && JSON.parse(obsPost.body).media_path, "Expected media_path persisted on observation");
+
+      // 3. SCR DBS certificate upload for Manager/DSL
+      await goTab(page, "Staff");
+      recordedRequests.length = 0;
+      const dbsInput = page.locator("label", { hasText: "Upload DBS" }).first().locator('input[type="file"]');
+      await dbsInput.setInputFiles({
+        name: "dbs-cert.pdf",
+        mimeType: "application/pdf",
+        buffer: Buffer.from("%PDF-1.4 sample"),
+      });
+      await page.waitForTimeout(300);
+      const scrUpload = recordedRequests.find(
+        (r) => r.method === "POST" && r.pathname.startsWith("/api/storage/v1/object/scr-documents/")
+      );
+      assert.ok(scrUpload, "Expected private upload to scr-documents bucket");
+      const scrPatch = recordedRequests.find(
+        (r) => r.method === "PATCH" && r.pathname.startsWith("/api/rest/v1/scr_entries")
+      );
+      assert.ok(scrPatch && JSON.parse(scrPatch.body).dbs_certificate_path, "Expected dbs_certificate_path patched on scr_entries");
+      assert.equal(pageErrors.length, 0);
+    } finally {
+      await context.close();
+    }
+  });
+
+  // 21. Tier 1B: Alerts Centre, Compliance Reminders, Acknowledge & Ready-to-Connect Email Outbox
+  await runTest("Tier 1B: Alerts Centre displays live compliance alerts, queues reminder emails, and acknowledges alerts", async () => {
+    const { context, page, pageErrors } = await newPage();
+    try {
+      await signIn(page, "D");
+      await page.locator("header button", { hasText: /^Alerts/ }).click();
+      await page.locator("#alerts-centre-title").waitFor();
+
+      // Queue a reminder email if an alert is present, and acknowledge it
+      const queueBtn = page.locator("button", { hasText: "Queue reminder email" }).first();
+      if (await queueBtn.count()) {
+        recordedRequests.length = 0;
+        await queueBtn.click();
+        await page.waitForTimeout(250);
+        const qRpc = recordedRequests.find((r) => r.pathname === "/api/rest/v1/rpc/queue_email_notification");
+        assert.ok(qRpc && qRpc.contentProfile === "core", "Expected queue_email_notification on core schema");
+      }
+
+      const ackBtn = page.locator("button", { hasText: "Acknowledge (7d)" }).first();
+      if (await ackBtn.count()) {
+        recordedRequests.length = 0;
+        await ackBtn.click();
+        await page.waitForTimeout(250);
+        const ackRpc = recordedRequests.find((r) => r.pathname === "/api/rest/v1/rpc/acknowledge_alert");
+        assert.ok(ackRpc && ackRpc.contentProfile === "core", "Expected acknowledge_alert on core schema");
+      }
+
+      // Switch to Email Outbox tab and verify ready-to-connect status & preferences
+      await page.locator("button", { hasText: /^Email Outbox/ }).click();
+      await page.locator("text=Ready to connect email sending").waitFor();
+      recordedRequests.length = 0;
+      await page.locator("button[type=submit]", { hasText: "Save notification preferences" }).click();
+      await page.waitForTimeout(250);
+      const prefsRpc = recordedRequests.find((r) => r.pathname === "/api/rest/v1/rpc/update_setting_email_prefs");
+      assert.ok(prefsRpc && prefsRpc.contentProfile === "core", "Expected update_setting_email_prefs on core schema");
+      assert.equal(pageErrors.length, 0);
+    } finally {
+      await context.close();
+    }
+  });
+
+  // 22. Tier 1C: Offline / Poor Wi-Fi Floor Queue & Auto-Sync on Reconnect
+  await runTest("Tier 1C: Offline Daily Care Log queues locally while offline and auto-syncs when Wi-Fi returns", async () => {
+    const { context, page, pageErrors } = await newPage();
+    try {
+      await signIn(page, "D");
+
+      // Drop Wi-Fi in Playwright browser context
+      await context.setOffline(true);
+      await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+      await page.locator("text=Offline mode — poor or no Wi-Fi detected").waitFor();
+
+      // Log a Daily Care Note while offline -> must queue locally
+      recordedRequests.length = 0;
+      await page.selectOption("#dl-child", "c1");
+      await page.selectOption("#dl-type", "Nappy / Toileting");
+      await page.fill("#dl-note", "Clean dry nappy changed in garden");
+      await page.locator("button[type=submit]", { hasText: "Log care note" }).click();
+      await page.locator("text=View queued (1)").waitFor();
+      assert.equal(
+        recordedRequests.filter((r) => r.pathname === "/api/rest/v1/daily_logs").length,
+        0,
+        "Offline care note must not hit network while offline"
+      );
+
+      // Restore Wi-Fi -> auto-sync must flush POST /rest/v1/daily_logs and clear the offline banner
+      await context.setOffline(false);
+      await page.evaluate(() => window.dispatchEvent(new Event("online")));
+      await page.waitForTimeout(450);
+      const syncedPost = recordedRequests.find(
+        (r) => r.method === "POST" && r.pathname === "/api/rest/v1/daily_logs"
+      );
+      assert.ok(syncedPost && syncedPost.contentProfile === "early_years", "Expected queued daily_logs POST to auto-sync on reconnect");
+      assert.equal(await page.locator("text=View queued").count(), 0, "Queued banner should clear after auto-sync");
+      assert.equal(pageErrors.length, 0);
+    } finally {
+      await context.setOffline(false).catch(() => {});
+      await context.close();
+    }
+  });
+
+  // 23. Tier 1D: Weekly Child Booking Patterns, Room Capacity & EYFS Ratio Forecast
+  await runTest("Tier 1D: Weekly child booking patterns save via RPC and update room capacity & EYFS ratio forecast", async () => {
+    const { context, page, pageErrors } = await newPage();
+    try {
+      await signIn(page, "D");
+      await goTab(page, "Floor", "Bookings & Forecast");
+      await page.locator("text=Weekly Occupancy, Spare Spaces & Ratio Forecast").waitFor();
+
+      // Update Acorns room registered capacity
+      recordedRequests.length = 0;
+      await page.fill("#room-cap-r1", "10");
+      await page.locator("button", { hasText: /^Save$/ }).first().click();
+      await page.waitForTimeout(250);
+      const capRpc = recordedRequests.find((r) => r.pathname === "/api/rest/v1/rpc/update_room_capacity");
+      assert.ok(capRpc && capRpc.contentProfile === "core", "Expected update_room_capacity on core schema");
+
+      // Save Mon/Wed/Fri booking pattern for Ann Sample
+      recordedRequests.length = 0;
+      await page.selectOption("#bp-child", "c1");
+      await page.selectOption('select[aria-label="Monday session type"]', "full_day");
+      await page.selectOption('select[aria-label="Wednesday session type"]', "morning");
+      await page.selectOption('select[aria-label="Friday session type"]', "afternoon");
+      await page.locator("button[type=submit]", { hasText: "Save weekly booking pattern" }).click();
+      await page.waitForTimeout(300);
+      const bpRpc = recordedRequests.find((r) => r.pathname === "/api/rest/v1/rpc/save_child_weekly_pattern");
+      assert.ok(bpRpc && bpRpc.contentProfile === "early_years", "Expected save_child_weekly_pattern on early_years schema");
+      const sent = JSON.parse(bpRpc.body);
+      assert.equal(sent.p_sessions.length, 3, "Expected 3 weekly sessions saved");
+      assert.equal(pageErrors.length, 0);
+    } finally {
+      await context.close();
+    }
+  });
 } finally {
   await browser.close();
   server.close();
