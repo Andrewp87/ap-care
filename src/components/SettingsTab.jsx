@@ -51,6 +51,9 @@ export default function SettingsTab({
     screenUsePolicyNotes: settingInfo?.screen_use_policy_notes || "",
   });
   const [settingsBusy, setSettingsBusy] = useState(false);
+  const [settingsLoaded, setSettingsLoaded] = useState(isStandalonePreview);
+  const [settingsLoadError, setSettingsLoadError] = useState("");
+  const [settingsRetry, setSettingsRetry] = useState(0);
 
   const [newRoomForm, setNewRoomForm] = useState({
     name: "",
@@ -63,6 +66,8 @@ export default function SettingsTab({
   useEffect(() => {
     if (!supabaseFetch || !profile?.setting_id) return;
     let cancelled = false;
+    setSettingsLoaded(false);
+    setSettingsLoadError("");
     (async () => {
       try {
         const rows = await supabaseFetch(
@@ -71,33 +76,41 @@ export default function SettingsTab({
             "&select=id,name,regulator_urn,sleep_check_interval_minutes,dsl_name,screen_use_policy_acknowledged,screen_use_policy_notes"
         );
         const s0 = Array.isArray(rows) ? rows[0] : null;
-        if (!cancelled && s0) {
-          setSettingsForm({
-            dslName: s0.dsl_name || "",
-            sleepCheckIntervalMinutes: String(
-              s0.sleep_check_interval_minutes || 10
-            ),
-            screenUsePolicyAcknowledged: Boolean(
-              s0.screen_use_policy_acknowledged
-            ),
-            screenUsePolicyNotes: s0.screen_use_policy_notes || "",
-          });
-          if (typeof setSettingInfo === "function") {
-            setSettingInfo((prev) => ({ ...(prev || {}), ...s0 }));
+        if (!cancelled) {
+          if (s0) {
+            setSettingsForm({
+              dslName: s0.dsl_name || "",
+              sleepCheckIntervalMinutes: String(
+                s0.sleep_check_interval_minutes || 10
+              ),
+              screenUsePolicyAcknowledged: Boolean(
+                s0.screen_use_policy_acknowledged
+              ),
+              screenUsePolicyNotes: s0.screen_use_policy_notes || "",
+            });
+            if (typeof setSettingInfo === "function") {
+              setSettingInfo((prev) => ({ ...(prev || {}), ...s0 }));
+            }
+            setSettingsLoaded(true);
+          } else {
+            setSettingsLoadError("Could not load current setting details. Reload before saving.");
           }
         }
       } catch (err) {
         console.error("Failed to load settings fields:", err);
+        if (!cancelled) {
+          setSettingsLoadError("Could not load current setting details. Retry before saving so existing values are not overwritten.");
+        }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [profile?.setting_id]);
+  }, [profile?.setting_id, settingsRetry]);
 
   const handleSaveSettings = async (e) => {
     e.preventDefault();
-    if (isStandalonePreview) return;
+    if (isStandalonePreview || !settingsLoaded) return;
 
     const intervalNum = Math.max(
       1,
@@ -207,6 +220,25 @@ export default function SettingsTab({
           </p>
         </div>
 
+        {!settingsLoaded && !settingsLoadError && (
+          <p className="rounded-lg bg-stone-50 border border-stone-200 px-3 py-2 text-xs text-stone-600">
+            Loading current setting values...
+          </p>
+        )}
+
+        {settingsLoadError && (
+          <div className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-900 flex flex-wrap items-center justify-between gap-2">
+            <span>{settingsLoadError}</span>
+            <button
+              type="button"
+              onClick={() => setSettingsRetry((n) => n + 1)}
+              className="min-h-[36px] px-3 rounded-lg bg-white border border-red-300 text-red-900 font-medium hover:bg-red-100"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
         <form onSubmit={handleSaveSettings} className="space-y-4">
           <div>
             <label htmlFor="set-dsl" className="block text-xs font-medium mb-1">
@@ -214,7 +246,7 @@ export default function SettingsTab({
             </label>
             <input
               id="set-dsl"
-              disabled={!isManagerOrDsl}
+              disabled={!isManagerOrDsl || !settingsLoaded}
               value={settingsForm.dslName}
               onChange={(e) =>
                 setSettingsForm({ ...settingsForm, dslName: e.target.value })
@@ -233,7 +265,7 @@ export default function SettingsTab({
               type="number"
               min="1"
               max="60"
-              disabled={!isManagerOrDsl}
+              disabled={!isManagerOrDsl || !settingsLoaded}
               value={settingsForm.sleepCheckIntervalMinutes}
               onChange={(e) =>
                 setSettingsForm({
@@ -249,7 +281,7 @@ export default function SettingsTab({
             <label className="flex items-center gap-2 text-sm font-medium">
               <input
                 type="checkbox"
-                disabled={!isManagerOrDsl}
+                disabled={!isManagerOrDsl || !settingsLoaded}
                 checked={settingsForm.screenUsePolicyAcknowledged}
                 onChange={(e) =>
                   setSettingsForm({
@@ -262,7 +294,7 @@ export default function SettingsTab({
             </label>
             <textarea
               rows={2}
-              disabled={!isManagerOrDsl}
+              disabled={!isManagerOrDsl || !settingsLoaded}
               placeholder="Setting screen-use policy notes..."
               value={settingsForm.screenUsePolicyNotes}
               onChange={(e) =>
@@ -278,10 +310,14 @@ export default function SettingsTab({
           {isManagerOrDsl ? (
             <button
               type="submit"
-              disabled={settingsBusy}
+              disabled={settingsBusy || !settingsLoaded}
               className="min-h-[44px] px-5 rounded-lg bg-[#0B5D44] text-white text-sm font-medium hover:bg-[#094a36] disabled:opacity-50"
             >
-              {settingsBusy ? "Saving..." : "Save settings"}
+              {settingsBusy
+                ? "Saving..."
+                : !settingsLoaded
+                ? "Loading settings..."
+                : "Save settings"}
             </button>
           ) : (
             <p className="text-xs text-stone-500">
