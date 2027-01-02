@@ -46,6 +46,11 @@ for (const role of Object.keys(ROLES)) {
       await page.fill("#login-email", `${role}@sample.test`);
       await page.fill("#login-password", "sample");
       await page.click("button[type=submit]");
+      await page.waitForTimeout(150);
+      if (await page.locator("#mfa-verify-code").count()) {
+        await page.fill("#mfa-verify-code", "123456");
+        await page.locator("button[type=submit]", { hasText: "Verify & continue" }).click();
+      }
     }
     await page.locator("text=Ann Sample").first().waitFor();
     await settle();

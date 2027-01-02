@@ -406,6 +406,7 @@ export default function SettingsTab({
             email={session.email}
             roleLabel={profile?.role ? String(profile.role).replace(/_/g, " ") : "managers"}
             recommended={isManagerOrDsl}
+            required={isManagerOrDsl}
             onVerified={onSessionTokenUpgraded}
             showToast={showToast}
           />
