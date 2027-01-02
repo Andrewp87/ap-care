@@ -103,27 +103,62 @@ const data = {
     { id: "out1", destination: "Local Park", outing_date: "2026-10-14", departure_time: "10:00", expected_return_time: "11:30", lead_staff_name: "Dana Lead", staff_names: ["Pat Sample"], child_ids: ["c1"], child_labels: ["Ann Sample"], pfa_holder_name: "Pat Sample", risk_assessment_completed: true, hazards_and_controls: "Hi-vis vests and walking rope", emergency_kit_checked: true, parent_consent_checked: true, headcount_out: 1, status: "Out" },
   ],
   setting_invitations: [
-    { id: "inv1", email: "newstarter@sample.test", full_name: "New Starter", role: "floor_practitioner", status: "pending", invited_by_name: "Dana Lead" },
+    { id: "inv1", email: "newstarter@sample.test", full_name: "New Starter", role: "floor_practitioner", invite_token: "tok-inv1", expires_at: at(168), status: "pending", invited_by_name: "Dana Lead" },
   ],
+  parent_child_links: [
+    { id: "pcl-1", child_id: "c1", child_name: "Ann Sample", parent_user_id: "u-P", parent_name: "Mum Sample", parent_email: "P@sample.test", relationship: "Mother" },
+    { id: "pcl-2", child_id: "c1", child_name: "Ann Sample", parent_user_id: "u-P2", parent_name: "Dad Sample", parent_email: "P2@sample.test", relationship: "Father" },
+  ],
+  support_access_grants: [],
   roll_calls: [],
   roll_call_entries: [],
 };
 for (const rows of Object.values(data)) for (const row of rows) Object.assign(row, { setting_id: S, created_at: row.created_at || at(-50) });
 
+const LEADER_ROLES = new Set(["S", "D", "M", "M0"]);
+
+function makeMockJwt(role, aal = "aal1", email = "") {
+  const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
+  const payload = Buffer.from(
+    JSON.stringify({ sub: `u-${role}`, role, aal, email: email || `${role}@sample.test` })
+  ).toString("base64url");
+  return `${header}.${payload}.sig`;
+}
+
+function parseMockToken(authHeader = "") {
+  const tok = String(authHeader || "").replace(/^Bearer\s+/i, "").trim();
+  if (!tok) return { role: "", aal: "aal1", email: "" };
+  const parts = tok.split(".");
+  if (parts.length === 3) {
+    try {
+      const p = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+      return { role: p.role || "", aal: p.aal || "aal1", email: p.email || "" };
+    } catch {
+      // fall through
+    }
+  }
+  return { role: tok, aal: tok === "A2" ? "aal2" : "aal1", email: `${tok}@sample.test` };
+}
+
 // What the database rules allow each role to read
 const HIDDEN = {
-  F: ["safeguarding_records", "audit_logs", "scr_entries", "invoices", "setting_invitations"],
-  M: ["safeguarding_records", "audit_logs"],
+  F: ["safeguarding_records", "audit_logs", "scr_entries", "invoices", "setting_invitations", "support_access_grants"],
+  M: ["safeguarding_records", "audit_logs", "support_access_grants"],
+  M0: ["safeguarding_records", "audit_logs", "support_access_grants"],
 };
 const PARENT_MAY_READ = ["settings", "messages"];
 
-function rowsFor(role, table, query, store = data) {
+function rowsFor(role, table, query, store = data, aal = "aal2") {
   if (table === "profiles") {
-    if (role === "N" || role === "A" || role === "A2") return [];
+    if (store._acceptedProfiles?.[role]) return [store._acceptedProfiles[role]];
+    if (role === "N" || role === "A" || role === "A2" || role === "NEWPARENT") return [];
     if (role === "G") return [{ id: "u-G", setting_id: S, full_name: "Guard Sample", role: "guardian" }];
+    if (role === "M0") return [{ id: "u-M0", setting_id: S, full_name: "Unenrolled Manager", role: "manager" }];
     return [{ id: `u-${role}`, setting_id: S, full_name: "Sample User", role: ROLES[role] }];
   }
-  if (role === "N" || role === "G" || role === "A" || role === "A2") return [];
+  if (role === "N" || role === "G" || role === "A" || role === "A2" || role === "NEWPARENT") return [];
+  // Q3 DB-level enforcement: Site Owner, DSL, and Manager require aal2 for nursery data
+  if (LEADER_ROLES.has(role) && aal !== "aal2") return [];
   if (HIDDEN[role]?.includes(table) || (role === "P" && !PARENT_MAY_READ.includes(table))) return [];
   let rows = [...(store[table] || [])];
   if (role === "P" && table === "messages") rows = rows.filter((r) => r.child_id === "c1");
@@ -140,7 +175,7 @@ function rowsFor(role, table, query, store = data) {
 import { resolveSchemaForRestPath } from "../src/lib/dbSchema.js";
 
 export function startServer(port, options = {}) {
-  const store = {};
+  const store = { _acceptedProfiles: {} };
   for (const [k, v] of Object.entries(data)) {
     store[k] = v.map((r) => ({ ...r }));
   }
@@ -180,20 +215,25 @@ export function startServer(port, options = {}) {
           return json(400, { message: `Missing or wrong Content-Profile header for ${url.pathname}: expected ${expectedSchema}, got ${contentProfile}` });
         }
       }
+      const { role: authRole, aal: authAal, email: authEmail } = parseMockToken(req.headers.authorization);
       if (url.pathname === "/api/auth/v1/token") {
-        const role = JSON.parse(body).email?.[0] || "D";
-        return json(200, { access_token: role, refresh_token: role, expires_in: 3600, user: { id: `u-${role}`, email: `${role}@sample.test` } });
+        const rawEmail = String(JSON.parse(body || "{}").email || "D@sample.test").trim();
+        const prefix = rawEmail.split("@")[0] || "D";
+        const roleKey = ["S", "D", "M", "M0", "F", "P", "G", "N", "A", "A2", "NEWPARENT"].includes(prefix)
+          ? prefix
+          : prefix[0] || "D";
+        const tok = makeMockJwt(roleKey, "aal1", rawEmail);
+        return json(200, { access_token: tok, refresh_token: tok, expires_in: 3600, user: { id: `u-${roleKey}`, email: rawEmail } });
       }
       if (url.pathname === "/api/auth/v1/recover") {
         return json(200, {});
       }
       if (url.pathname === "/api/auth/v1/user") {
         if (req.method === "PUT") return json(200, { id: "u-recovery", email: "user@sample.test" });
-        const role = (req.headers.authorization || "").replace("Bearer ", "");
-        const factors = role === "A" || role === "A2"
-          ? [{ id: "f-admin", factor_type: "totp", status: "verified", friendly_name: "AP Care Authenticator" }]
+        const factors = ["S", "D", "M", "A", "A2"].includes(authRole)
+          ? [{ id: `f-${authRole}`, factor_type: "totp", status: "verified", friendly_name: "AP Care Authenticator" }]
           : [];
-        return json(200, { id: `u-${role}`, email: `${role}@sample.test`, factors });
+        return json(200, { id: `u-${authRole}`, email: authEmail || `${authRole}@sample.test`, factors });
       }
       if (url.pathname === "/api/auth/v1/factors" && req.method === "POST") {
         return json(200, {
@@ -214,9 +254,9 @@ export function startServer(port, options = {}) {
         if (String(p.code || "") !== "123456") {
           return json(400, { message: "Invalid 6-digit code." });
         }
-        const role = (req.headers.authorization || "").replace("Bearer ", "");
-        const nextTok = role === "A" ? "A2" : role;
-        return json(200, { access_token: nextTok, refresh_token: nextTok, expires_in: 3600, user: { id: `u-${role}`, email: `${role}@sample.test` } });
+        const nextRole = authRole === "A" ? "A2" : authRole;
+        const nextTok = makeMockJwt(nextRole, "aal2", authEmail || `${nextRole}@sample.test`);
+        return json(200, { access_token: nextTok, refresh_token: nextTok, expires_in: 3600, user: { id: `u-${nextRole}`, email: authEmail || `${nextRole}@sample.test` } });
       }
       if (url.pathname.startsWith("/api/auth/")) return json(200, {});
       if (url.pathname === "/api/rest/v1/rpc/get_floor_pfa_status") {
@@ -232,8 +272,7 @@ export function startServer(port, options = {}) {
         });
       }
       if (url.pathname === "/api/rest/v1/rpc/add_safeguarding_follow_up") {
-        const role = (req.headers.authorization || "").replace("Bearer ", "");
-        if (role !== "S" && role !== "D") {
+        if (authRole !== "S" && authRole !== "D") {
           return json(403, { message: "Only the Designated Safeguarding Lead or Site Owner can update safeguarding concerns." });
         }
         const p = JSON.parse(body || "{}");
@@ -270,8 +309,7 @@ export function startServer(port, options = {}) {
         return json(200, updated);
       }
       if (url.pathname === "/api/rest/v1/rpc/sync_roll_call_safe") {
-        const role = (req.headers.authorization || "").replace("Bearer ", "");
-        if (!["S", "D", "M", "F"].includes(role)) {
+        if (!["S", "D", "M", "M0", "F"].includes(authRole)) {
           return json(403, { message: "Only nursery staff can run a fire roll call." });
         }
         const p = JSON.parse(body || "{}");
@@ -304,8 +342,7 @@ export function startServer(port, options = {}) {
         return json(200, { roll_call: rc, entries, already_synced: false });
       }
       if (url.pathname === "/api/rest/v1/rpc/mark_accident_parent_informed") {
-        const role = (req.headers.authorization || "").replace("Bearer ", "");
-        if (!["S", "D", "M", "F"].includes(role)) {
+        if (!["S", "D", "M", "M0", "F"].includes(authRole)) {
           return json(403, { message: "Only nursery staff can mark a parent as informed." });
         }
         const p = JSON.parse(body || "{}");
@@ -320,8 +357,7 @@ export function startServer(port, options = {}) {
         });
       }
       if (url.pathname === "/api/rest/v1/rpc/record_medication_dose_override_safe") {
-        const role = (req.headers.authorization || "").replace("Bearer ", "");
-        if (!["S", "D", "M"].includes(role)) {
+        if (!["S", "D", "M", "M0"].includes(authRole)) {
           return json(403, { message: "Only a manager, DSL or site owner can record a dose given outside consent limits." });
         }
         const p = JSON.parse(body || "{}");
@@ -367,54 +403,231 @@ export function startServer(port, options = {}) {
         return json(200, { ok: true, has_pin: false });
       }
       if (url.pathname === "/api/rest/v1/rpc/platform_status") {
-        const role = (req.headers.authorization || "").replace("Bearer ", "");
-        if (role === "A") return json(200, { admin: true, two_step: false });
-        if (role === "A2") return json(200, { admin: true, two_step: true });
+        if (authRole === "A") return json(200, { admin: true, two_step: false });
+        if (authRole === "A2" && authAal === "aal2") return json(200, { admin: true, two_step: true });
         return json(200, { admin: false, two_step: false });
       }
       if (url.pathname === "/api/rest/v1/rpc/platform_nurseries") {
-        const role = (req.headers.authorization || "").replace("Bearer ", "");
-        if (role !== "A2") return json(403, { message: "Only an AP Care administrator who has passed two-step sign-in can do this." });
+        if (authRole !== "A2" || authAal !== "aal2") return json(403, { message: "Only an AP Care administrator who has passed two-step sign-in can do this." });
         return json(200, [
           { id: S, name: "Sample Nursery", regulator_urn: "EY000000", children: 3, staff_logins: 4, parent_logins: 1 },
         ]);
       }
       if (url.pathname === "/api/rest/v1/rpc/platform_save_nursery") {
-        const role = (req.headers.authorization || "").replace("Bearer ", "");
-        if (role !== "A2") return json(403, { message: "Only an AP Care administrator who has passed two-step sign-in can do this." });
+        if (authRole !== "A2" || authAal !== "aal2") return json(403, { message: "Only an AP Care administrator who has passed two-step sign-in can do this." });
         return json(200, "s-new");
       }
       if (url.pathname === "/api/rest/v1/rpc/platform_accounts") {
-        const role = (req.headers.authorization || "").replace("Bearer ", "");
-        if (role !== "A2") return json(403, { message: "Only an AP Care administrator who has passed two-step sign-in can do this." });
+        if (authRole !== "A2" || authAal !== "aal2") return json(403, { message: "Only an AP Care administrator who has passed two-step sign-in can do this." });
         return json(200, [
           { id: "u-unassigned", full_name: "New Manager", email: "newmgr@sample.test", role: null, setting_id: null, nursery: null, last_sign_in_at: null },
           { id: "u-D", full_name: "Dana Lead", email: "D@sample.test", role: "setting_manager_dsl", setting_id: S, nursery: "Sample Nursery", last_sign_in_at: at(-2) },
         ]);
       }
       if (url.pathname === "/api/rest/v1/rpc/platform_set_account") {
-        const role = (req.headers.authorization || "").replace("Bearer ", "");
-        if (role !== "A2") return json(403, { message: "Only an AP Care administrator who has passed two-step sign-in can do this." });
+        if (authRole !== "A2" || authAal !== "aal2") return json(403, { message: "Only an AP Care administrator who has passed two-step sign-in can do this." });
         return json(200, null);
       }
       if (url.pathname === "/api/rest/v1/rpc/platform_activity") {
-        const role = (req.headers.authorization || "").replace("Bearer ", "");
-        if (role !== "A2") return json(403, { message: "Only an AP Care administrator who has passed two-step sign-in can do this." });
+        if (authRole !== "A2" || authAal !== "aal2") return json(403, { message: "Only an AP Care administrator who has passed two-step sign-in can do this." });
         return json(200, [
           { created_at: at(-1), admin_email: "A@sample.test", action: "Added the nursery Sample Nursery", nursery: "Sample Nursery" },
         ]);
       }
+      if (url.pathname === "/api/rest/v1/rpc/platform_active_support_grants") {
+        if (authRole !== "A2" || authAal !== "aal2") return json(403, { message: "Only an AP Care administrator who has passed two-step sign-in can do this." });
+        const active = (store.support_access_grants || []).filter(
+          (g) => !g.revoked_at && new Date(g.expires_at).getTime() > NOW.getTime()
+        );
+        return json(
+          200,
+          active.map((g) => ({
+            grant_id: g.id,
+            setting_id: g.setting_id,
+            nursery_name: "Sample Nursery",
+            granted_by_name: g.granted_by_name,
+            reason: g.reason,
+            granted_at: g.granted_at,
+            expires_at: g.expires_at,
+          }))
+        );
+      }
+      if (url.pathname === "/api/rest/v1/rpc/platform_support_snapshot") {
+        if (authRole !== "A2" || authAal !== "aal2") return json(403, { message: "Only an AP Care administrator who has passed two-step sign-in can do this." });
+        const p = JSON.parse(body || "{}");
+        const activeGrant = (store.support_access_grants || []).find(
+          (g) => g.setting_id === p.p_setting_id && !g.revoked_at && new Date(g.expires_at).getTime() > NOW.getTime()
+        );
+        if (!activeGrant) {
+          return json(403, { message: "This nursery has not granted active temporary support access." });
+        }
+        return json(200, {
+          grant: {
+            id: activeGrant.id,
+            reason: activeGrant.reason,
+            granted_by_name: activeGrant.granted_by_name,
+            granted_at: activeGrant.granted_at,
+            expires_at: activeGrant.expires_at,
+            scope: "read_only_no_safeguarding",
+          },
+          setting: store.settings[0],
+          rooms: store.rooms.map((r) => ({
+            ...r,
+            children_signed_in: store.child_attendance.filter((a) => a.room_id === r.id && !a.signed_out_at).length,
+            staff_signed_in: store.staff_attendance.filter((a) => a.room_id === r.id && !a.signed_out_at).length,
+          })),
+          counts: {
+            active_children: store.children.filter((c) => !c.archived).length,
+            archived_children: store.children.filter((c) => c.archived).length,
+            active_staff_scr: store.scr_entries.filter((s) => !s.archived).length,
+            valid_pfa_staff: store.scr_entries.filter((s) => s.pfa_expiry_date).length,
+            signed_in_children: store.child_attendance.filter((a) => !a.signed_out_at).length,
+            signed_in_staff: store.staff_attendance.filter((a) => !a.signed_out_at).length,
+            pending_invitations: (store.setting_invitations || []).filter((i) => i.status === "pending").length,
+            open_outings: (store.outing_records || []).filter((o) => o.status === "Out").length,
+            active_sleeps: store.sleep_logs.filter((s) => s.is_active).length,
+            pending_ofsted_accidents: store.accident_reports.filter((a) => a.ofsted_notifiable && !a.ofsted_notified_at).length,
+            parent_accounts: 2,
+            active_parent_links: (store.parent_child_links || []).length,
+          },
+          safeguarding_excluded: true,
+        });
+      }
+      if (url.pathname === "/api/rest/v1/rpc/list_support_access_grants") {
+        if (!["S", "D"].includes(authRole) || authAal !== "aal2") return json(200, []);
+        return json(200, store.support_access_grants || []);
+      }
+      if (url.pathname === "/api/rest/v1/rpc/grant_support_access") {
+        if (!["S", "D"].includes(authRole) || authAal !== "aal2") {
+          return json(403, { message: "Only the Site Owner or DSL with two-step sign-in can grant support access." });
+        }
+        const p = JSON.parse(body || "{}");
+        const hours = Math.max(1, Math.min(24, Number(p.p_duration_hours || 4)));
+        const grant = {
+          id: `sa-${Date.now()}`,
+          setting_id: S,
+          granted_by: `u-${authRole}`,
+          granted_by_name: "Dana Lead",
+          reason: p.p_reason,
+          scope: "read_only_no_safeguarding",
+          granted_at: at(),
+          expires_at: at(hours),
+          revoked_at: null,
+        };
+        if (options.stateful) {
+          store.support_access_grants = [
+            grant,
+            ...(store.support_access_grants || []).map((g) => (g.revoked_at ? g : { ...g, revoked_at: at() })),
+          ];
+        }
+        return json(200, grant);
+      }
+      if (url.pathname === "/api/rest/v1/rpc/revoke_support_access") {
+        if (!["S", "D"].includes(authRole) || authAal !== "aal2") {
+          return json(403, { message: "Only the Site Owner or DSL can revoke support access." });
+        }
+        const p = JSON.parse(body || "{}");
+        const existing = (store.support_access_grants || []).find((g) => g.id === p.p_grant_id);
+        const updated = { ...(existing || { id: p.p_grant_id }), revoked_at: at(), revoked_by_name: "Dana Lead" };
+        if (options.stateful) {
+          store.support_access_grants = (store.support_access_grants || []).map((g) =>
+            g.id === p.p_grant_id ? updated : g
+          );
+        }
+        return json(200, updated);
+      }
       if (url.pathname === "/api/rest/v1/rpc/list_setting_parent_links") {
-        const role = (req.headers.authorization || "").replace("Bearer ", "");
-        if (!["S", "D", "M", "F"].includes(role)) return json(200, []);
-        return json(200, [
-          { child_id: "c1", parent_user_id: "u-P", full_name: "Mum Sample", email: "P@sample.test" },
-          { child_id: "c1", parent_user_id: "u-P2", full_name: "Dad Sample", email: "P2@sample.test" },
-        ]);
+        if (!["S", "D", "M", "M0", "F"].includes(authRole)) return json(200, []);
+        return json(
+          200,
+          (store.parent_child_links || []).map((l) => ({
+            child_id: l.child_id,
+            parent_user_id: l.parent_user_id,
+            full_name: l.parent_name,
+            email: l.parent_email,
+          }))
+        );
+      }
+      if (url.pathname === "/api/rest/v1/rpc/manage_list_parent_links") {
+        if (!["S", "D", "M", "M0"].includes(authRole) || authAal !== "aal2") return json(200, []);
+        return json(200, store.parent_child_links || []);
+      }
+      if (url.pathname === "/api/rest/v1/rpc/link_parent_to_child") {
+        if (!["S", "D", "M", "M0"].includes(authRole) || authAal !== "aal2") {
+          return json(403, { message: "Only a manager, DSL, or site owner can link parents to children." });
+        }
+        const p = JSON.parse(body || "{}");
+        const child = store.children.find((c) => c.id === p.p_child_id);
+        const created = {
+          id: `pcl-${Date.now()}`,
+          setting_id: S,
+          child_id: p.p_child_id,
+          child_name: child ? `${child.first_name} ${child.last_name}` : "Ann Sample",
+          parent_user_id: p.p_parent_user_id,
+          parent_name: p.p_parent_user_id === "u-P" ? "Mum Sample" : "Parent User",
+          parent_email: p.p_parent_user_id === "u-P" ? "P@sample.test" : "parent@sample.test",
+          relationship: p.p_relationship || "Parent / Carer",
+          created_at: at(),
+        };
+        if (options.stateful) {
+          store.parent_child_links = [
+            created,
+            ...(store.parent_child_links || []).filter(
+              (l) => !(l.parent_user_id === created.parent_user_id && l.child_id === created.child_id)
+            ),
+          ];
+        }
+        return json(200, created);
+      }
+      if (url.pathname === "/api/rest/v1/rpc/unlink_parent_from_child") {
+        if (!["S", "D", "M", "M0"].includes(authRole) || authAal !== "aal2") {
+          return json(403, { message: "Only a manager, DSL, or site owner can revoke parent links." });
+        }
+        const p = JSON.parse(body || "{}");
+        const existing = (store.parent_child_links || []).find((l) => l.id === p.p_link_id);
+        if (options.stateful) {
+          store.parent_child_links = (store.parent_child_links || []).filter((l) => l.id !== p.p_link_id);
+        }
+        return json(200, { ...(existing || { id: p.p_link_id }), revoked_at: at() });
+      }
+      if (url.pathname === "/api/rest/v1/rpc/accept_setting_invitation") {
+        const p = JSON.parse(body || "{}");
+        const inv = (store.setting_invitations || []).find(
+          (i) => i.invite_token === p.p_token && i.status === "pending"
+        );
+        if (!inv) {
+          return json(400, { code: "P0001", message: "This invitation link is invalid, already used, or has been revoked." });
+        }
+        if (String(inv.email || "").toLowerCase() !== String(authEmail || "").toLowerCase()) {
+          return json(403, { code: "P0001", message: "This invitation was issued for a different email address." });
+        }
+        if (options.stateful) {
+          store.setting_invitations = store.setting_invitations.map((i) =>
+            i.id === inv.id ? { ...i, status: "accepted", accepted_at: at() } : i
+          );
+          store._acceptedProfiles[authRole] = {
+            id: `u-${authRole}`,
+            setting_id: S,
+            full_name: inv.full_name,
+            role: inv.role,
+          };
+        }
+        const linkedCount = Array.isArray(inv.linked_child_ids)
+          ? inv.linked_child_ids.length
+          : inv.child_id
+          ? 1
+          : 0;
+        return json(200, {
+          ok: true,
+          setting_id: S,
+          setting_name: "Sample Nursery",
+          role: inv.role,
+          full_name: inv.full_name,
+          linked_children: linkedCount,
+        });
       }
       if (url.pathname === "/api/rest/v1/rpc/amend_accident_report") {
-        const role = (req.headers.authorization || "").replace("Bearer ", "");
-        if (!["S", "D", "M", "F"].includes(role)) return json(403, { message: "Only staff can amend an accident report." });
+        if (!["S", "D", "M", "M0", "F"].includes(authRole)) return json(403, { message: "Only staff can amend an accident report." });
         const p = JSON.parse(body || "{}");
         const rec = store.accident_reports.find((a) => a.id === p.p_accident_id);
         if (!rec) return json(404, { message: "Accident report not found." });
@@ -426,8 +639,7 @@ export function startServer(port, options = {}) {
         return json(200, updated);
       }
       if (url.pathname === "/api/rest/v1/rpc/amend_child_observation") {
-        const role = (req.headers.authorization || "").replace("Bearer ", "");
-        if (!["S", "D", "M", "F"].includes(role)) return json(403, { message: "Only staff can amend an observation." });
+        if (!["S", "D", "M", "M0", "F"].includes(authRole)) return json(403, { message: "Only staff can amend an observation." });
         const p = JSON.parse(body || "{}");
         const rec = store.child_observations.find((o) => o.id === p.p_observation_id);
         if (!rec) return json(404, { message: "Observation not found." });
@@ -439,8 +651,7 @@ export function startServer(port, options = {}) {
         return json(200, updated);
       }
       if (url.pathname === "/api/rest/v1/rpc/mark_accident_ofsted_notified") {
-        const role = (req.headers.authorization || "").replace("Bearer ", "");
-        if (!["S", "D", "M"].includes(role)) return json(403, { message: "Only a manager, DSL, or site owner can record Ofsted notification." });
+        if (!["S", "D", "M", "M0"].includes(authRole)) return json(403, { message: "Only a manager, DSL, or site owner can record Ofsted notification." });
         const p = JSON.parse(body || "{}");
         const rec = store.accident_reports.find((a) => a.id === p.p_accident_id);
         if (!rec) return json(404, { message: "Accident report not found." });
@@ -451,8 +662,7 @@ export function startServer(port, options = {}) {
         return json(200, updated);
       }
       if (url.pathname === "/api/rest/v1/rpc/restore_archived_child") {
-        const role = (req.headers.authorization || "").replace("Bearer ", "");
-        if (!["S", "D", "M"].includes(role)) return json(403, { message: "Only a manager, DSL, or site owner can restore an archived child." });
+        if (!["S", "D", "M", "M0"].includes(authRole)) return json(403, { message: "Only a manager, DSL, or site owner can restore an archived child." });
         const p = JSON.parse(body || "{}");
         const rec = store.children.find((c) => c.id === p.p_child_id);
         if (!rec) return json(404, { message: "Archived child not found." });
@@ -463,32 +673,34 @@ export function startServer(port, options = {}) {
         return json(200, updated);
       }
       if (url.pathname === "/api/rest/v1/rpc/list_setting_members") {
-        const role = (req.headers.authorization || "").replace("Bearer ", "");
-        if (!["S", "D", "M"].includes(role)) return json(200, []);
+        if (!["S", "D", "M", "M0"].includes(authRole) || authAal !== "aal2") return json(200, []);
         return json(200, [
           { id: "u-S", full_name: "Owner Sample", email: "S@sample.test", role: "site_owner" },
           { id: "u-D", full_name: "Dana Lead", email: "D@sample.test", role: "setting_manager_dsl" },
           { id: "u-M", full_name: "Morgan Manager", email: "M@sample.test", role: "manager" },
           { id: "u-F", full_name: "Pat Sample", email: "F@sample.test", role: "floor_practitioner" },
+          { id: "u-P", full_name: "Mum Sample", email: "P@sample.test", role: "parent" },
         ]);
       }
       if (url.pathname === "/api/rest/v1/rpc/update_setting_member_role") {
-        const role = (req.headers.authorization || "").replace("Bearer ", "");
-        if (!["S", "D"].includes(role)) return json(403, { message: "Only Site Owner or DSL can change roles." });
+        if (!["S", "D"].includes(authRole) || authAal !== "aal2") return json(403, { message: "Only Site Owner or DSL can change roles." });
         const p = JSON.parse(body || "{}");
         return json(200, { id: p.p_user_id, role: p.p_role });
       }
       if (url.pathname === "/api/rest/v1/rpc/create_setting_invitation") {
-        const role = (req.headers.authorization || "").replace("Bearer ", "");
-        if (!["S", "D", "M"].includes(role)) return json(403, { message: "Only a manager, DSL, or site owner can invite users." });
+        if (!["S", "D", "M", "M0"].includes(authRole) || authAal !== "aal2") return json(403, { message: "Only a manager, DSL, or site owner can invite users." });
         const p = JSON.parse(body || "{}");
+        const tokenStr = `tok-${Date.now()}`;
         const inv = {
           id: `inv-${Date.now()}`,
           setting_id: S,
           email: p.p_email,
           full_name: p.p_full_name,
           role: p.p_role,
-          child_id: p.p_child_id || null,
+          child_id: p.p_child_id || (Array.isArray(p.p_child_ids) ? p.p_child_ids[0] : null) || null,
+          linked_child_ids: Array.isArray(p.p_child_ids) ? p.p_child_ids : p.p_child_id ? [p.p_child_id] : [],
+          invite_token: tokenStr,
+          expires_at: at(168),
           status: "pending",
           invited_by_name: "Sample User",
           created_at: at(),
@@ -497,8 +709,7 @@ export function startServer(port, options = {}) {
         return json(200, inv);
       }
       if (url.pathname === "/api/rest/v1/rpc/revoke_setting_invitation") {
-        const role = (req.headers.authorization || "").replace("Bearer ", "");
-        if (!["S", "D", "M"].includes(role)) return json(403, { message: "Only a manager, DSL, or site owner can revoke invitations." });
+        if (!["S", "D", "M", "M0"].includes(authRole) || authAal !== "aal2") return json(403, { message: "Only a manager, DSL, or site owner can revoke invitations." });
         const p = JSON.parse(body || "{}");
         const rec = (store.setting_invitations || []).find((i) => i.id === p.p_invite_id);
         const updated = { ...(rec || { id: p.p_invite_id }), status: "revoked", revoked_at: at() };
@@ -508,7 +719,6 @@ export function startServer(port, options = {}) {
         return json(200, updated);
       }
       if (url.pathname.startsWith("/api/rest/v1/")) {
-        const role = (req.headers.authorization || "").replace("Bearer ", "");
         const table = url.pathname.split("/").pop();
         if (req.method !== "GET") {
           const sent = [JSON.parse(body || "{}")].flat();
@@ -533,7 +743,7 @@ export function startServer(port, options = {}) {
           }
           return json(201, created);
         }
-        const allRows = rowsFor(role, table, url.searchParams, store);
+        const allRows = rowsFor(authRole, table, url.searchParams, store, authAal);
         const total = allRows.length;
         const offset = Math.max(0, Number(url.searchParams.get("offset") || 0) || 0);
         const limit = url.searchParams.has("limit")

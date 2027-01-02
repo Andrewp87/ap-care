@@ -121,12 +121,19 @@ async function runTest(name, fn) {
   }
 }
 
-async function signIn(page, rolePrefix, { waitForChild = true } = {}) {
+async function signIn(page, rolePrefix, { waitForChild = true, completeMfa = waitForChild } = {}) {
   await page.goto(`http://localhost:${PORT}/`);
   await page.locator("#login-email").waitFor();
   await page.fill("#login-email", `${rolePrefix}@sample.test`);
   await page.fill("#login-password", "sample");
   await page.click("button[type=submit]");
+  if (completeMfa) {
+    await page.waitForTimeout(150);
+    if (await page.locator("#mfa-verify-code").count()) {
+      await page.fill("#mfa-verify-code", "123456");
+      await page.locator("button[type=submit]", { hasText: "Verify & continue" }).click();
+    }
+  }
   if (waitForChild) {
     await page.locator("text=Ann Sample").first().waitFor();
     await page.waitForTimeout(180);
@@ -757,6 +764,183 @@ try {
       assert.equal(pageErrors.length, 0);
     } finally {
       await context.close();
+    }
+  });
+
+  // 15. Q3 Mandatory Leader 2FA (enrolled manager & unenrolled manager setup gate)
+  await runTest("Q3 Mandatory Leader 2FA: Manager blocked at aal1 with zero child data until 2FA verified; unenrolled leader prompted to enrol", async () => {
+    const { context, page, pageErrors } = await newPage();
+    try {
+      recordedRequests.length = 0;
+      await signIn(page, "M", { waitForChild: false });
+      await page.locator("#mfa-verify-code").waitFor();
+      assert.equal(
+        recordedRequests.filter((r) => r.pathname === "/api/rest/v1/children").length,
+        0,
+        "Manager at aal1 must not load any child records before 2FA"
+      );
+
+      // Wrong 6-digit code stays blocked
+      await page.fill("#mfa-verify-code", "000000");
+      await page.locator("button[type=submit]", { hasText: "Verify & continue" }).click();
+      await page.locator("text=Invalid 6-digit code.").waitFor();
+
+      // Correct code upgrades to aal2 and loads nursery
+      await page.fill("#mfa-verify-code", "123456");
+      await page.locator("button[type=submit]", { hasText: "Verify & continue" }).click();
+      await page.locator("text=Ann Sample").first().waitFor();
+      assert.equal(pageErrors.length, 0);
+    } finally {
+      await context.close();
+    }
+
+    // Unenrolled leader (M0) must see mandatory authenticator enrolment gate with zero child data
+    const { context: ctx2, page: page2, pageErrors: errs2 } = await newPage();
+    try {
+      recordedRequests.length = 0;
+      await signIn(page2, "M0", { waitForChild: false });
+      await page2.locator("button", { hasText: "Set up authenticator app" }).waitFor();
+      assert.equal(
+        recordedRequests.filter((r) => r.pathname === "/api/rest/v1/children").length,
+        0,
+        "Unenrolled leader must not load child records before enrolling 2FA"
+      );
+      await page2.locator("button", { hasText: "Set up authenticator app" }).click();
+      await page2.locator("#mfa-enroll-code").waitFor();
+      await page2.fill("#mfa-enroll-code", "123456");
+      await page2.locator("button[type=submit]", { hasText: "Confirm & enable two-step sign-in" }).click();
+      await page2.locator("text=Ann Sample").first().waitFor();
+      assert.equal(errs2.length, 0);
+    } finally {
+      await ctx2.close();
+    }
+  });
+
+  // 16. Part 6 Onboarding: Shareable invite acceptance & Parent-to-Child Portal Links
+  await runTest("Part 6 Onboarding: Shareable invite auto-assigns Parent role & child link; Manager links & revokes parent links", async () => {
+    const { context, page, pageErrors } = await newPage();
+    let createdInviteToken = "";
+    try {
+      await signIn(page, "D");
+      await goTab(page, "Staff");
+
+      // Parent-Child Portal Links: link Mum Sample to Ben Sample, then revoke
+      await page.locator("text=Parent–Child Portal Links").waitFor();
+      recordedRequests.length = 0;
+      await page.selectOption("#pcl-parent", "u-P");
+      await page.selectOption("#pcl-child", "c2");
+      await page.selectOption("#pcl-relationship", "Mother");
+      await page.locator("button[type=submit]", { hasText: "Link parent to child" }).click();
+      await page.waitForTimeout(250);
+      const linkRpc = recordedRequests.find((r) => r.pathname === "/api/rest/v1/rpc/link_parent_to_child");
+      assert.ok(linkRpc && linkRpc.contentProfile === "early_years", "Expected link_parent_to_child on early_years");
+      await page.locator("p", { hasText: "Ben Sample" }).first().waitFor();
+
+      recordedRequests.length = 0;
+      await page.locator("button", { hasText: "Revoke link" }).first().click();
+      await page.waitForTimeout(250);
+      const unlinkRpc = recordedRequests.find((r) => r.pathname === "/api/rest/v1/rpc/unlink_parent_from_child");
+      assert.ok(unlinkRpc && unlinkRpc.contentProfile === "early_years", "Expected unlink_parent_from_child on early_years");
+
+      // Create parent invitation linked to Ann Sample
+      const invResponsePromise = page.waitForResponse((res) =>
+        res.url().includes("/api/rest/v1/rpc/create_setting_invitation")
+      );
+      await page.fill("#inv-name", "Invited Parent");
+      await page.fill("#inv-email", "NEWPARENT@sample.test");
+      await page.selectOption("#inv-role", "parent");
+      await page.locator("label", { hasText: "Ann Sample" }).locator('input[type="checkbox"]').check();
+      await page.locator("form button[type=submit]", { hasText: "Create invitation" }).click();
+      const invRes = await invResponsePromise;
+      const invJson = await invRes.json();
+      createdInviteToken = invJson?.invite_token || "";
+      assert.ok(createdInviteToken.length > 4, "Expected invite_token from create_setting_invitation");
+      assert.equal(pageErrors.length, 0);
+    } finally {
+      await context.close();
+    }
+
+    // Open shareable invite link in fresh browser context & verify auto-acceptance into Parent Portal
+    const { context: ctx2, page: page2, pageErrors: errs2 } = await newPage();
+    try {
+      recordedRequests.length = 0;
+      await page2.goto(`http://localhost:${PORT}/?invite=${encodeURIComponent(createdInviteToken)}`);
+      await page2.locator("text=Nursery Invitation Ready").waitFor();
+      await page2.fill("#login-email", "NEWPARENT@sample.test");
+      await page2.fill("#login-password", "sample");
+      await page2.click("button[type=submit]");
+      await page2.locator("text=Ann Sample").first().waitFor();
+      const acceptRpc = recordedRequests.find((r) => r.pathname === "/api/rest/v1/rpc/accept_setting_invitation");
+      assert.ok(acceptRpc && acceptRpc.contentProfile === "core", "Expected accept_setting_invitation on core");
+      assert.equal(errs2.length, 0);
+    } finally {
+      await ctx2.close();
+    }
+  });
+
+  // 17. Brief Q9: Temporary Read-Only Support Access (Nursery Grant/Revoke + Platform Admin Diagnostics)
+  await runTest("Q9 Support Access: Nursery grants & revokes temporary read-only access; Platform Admin views safeguarding-excluded diagnostics", async () => {
+    // 1. Platform Admin sees NO diagnostics button before a nursery grants access
+    const { context: paCtx1, page: paPage1, pageErrors: paErrs1 } = await newPage();
+    try {
+      await signIn(paPage1, "A", { waitForChild: false });
+      await paPage1.locator("#mfa-verify-code").fill("123456");
+      await paPage1.locator("button[type=submit]", { hasText: "Verify & continue" }).click();
+      await paPage1.locator("text=Sample Nursery").first().waitFor();
+      assert.equal(
+        await paPage1.locator("button", { hasText: "View read-only diagnostics" }).count(),
+        0,
+        "Platform Admin must not see diagnostics button before nursery grants access"
+      );
+      assert.equal(paErrs1.length, 0);
+    } finally {
+      await paCtx1.close();
+    }
+
+    // 2. DSL grants 4-hour temporary read-only support access in Settings
+    const { context: dslCtx, page: dslPage, pageErrors: dslErrs } = await newPage();
+    try {
+      await signIn(dslPage, "D");
+      await goTab(dslPage, "Settings");
+      await dslPage.locator("text=AP Care Technical Support Access").waitFor();
+      await dslPage.locator("text=Off (blocked)").waitFor();
+      recordedRequests.length = 0;
+      await dslPage.fill("#sa-reason", "Verify room ratio settings");
+      await dslPage.selectOption("#sa-duration", "4");
+      await dslPage.locator("button[type=submit]", { hasText: "Grant support access" }).click();
+      await dslPage.locator("text=Active (read-only)").waitFor();
+      const grantRpc = recordedRequests.find((r) => r.pathname === "/api/rest/v1/rpc/grant_support_access");
+      assert.ok(grantRpc && grantRpc.contentProfile === "core", "Expected grant_support_access on core");
+
+      // 3. Platform Admin now sees active grant & opens read-only safeguarding-excluded diagnostics
+      const { context: paCtx2, page: paPage2, pageErrors: paErrs2 } = await newPage();
+      try {
+        await signIn(paPage2, "A", { waitForChild: false });
+        await paPage2.locator("#mfa-verify-code").fill("123456");
+        await paPage2.locator("button[type=submit]", { hasText: "Verify & continue" }).click();
+        await paPage2.locator("text=Temporary support access granted").waitFor();
+        recordedRequests.length = 0;
+        await paPage2.locator("button", { hasText: "View read-only diagnostics" }).click();
+        await paPage2.locator("text=Read-Only Support Diagnostics: Sample Nursery").waitFor();
+        await paPage2.locator("text=Read-only & Safeguarding Excluded").waitFor();
+        assert.equal(await paPage2.locator("text=Ann Sample").count(), 0, "Support diagnostics must never expose child names");
+        assert.equal(await paPage2.locator("text=Bruise noticed").count(), 0, "Support diagnostics must never expose safeguarding notes");
+        const snapRpc = recordedRequests.find((r) => r.pathname === "/api/rest/v1/rpc/platform_support_snapshot");
+        assert.ok(snapRpc && snapRpc.contentProfile === "early_years", "Expected platform_support_snapshot on early_years");
+        assert.equal(paErrs2.length, 0);
+      } finally {
+        await paCtx2.close();
+      }
+
+      // 4. DSL immediately revokes support access
+      recordedRequests.length = 0;
+      await dslPage.locator("button", { hasText: "Revoke support access now" }).click();
+      await dslPage.locator("text=Off (blocked)").waitFor();
+      const revokeRpc = recordedRequests.find((r) => r.pathname === "/api/rest/v1/rpc/revoke_support_access");
+      assert.ok(revokeRpc && revokeRpc.contentProfile === "core", "Expected revoke_support_access on core");
+      assert.equal(dslErrs.length, 0);
+    } finally {
+      await dslCtx.close();
     }
   });
 } finally {
