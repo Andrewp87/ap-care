@@ -861,6 +861,7 @@ const PREVIEW_SAMPLE_ROOMS = [
 export default function ChildProfileModal({
   child,
   rooms = [],
+  staffOptions = [],
   isSignedIn = false,
   childAttendance = [],
   medConsents = [],
@@ -902,6 +903,8 @@ export default function ChildProfileModal({
     lastName: activeChild.last_name || "",
     dob: activeChild.date_of_birth || "",
     roomId: activeChild.room_id || "",
+    keyPersonId: activeChild.key_person_id || "",
+    keyPersonName: activeChild.key_person_name || "",
     allergies: activeChild.allergies || "",
     allergiesStructured: normalizeStructuredAllergies(activeChild.allergies_structured),
     weaningStage: activeChild.weaning_stage || "",
@@ -947,6 +950,8 @@ export default function ChildProfileModal({
         lastName: String(activeChild.last_name || "").trim(),
         dob: String(activeChild.date_of_birth || ""),
         roomId: String(activeChild.room_id || ""),
+        keyPersonId: String(activeChild.key_person_id || ""),
+        keyPersonName: String(activeChild.key_person_name || "").trim(),
         allergies: String(activeChild.allergies || "").trim(),
         allergiesStructured: normalizeStructuredAllergies(activeChild.allergies_structured),
         weaningStage: String(activeChild.weaning_stage || ""),
@@ -962,6 +967,8 @@ export default function ChildProfileModal({
         lastName: String(currentEditForm?.lastName || "").trim(),
         dob: String(currentEditForm?.dob || ""),
         roomId: String(currentEditForm?.roomId || ""),
+        keyPersonId: String(currentEditForm?.keyPersonId || ""),
+        keyPersonName: String(currentEditForm?.keyPersonName || "").trim(),
         allergies: String(currentEditForm?.allergies || "").trim(),
         allergiesStructured: normalizeStructuredAllergies(currentEditForm?.allergiesStructured),
         weaningStage: String(currentEditForm?.weaningStage || ""),
@@ -1264,6 +1271,16 @@ export default function ChildProfileModal({
                 Eating: {activeChild.weaning_stage}
               </span>
             )}
+            <span
+              className={
+                "text-xs px-2.5 py-1 rounded-full " +
+                (activeChild.key_person_name
+                  ? "bg-emerald-50 text-emerald-900 border border-emerald-200 font-medium"
+                  : "bg-stone-100 text-stone-600")
+              }
+            >
+              Key person: {activeChild.key_person_name || "Not assigned"}
+            </span>
           </div>
 
           {/* Modal Sub-Navigation Tabs */}
@@ -2062,6 +2079,49 @@ export default function ChildProfileModal({
                           ))}
                         </select>
                       </div>
+                    </div>
+                    <div>
+                      <label htmlFor="edit-key-person" className="block text-xs font-medium mb-1">
+                        Key person (EYFS 2026 para 3.35)
+                      </label>
+                      {staffOptions.length > 0 ? (
+                        <select
+                          id="edit-key-person"
+                          value={currentEditForm.keyPersonId || ""}
+                          onChange={(e) => {
+                            const id = e.target.value;
+                            const found = staffOptions.find((s) => String(s.id) === String(id));
+                            updateEditForm({
+                              ...currentEditForm,
+                              keyPersonId: id,
+                              keyPersonName: found ? found.staff_name : "",
+                            });
+                          }}
+                          className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white"
+                        >
+                          <option value="">Not assigned</option>
+                          {staffOptions.map((st) => (
+                            <option key={st.id} value={st.id}>
+                              {st.staff_name}
+                              {st.staff_role ? ` (${st.staff_role})` : ""}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <input
+                          id="edit-key-person"
+                          placeholder="e.g. Pat Sample"
+                          value={currentEditForm.keyPersonName || ""}
+                          onChange={(e) =>
+                            updateEditForm({
+                              ...currentEditForm,
+                              keyPersonId: "",
+                              keyPersonName: e.target.value,
+                            })
+                          }
+                          className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm"
+                        />
+                      )}
                     </div>
                     <div>
                       <label className="block text-xs font-medium mb-1">

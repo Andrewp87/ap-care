@@ -53,6 +53,7 @@ import PagedHistoryPanel from "./components/PagedHistoryPanel";
 import VisitorSignInPanel from "./components/VisitorSignInPanel";
 import KitchenAllergyMatrix from "./components/KitchenAllergyMatrix";
 import ScrManagerSection from "./components/ScrManagerSection";
+import CreateInvoiceForm from "./components/CreateInvoiceForm";
 import ChildContactsFields, {
   buildContactsPayload,
   createEmptyContactsState,
@@ -105,6 +106,8 @@ const CHILDREN_SAFE_SELECT = [
   "last_name",
   "date_of_birth",
   "room_id",
+  "key_person_id",
+  "key_person_name",
   "allergies",
   "allergies_structured",
   "authorised_collectors",
@@ -369,13 +372,15 @@ const INITIAL_SG_FORM = {
   outcome: "",
 };
 
-const INITIAL_MSG_FORM = { childId: "", text: "" };
+const INITIAL_MSG_FORM = { childId: "", recipientUserId: "", text: "" };
 
 const INITIAL_ENROL_FORM = {
   firstName: "",
   lastName: "",
   dob: "",
   roomId: "",
+  keyPersonId: "",
+  keyPersonName: "",
   noKnownAllergies: false,
   allergies: "",
   allergiesStructured: [],
@@ -575,6 +580,7 @@ export default function App() {
   const [visitorLogs, setVisitorLogs] = useState([]);
   const [absenceFollowUps, setAbsenceFollowUps] = useState([]);
   const [provisionRecords, setProvisionRecords] = useState([]);
+  const [parentLinks, setParentLinks] = useState([]);
 
   // Fire Roll Call & Staff Sign-Out Confirm (offline-first, persisted on device)
   const [activeRollCall, setActiveRollCall] = useState(null);
@@ -1238,6 +1244,11 @@ export default function App() {
     };
     setSyncing(true);
     try {
+      const activeRoleLower = String(activeProfile.role || "").toLowerCase();
+      const canReadScr =
+        activeRoleLower === "site_owner" ||
+        activeRoleLower === "setting_manager_dsl" ||
+        activeRoleLower === "manager";
       const [
         settingsRows,
         roomRows,
@@ -1272,7 +1283,9 @@ export default function App() {
         supabaseFetch(`/rest/v1/ilp_plans?setting_id=eq.${settingId}&order=created_at.desc&limit=100`, {}, tok).catch(failed("SEND plans")),
         supabaseFetch(`/rest/v1/two_year_checks?setting_id=eq.${settingId}&order=created_at.desc&limit=100`, {}, tok).catch(failed("two-year checks")),
         supabaseFetch(`/rest/v1/safeguarding_records?setting_id=eq.${settingId}&order=created_at.desc&limit=100`, {}, tok).catch(failed("safeguarding")),
-        supabaseFetch(`/rest/v1/invoices?setting_id=eq.${settingId}&order=created_at.desc&limit=100`, {}, tok).catch(failed("invoices")),
+        canReadScr
+          ? supabaseFetch(`/rest/v1/invoices?setting_id=eq.${settingId}&order=created_at.desc&limit=100`, {}, tok).catch(failed("invoices"))
+          : Promise.resolve([]),
         supabaseFetch(`/rest/v1/messages?setting_id=eq.${settingId}&order=created_at.desc&limit=100`, {}, tok).catch(failed("messages")),
       ]);
 
@@ -1310,12 +1323,7 @@ export default function App() {
       const firstSleep = Math.min(
         ...(sleepRows || []).map((s) => new Date(s.started_at || s.created_at).getTime()).filter(Number.isFinite)
       );
-      const activeRoleLower = String(activeProfile.role || "").toLowerCase();
-      const canReadScr =
-        activeRoleLower === "site_owner" ||
-        activeRoleLower === "setting_manager_dsl" ||
-        activeRoleLower === "manager";
-      const [sleepCheckRes, openVisitors, openRollCalls, scrRows, pfaRows, absenceRows, provisionRows] = await Promise.all([
+      const [sleepCheckRes, openVisitors, openRollCalls, scrRows, pfaRows, absenceRows, provisionRows, parentLinkRows] = await Promise.all([
         Number.isFinite(firstSleep)
           ? fetchAllActiveRows({
               ...fetchOpts,
@@ -1350,6 +1358,7 @@ export default function App() {
           {},
           tok
         ).catch(() => []),
+        supabaseFetch("/rest/v1/rpc/list_setting_parent_links", { method: "POST" }, tok).catch(() => []),
       ]);
       // Resume today's roll call if one is still open, e.g. after a refresh or on another tablet.
       const startedAt = (rc) => String(rc.started_at || rc.created_at || "");
@@ -1477,6 +1486,7 @@ export default function App() {
       if (Array.isArray(msgRows)) setMessages(msgRows);
       if (Array.isArray(absenceRows)) setAbsenceFollowUps(absenceRows);
       if (Array.isArray(provisionRows)) setProvisionRecords(provisionRows);
+      if (Array.isArray(parentLinkRows)) setParentLinks(parentLinkRows);
 
       if (activeRoleLower === "site_owner" || activeRoleLower === "setting_manager_dsl") {
         try {
@@ -2129,6 +2139,8 @@ export default function App() {
           last_name: enrolForm.lastName.trim(),
           date_of_birth: enrolForm.dob,
           room_id: enrolForm.roomId,
+          key_person_id: enrolForm.keyPersonId || null,
+          key_person_name: (enrolForm.keyPersonName || "").trim() || null,
           allergies: allergyValue,
           allergies_structured: cleanStructuredAllergies,
           ...(enrolForm.weaningStage ? { weaning_stage: enrolForm.weaningStage } : {}),
@@ -2183,6 +2195,8 @@ export default function App() {
       lastName: child.last_name || "",
       dob: child.date_of_birth || "",
       roomId: child.room_id || "",
+      keyPersonId: child.key_person_id || "",
+      keyPersonName: child.key_person_name || "",
       allergies: child.allergies || "",
       allergiesStructured: normalizeStructuredAllergies(child.allergies_structured),
       weaningStage: child.weaning_stage || "",
@@ -2218,6 +2232,8 @@ export default function App() {
         last_name: editChildForm.lastName.trim(),
         date_of_birth: editChildForm.dob,
         room_id: editChildForm.roomId || null,
+        key_person_id: editChildForm.keyPersonId || null,
+        key_person_name: (editChildForm.keyPersonName || "").trim() || null,
         allergies: summaryAllergies,
         allergies_structured: cleanStructured,
         weaning_stage: editChildForm.weaningStage || null,
@@ -3411,6 +3427,11 @@ export default function App() {
       showToast("error", "Please select a child and enter a message.");
       return;
     }
+    const linkedParents = parentLinks.filter((pl) => String(pl.child_id) === String(msgForm.childId));
+    if (linkedParents.length > 0 && !msgForm.recipientUserId) {
+      showToast("error", "Please choose which parent or carer should receive this reply.");
+      return;
+    }
     setMsgBusy(true);
     try {
       const created = await supabaseFetch("/rest/v1/messages", {
@@ -3422,6 +3443,7 @@ export default function App() {
           sender_id: profile.id,
           sender_name: profile.full_name || session?.email || "Setting Staff",
           sender_role: profile.role || "staff",
+          recipient_user_id: msgForm.recipientUserId || null,
           message_text: msgForm.text.trim(),
           created_at: new Date().toISOString(),
         }),
@@ -3434,6 +3456,22 @@ export default function App() {
       showToast("error", formatError(err));
     } finally {
       setMsgBusy(false);
+    }
+  };
+
+  const handleMarkInvoicePaid = async (inv) => {
+    if (!isManagerOrDsl || !inv?.id) return;
+    try {
+      await supabaseFetch(`/rest/v1/invoices?id=eq.${inv.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: "Paid" }),
+      });
+      setInvoices((prev) => prev.map((row) => (row.id === inv.id ? { ...row, status: "Paid" } : row)));
+      await appendAudit("Billing", `Marked invoice ${inv.invoice_number} (${inv.family_label}) as Paid`);
+      showToast("success", `Invoice ${inv.invoice_number} marked as Paid.`);
+    } catch (err) {
+      console.error("Mark invoice paid failed:", err);
+      showToast("error", formatError(err));
     }
   };
 
@@ -4295,6 +4333,11 @@ export default function App() {
                                         {child.first_name} {child.last_name}
                                       </button>
                                       <div className="flex flex-wrap gap-1.5 mt-1">
+                                        {child.key_person_name && (
+                                          <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-900 border border-emerald-200">
+                                            Key person: {child.key_person_name}
+                                          </span>
+                                        )}
                                         <span className="text-xs text-stone-500">
                                           {isIn ? "Signed in" : "Out"}
                                         </span>
@@ -5366,6 +5409,43 @@ export default function App() {
                       </select>
                     </div>
                   </div>
+                  <div>
+                    <label htmlFor="enrol-key-person" className="block text-sm font-medium mb-1">
+                      Key person (EYFS 2026 para 3.35)
+                    </label>
+                    {(floorPfaList.length > 0 || staffList.some((s) => !s.archived)) ? (
+                      <select
+                        id="enrol-key-person"
+                        value={enrolForm.keyPersonId || ""}
+                        onChange={(e) => {
+                          const staffOptions = floorPfaList.length > 0 ? floorPfaList : staffList.filter((s) => !s.archived);
+                          const id = e.target.value;
+                          const found = staffOptions.find((s) => String(s.id) === String(id));
+                          setEnrolForm({
+                            ...enrolForm,
+                            keyPersonId: id,
+                            keyPersonName: found ? found.staff_name : "",
+                          });
+                        }}
+                        className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white"
+                      >
+                        <option value="">Assign later...</option>
+                        {(floorPfaList.length > 0 ? floorPfaList : staffList.filter((s) => !s.archived)).map((st) => (
+                          <option key={st.id} value={st.id}>
+                            {st.staff_name}{st.staff_role ? ` (${st.staff_role})` : ""}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        id="enrol-key-person"
+                        placeholder="e.g. Pat Sample"
+                        value={enrolForm.keyPersonName || ""}
+                        onChange={(e) => setEnrolForm({ ...enrolForm, keyPersonId: "", keyPersonName: e.target.value })}
+                        className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm"
+                      />
+                    )}
+                  </div>
                   {enrolAgeBand && enrolRoom?.age_band && enrolAgeBand !== enrolRoom.age_band && (
                     <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-950">
                       Check the room: this child is in the {AGE_BAND_LABELS[enrolAgeBand]} age group, but {enrolRoom.name} is for{" "}
@@ -5880,11 +5960,56 @@ export default function App() {
                     />
                     <div>
                       <label htmlFor="msg-child" className="block text-xs font-medium mb-1">Child *</label>
-                      <select id="msg-child" required value={msgForm.childId} onChange={(e) => setMsgForm({ ...msgForm, childId: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white">
+                      <select
+                        id="msg-child"
+                        required
+                        value={msgForm.childId}
+                        onChange={(e) => {
+                          const nextChildId = e.target.value;
+                          const linked = parentLinks.filter((pl) => String(pl.child_id) === String(nextChildId));
+                          setMsgForm({
+                            ...msgForm,
+                            childId: nextChildId,
+                            recipientUserId: linked.length === 1 ? linked[0].parent_user_id : "",
+                          });
+                        }}
+                        className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white"
+                      >
                         <option value="">Select child...</option>
                         {childrenRoster.map((c) => <option key={c.id} value={c.id}>{c.first_name} {c.last_name}</option>)}
                       </select>
                     </div>
+                    {msgForm.childId && (() => {
+                      const linkedParents = parentLinks.filter((pl) => String(pl.child_id) === String(msgForm.childId));
+                      if (linkedParents.length === 0) {
+                        return (
+                          <p className="text-xs text-stone-500">
+                            No parent portal account is linked to this child yet — this message will be saved in the nursery log.
+                          </p>
+                        );
+                      }
+                      return (
+                        <div>
+                          <label htmlFor="msg-recipient" className="block text-xs font-medium mb-1">
+                            Send to parent / carer * (only this parent sees the reply)
+                          </label>
+                          <select
+                            id="msg-recipient"
+                            required
+                            value={msgForm.recipientUserId || ""}
+                            onChange={(e) => setMsgForm({ ...msgForm, recipientUserId: e.target.value })}
+                            className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white"
+                          >
+                            <option value="">Select parent / carer...</option>
+                            {linkedParents.map((lp) => (
+                              <option key={lp.parent_user_id} value={lp.parent_user_id}>
+                                {lp.full_name}{lp.email ? ` (${lp.email})` : ""}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      );
+                    })()}
                     <div>
                       <label htmlFor="msg-text" className="block text-xs font-medium mb-1">Message *</label>
                       <textarea id="msg-text" rows={3} required value={msgForm.text} onChange={(e) => setMsgForm({ ...msgForm, text: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
@@ -5914,9 +6039,14 @@ export default function App() {
                           const ch = childrenRoster.find((x) => x.id === m.child_id);
                           return (
                             <div key={m.id} className="rounded-xl border border-stone-200 p-3 text-xs space-y-1">
-                              <div className="flex justify-between gap-2">
+                              <div className="flex flex-wrap justify-between gap-2">
                                 <span className="font-semibold text-stone-900">
                                   {m.sender_name} {ch ? `→ ${ch.first_name} ${ch.last_name}` : ""}
+                                  {m.recipient_name ? (
+                                    <span className="ml-1.5 px-2 py-0.5 rounded-full bg-stone-100 text-stone-700 font-medium text-[11px]">
+                                      Private to {m.recipient_name}
+                                    </span>
+                                  ) : null}
                                 </span>
                                 <span className="text-stone-500">{formatDateTimeUK(m.created_at)}</span>
                               </div>
@@ -5929,42 +6059,83 @@ export default function App() {
                   />
                 </section>
 
-                <PagedHistoryPanel
-                  title="Invoices"
-                  table="invoices"
-                  settingId={profile?.setting_id}
-                  orderColumn="created_at"
-                  dateColumn="created_at"
-                  pageSize={25}
-                  refreshKey={`${invoices.length}:${invoices[0]?.id || ""}`}
-                  supabaseUrl={supabaseUrl}
-                  supabaseAnonKey={supabaseAnonKey}
-                  accessToken={session?.accessToken}
-                  fetchImpl={fetchWithRenewal}
-                  emptyMessage="No invoices issued yet."
-                  renderContent={(pageRows) => (
-                    <div className="space-y-3">
-                      {pageRows.map((inv) => (
-                        <div key={inv.id} className="rounded-xl border border-stone-200 p-4 text-xs space-y-1.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="text-sm font-semibold text-stone-900">
-                              {inv.invoice_number} · {inv.family_label}
-                            </p>
-                            <span className="px-2 py-0.5 rounded-full bg-stone-100 text-stone-800 font-medium">
-                              {inv.status}
-                            </span>
+                {isManagerOrDsl ? (
+                  <PagedHistoryPanel
+                    title="Invoices"
+                    table="invoices"
+                    settingId={profile?.setting_id}
+                    orderColumn="created_at"
+                    dateColumn="created_at"
+                    pageSize={25}
+                    refreshKey={`${invoices.length}:${invoices.filter((i) => i.status === "Paid").length}:${invoices[0]?.id || ""}`}
+                    supabaseUrl={supabaseUrl}
+                    supabaseAnonKey={supabaseAnonKey}
+                    accessToken={session?.accessToken}
+                    fetchImpl={fetchWithRenewal}
+                    emptyMessage="No invoices issued yet."
+                    topBanner={
+                      <CreateInvoiceForm
+                        childrenRoster={childrenRoster}
+                        profile={profile}
+                        supabaseFetch={supabaseFetch}
+                        onCreated={(row) => setInvoices((prev) => [row, ...prev])}
+                        appendAudit={appendAudit}
+                        showToast={showToast}
+                        formatError={formatError}
+                      />
+                    }
+                    renderContent={(pageRows) => (
+                      <div className="space-y-3">
+                        {pageRows.map((inv) => (
+                          <div key={inv.id} className="rounded-xl border border-stone-200 p-4 text-xs space-y-1.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <p className="text-sm font-semibold text-stone-900">
+                                {inv.invoice_number} · {inv.family_label}
+                                {inv.billing_period ? ` (${inv.billing_period})` : ""}
+                              </p>
+                              <div className="flex items-center gap-2">
+                                <span
+                                  className={
+                                    "px-2 py-0.5 rounded-full font-medium " +
+                                    (inv.status === "Paid"
+                                      ? "bg-emerald-100 text-emerald-900"
+                                      : inv.status === "Overdue"
+                                      ? "bg-red-100 text-red-900"
+                                      : "bg-stone-100 text-stone-800")
+                                  }
+                                >
+                                  {inv.status}
+                                </span>
+                                {inv.status !== "Paid" && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleMarkInvoicePaid(inv)}
+                                    className="min-h-[34px] px-2.5 rounded-lg border border-stone-300 bg-white text-stone-700 font-medium hover:bg-stone-50"
+                                  >
+                                    Mark paid
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                            <div className="grid grid-cols-2 gap-1 text-stone-600">
+                              <span>Gross fee: {formatMoneyGBP(inv.gross_fee)}</span>
+                              <span>Funded deduction: {formatMoneyGBP(inv.funded_deduction)}</span>
+                              <span>Tax-Free Childcare: {formatMoneyGBP(inv.tfc_credit)}</span>
+                              <span className="font-semibold text-stone-900">Net due: {formatMoneyGBP(inv.net_due)}</span>
+                            </div>
                           </div>
-                          <div className="grid grid-cols-2 gap-1 text-stone-600">
-                            <span>Gross fee: {formatMoneyGBP(inv.gross_fee)}</span>
-                            <span>Funded deduction: {formatMoneyGBP(inv.funded_deduction)}</span>
-                            <span>Tax-Free Childcare: {formatMoneyGBP(inv.tfc_credit)}</span>
-                            <span className="font-semibold text-stone-900">Net due: {formatMoneyGBP(inv.net_due)}</span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                />
+                        ))}
+                      </div>
+                    )}
+                  />
+                ) : (
+                  <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-2">
+                    <h2 className="text-base font-semibold text-stone-900">Invoices</h2>
+                    <p className="text-sm text-stone-600">
+                      Invoices and family billing are restricted to Managers, DSLs, and Site Owners.
+                    </p>
+                  </section>
+                )}
               </div>
             )}
 
@@ -6232,6 +6403,7 @@ export default function App() {
         <ChildProfileModal
           child={profileChild}
           rooms={rooms}
+          staffOptions={floorPfaList.length > 0 ? floorPfaList : staffList.filter((s) => !s.archived)}
           isSignedIn={Boolean(openChildAttMap[profileChild.id])}
           childAttendance={childAttendance}
           medConsents={medConsents}

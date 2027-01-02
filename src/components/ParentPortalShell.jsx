@@ -397,6 +397,9 @@ export default function ParentPortalShell({
                       {activeChild.weaning_stage
                         ? " · " + activeChild.weaning_stage
                         : ""}
+                      {activeChild.key_person_name
+                        ? " · Key person: " + activeChild.key_person_name
+                        : ""}
                     </p>
                   </div>
                   <span
@@ -426,8 +429,8 @@ export default function ParentPortalShell({
             )}
 
             <p className="text-xs text-stone-600">
-              Everyone linked to this child, including another parent or carer, can read these
-              messages and Home Voice notes.
+              Your messages and Home Voice notes are private between you and the nursery team — other
+              parents or carers linked to your child cannot see them.
             </p>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
