@@ -3,9 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "npm run code && npm run screens",
+    "test": "npm run code && npm run screens && npm run saves -- --reuse-build",
     "code": "cd .. && eslint -c checks/eslint.config.js src",
     "screens": "node screens.mjs",
+    "saves": "node saves.mjs",
     "accept": "node screens.mjs --accept"
   },
   "dependencies": {
