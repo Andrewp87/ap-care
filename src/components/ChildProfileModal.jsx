@@ -895,6 +895,7 @@ export default function ChildProfileModal({
 
   const [activeSubTab, setActiveSubTab] = useState("overview");
   const [confirmArchive, setConfirmArchive] = useState(false);
+  const [showUnsavedPrompt, setShowUnsavedPrompt] = useState(false);
 
   const [localEditForm, setLocalEditForm] = useState(() => ({
     firstName: activeChild.first_name || "",
@@ -913,6 +914,7 @@ export default function ChildProfileModal({
   // Keep structured contacts form synced when switching children or after saving
   useEffect(() => {
     setEditContacts(normalizeChildContacts(activeChild));
+    setShowUnsavedPrompt(false);
   }, [
     activeChild.id,
     activeChild.parents_details,
@@ -928,6 +930,49 @@ export default function ChildProfileModal({
 
   const currentEditForm = editChildForm || localEditForm;
   const updateEditForm = setEditChildForm || setLocalEditForm;
+
+  const stripContactKeys = (contacts) => ({
+    parents: (contacts?.parents || []).map(({ _key, ...rest }) => rest),
+    otherPr: (contacts?.otherPr || []).map(({ _key, ...rest }) => rest),
+    livesWith: String(contacts?.livesWith || "").trim(),
+    emergencyContacts: (contacts?.emergencyContacts || []).map(({ _key, ...rest }) => rest),
+    expectedDays: Array.isArray(contacts?.expectedDays) ? contacts.expectedDays : [],
+    collectors: (contacts?.collectors || []).map(({ _key, ...rest }) => rest),
+  });
+
+  const baselineEditSnapshot = useMemo(
+    () =>
+      JSON.stringify({
+        firstName: String(activeChild.first_name || "").trim(),
+        lastName: String(activeChild.last_name || "").trim(),
+        dob: String(activeChild.date_of_birth || ""),
+        roomId: String(activeChild.room_id || ""),
+        allergies: String(activeChild.allergies || "").trim(),
+        allergiesStructured: normalizeStructuredAllergies(activeChild.allergies_structured),
+        weaningStage: String(activeChild.weaning_stage || ""),
+        contacts: stripContactKeys(normalizeChildContacts(activeChild)),
+      }),
+    [activeChild]
+  );
+
+  const currentEditSnapshot = useMemo(
+    () =>
+      JSON.stringify({
+        firstName: String(currentEditForm?.firstName || "").trim(),
+        lastName: String(currentEditForm?.lastName || "").trim(),
+        dob: String(currentEditForm?.dob || ""),
+        roomId: String(currentEditForm?.roomId || ""),
+        allergies: String(currentEditForm?.allergies || "").trim(),
+        allergiesStructured: normalizeStructuredAllergies(currentEditForm?.allergiesStructured),
+        weaningStage: String(currentEditForm?.weaningStage || ""),
+        contacts: stripContactKeys(editContacts),
+      }),
+    [currentEditForm, editContacts]
+  );
+
+  const hasUnsavedChanges =
+    currentEditSnapshot !== baselineEditSnapshot ||
+    Boolean(String(newPin1 || "").length > 0 || String(newPin2 || "").length > 0);
 
   const roomObj = useMemo(
     () => activeRooms.find((r) => r.id === activeChild.room_id) || null,
@@ -1052,8 +1097,41 @@ export default function ChildProfileModal({
   ];
 
   const handleClose = () => {
+    if (editChildBusy || pinBusy) return;
+    if (hasUnsavedChanges) {
+      setShowUnsavedPrompt(true);
+      return;
+    }
     if (typeof onClose === "function") onClose();
   };
+
+  const handleDiscardAndClose = () => {
+    setShowUnsavedPrompt(false);
+    if (typeof setNewPin1 === "function") setNewPin1("");
+    if (typeof setNewPin2 === "function") setNewPin2("");
+    if (typeof onClose === "function") onClose();
+  };
+
+  useEffect(() => {
+    if (isStandalonePreview) return;
+    const onKeyDown = (e) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (showUnsavedPrompt) {
+        setShowUnsavedPrompt(false);
+        return;
+      }
+      if (editChildBusy || pinBusy) return;
+      if (hasUnsavedChanges) {
+        setShowUnsavedPrompt(true);
+        return;
+      }
+      if (typeof onClose === "function") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isStandalonePreview, showUnsavedPrompt, editChildBusy, pinBusy, hasUnsavedChanges, onClose]);
 
   const handleFormSubmit = (e) => {
     const contactPayload = buildContactsPayload(editContacts);
@@ -1079,6 +1157,11 @@ export default function ChildProfileModal({
           ? "min-h-screen bg-[#F5F4F0] flex items-center justify-center p-4 font-sans text-stone-900"
           : "fixed inset-0 bg-black/45 flex items-center justify-center p-3 sm:p-4 z-50 overflow-y-auto"
       }
+      onClick={(e) => {
+        if (!isStandalonePreview && e.target === e.currentTarget) {
+          handleClose();
+        }
+      }}
       role="dialog"
       aria-modal="true"
       aria-label={
@@ -1091,6 +1174,34 @@ export default function ChildProfileModal({
       <div className="w-full max-w-3xl rounded-2xl bg-white shadow-xl border border-stone-200 flex flex-col max-h-[92vh] overflow-hidden">
         {/* PINNED SAFETY HEADER */}
         <div className="p-4 sm:p-5 border-b border-stone-200 bg-white space-y-2.5 shrink-0">
+          {showUnsavedPrompt && (
+            <div
+              role="alertdialog"
+              aria-label="Unsaved changes"
+              className="rounded-xl border border-amber-300 bg-amber-50 p-3 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950"
+            >
+              <span className="font-medium">
+                You have unsaved changes to this child&apos;s profile. Discard them and close?
+              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowUnsavedPrompt(false)}
+                  className="min-h-[44px] px-3 rounded-lg bg-white border border-amber-300 text-amber-950 font-medium hover:bg-amber-100"
+                >
+                  Keep editing
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDiscardAndClose}
+                  className="min-h-[44px] px-3 rounded-lg bg-[#B42318] text-white font-medium hover:bg-red-800"
+                >
+                  Discard changes
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="flex items-start justify-between gap-3">
             <div>
               <h2 className="text-lg font-semibold text-stone-900 leading-tight">
