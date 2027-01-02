@@ -26,7 +26,7 @@ const data = {
   ],
   children: [
     {
-      id: "c1", first_name: "Ann", last_name: "Sample", date_of_birth: "2025-06-01", room_id: "r1", allergies: "Peanut (severe)",
+      id: "c1", first_name: "Ann", last_name: "Sample", date_of_birth: "2025-06-01", room_id: "r1", key_person_id: "p1", key_person_name: "Pat Sample", allergies: "Peanut (severe)",
       weaning_stage: "Mashed & soft finger foods", guardian_name: "Mum Sample", guardian_phone: "07700900000", lives_with: "Both parents",
       authorised_collectors: ["Mum Sample"], expected_days: ["Mon"], archived: false,
       parents_details: [{ name: "Mum Sample", phone: "07700900000", address: "1 Sample Road", parental_responsibility: true }],
@@ -36,6 +36,7 @@ const data = {
     },
     { id: "c2", first_name: "Ben", last_name: "Sample", date_of_birth: "2025-05-01", room_id: "r1", allergies: "No known allergies", archived: false },
     { id: "c3", first_name: "Cal", last_name: "Sample", date_of_birth: "2022-05-01", room_id: "r2", allergies: "No known allergies", archived: false },
+    { id: "c-arch", first_name: "Dan", last_name: "Archived", date_of_birth: "2023-04-01", room_id: "r2", allergies: "No known allergies", archived: true },
   ],
   child_attendance: [
     { id: "a1", child_id: "c1", room_id: "r1", signed_in_at: at(), signed_out_at: null },
@@ -69,11 +70,11 @@ const data = {
     { id: "l2", child_id: "c1", child_label: "Ann Sample", consent_id: "m1", medicine_name: "Calpol", dose_given: "50 ml", administered_by: "Pat Sample", time_given: at(-60), created_at: at(-60), voided_at: at(-59), void_reason: "Incorrect dose" },
   ],
   accident_reports: [
-    { id: "x1", child_id: "c1", child_label: "Ann Sample", accident_date: "2026-01-05", accident_time: "10:15", location: "Garden", injury_summary: "Bumped knee", first_aid_given: "Cold pack", staff_involved: "Pat Sample", witnesses: "Dana Lead", parent_informed_at: at(-50), parent_informed_by: "Pat Sample", guardian_signed: true, signed_by_name: "Mum Sample" },
+    { id: "x1", child_id: "c1", child_label: "Ann Sample", accident_date: "2026-01-05", accident_time: "10:15", location: "Garden", injury_summary: "Bumped knee", first_aid_given: "Cold pack", staff_involved: "Pat Sample", witnesses: "Dana Lead", parent_informed_at: at(-50), parent_informed_by: "Pat Sample", guardian_signed: true, signed_by_name: "Mum Sample", amendments: [], ofsted_notifiable: false },
   ],
   child_observations: [
-    { id: "o1", child_id: "c1", developmental_area: "Literacy", notice: "Stacked blocks", recognise: "Fine motor", respond: "Offer more", reflect: "Went well", flag_for_discussion: true, barrier_note: "Needs grip", practitioner: "Pat Sample", source_type: "practitioner" },
-    { id: "o2", child_id: "c1", developmental_area: "Literacy", notice: "Sang at home", parent_carer_contribution: "Sang at home", source_type: "parent", practitioner: "Mum Sample" },
+    { id: "o1", child_id: "c1", developmental_area: "Literacy", notice: "Stacked blocks", recognise: "Fine motor", respond: "Offer more", reflect: "Went well", flag_for_discussion: true, barrier_note: "Needs grip", practitioner: "Pat Sample", source_type: "practitioner", amendments: [] },
+    { id: "o2", child_id: "c1", developmental_area: "Literacy", notice: "Sang at home", parent_carer_contribution: "Sang at home", source_type: "parent", practitioner: "Mum Sample", amendments: [] },
   ],
   ilp_plans: [
     { id: "i1", child_id: "c1", area_of_need: "Cognition and Learning", apdr_stage: "Plan", assess: { summary: "Observed expressive language delay in group time" }, strengths: "Loves music", targets: "Two-word phrases", strategies: "Signs", provision_summary: "Weekly group", responsible_lead: "Sam Senco", review_date: "2027-02-01", review_outcome: "Good progress", history: [{ at: at(-50), stage: "Assess", by: "Dana Lead", note: "Created" }] },
@@ -84,8 +85,8 @@ const data = {
   safeguarding_records: [
     { id: "g1", child_id: "c1", child_initials: "A.S.", category: "Physical / Injury", chronology_note: "Bruise noticed", anatomical_zone: "Left arm", action_taken: "Told DSL", referrals: { children_social_care: true, notes: "REF1" }, outcome: "Awaiting reply", status: "Open", incident_date: "2026-01-05" },
   ],
-  invoices: [{ id: "n1", child_id: "c1", invoice_number: "INV-1", family_label: "Sample family", gross_fee: 240, funded_deduction: 99.5, tfc_credit: 20, net_due: 120.5, status: "Due" }],
-  messages: [{ id: "e1", child_id: "c1", sender_name: "Dana Lead", message_text: "Hello" }],
+  invoices: [{ id: "n1", invoice_number: "INV-1", family_label: "Sample family", billing_period: "October 2026", gross_fee: 240, funded_deduction: 99.5, tfc_credit: 20, net_due: 120.5, status: "Issued" }],
+  messages: [{ id: "e1", child_id: "c1", sender_name: "Dana Lead", recipient_user_id: "u-P", recipient_name: "Mum Sample", message_text: "Hello" }],
   audit_logs: [{ id: "u1", actor_name: "Dana Lead", category: "Attendance", action_description: "Signed in Ann Sample" }],
   sleep_logs: [
     { id: "z2", child_id: "c1", child_label: "Ann Sample", cot_identifier: "Cot 1", is_active: true, started_at: at(-0.1), ended_at: null, policy_interval_minutes: 10 },
@@ -95,6 +96,15 @@ const data = {
   visitor_logs: [{ id: "v1", visitor_name: "Vic Visitor", organisation: "Boiler Co", purpose: "Contractor", signed_in_at: at(), signed_out_at: null }],
   absence_follow_ups: [],
   provision_records: [],
+  mealtime_pfa_checks: [
+    { id: "mp1", room_id: "r1", room_name: "Acorns", meal_date: "2026-10-14", meal_slot: "Lunch", first_aider_name: "Pat Sample", pfa_verified: true, confirmed_by_name: "Dana Lead" },
+  ],
+  outing_records: [
+    { id: "out1", destination: "Local Park", outing_date: "2026-10-14", departure_time: "10:00", expected_return_time: "11:30", lead_staff_name: "Dana Lead", staff_names: ["Pat Sample"], child_ids: ["c1"], child_labels: ["Ann Sample"], pfa_holder_name: "Pat Sample", risk_assessment_completed: true, hazards_and_controls: "Hi-vis vests and walking rope", emergency_kit_checked: true, parent_consent_checked: true, headcount_out: 1, status: "Out" },
+  ],
+  setting_invitations: [
+    { id: "inv1", email: "newstarter@sample.test", full_name: "New Starter", role: "floor_practitioner", status: "pending", invited_by_name: "Dana Lead" },
+  ],
   roll_calls: [],
   roll_call_entries: [],
 };
@@ -102,7 +112,7 @@ for (const rows of Object.values(data)) for (const row of rows) Object.assign(ro
 
 // What the database rules allow each role to read
 const HIDDEN = {
-  F: ["safeguarding_records", "audit_logs", "scr_entries"],
+  F: ["safeguarding_records", "audit_logs", "scr_entries", "invoices", "setting_invitations"],
   M: ["safeguarding_records", "audit_logs"],
 };
 const PARENT_MAY_READ = ["settings", "messages"];
@@ -393,6 +403,109 @@ export function startServer(port, options = {}) {
         return json(200, [
           { created_at: at(-1), admin_email: "A@sample.test", action: "Added the nursery Sample Nursery", nursery: "Sample Nursery" },
         ]);
+      }
+      if (url.pathname === "/api/rest/v1/rpc/list_setting_parent_links") {
+        const role = (req.headers.authorization || "").replace("Bearer ", "");
+        if (!["S", "D", "M", "F"].includes(role)) return json(200, []);
+        return json(200, [
+          { child_id: "c1", parent_user_id: "u-P", full_name: "Mum Sample", email: "P@sample.test" },
+          { child_id: "c1", parent_user_id: "u-P2", full_name: "Dad Sample", email: "P2@sample.test" },
+        ]);
+      }
+      if (url.pathname === "/api/rest/v1/rpc/amend_accident_report") {
+        const role = (req.headers.authorization || "").replace("Bearer ", "");
+        if (!["S", "D", "M", "F"].includes(role)) return json(403, { message: "Only staff can amend an accident report." });
+        const p = JSON.parse(body || "{}");
+        const rec = store.accident_reports.find((a) => a.id === p.p_accident_id);
+        if (!rec) return json(404, { message: "Accident report not found." });
+        const entry = { id: `am-${Date.now()}`, at: at(), by_name: "Sample User", reason: p.p_reason, note: p.p_note };
+        const updated = { ...rec, amendments: [...(rec.amendments || []), entry] };
+        if (options.stateful) {
+          store.accident_reports = store.accident_reports.map((a) => (a.id === rec.id ? updated : a));
+        }
+        return json(200, updated);
+      }
+      if (url.pathname === "/api/rest/v1/rpc/amend_child_observation") {
+        const role = (req.headers.authorization || "").replace("Bearer ", "");
+        if (!["S", "D", "M", "F"].includes(role)) return json(403, { message: "Only staff can amend an observation." });
+        const p = JSON.parse(body || "{}");
+        const rec = store.child_observations.find((o) => o.id === p.p_observation_id);
+        if (!rec) return json(404, { message: "Observation not found." });
+        const entry = { id: `am-${Date.now()}`, at: at(), by_name: "Sample User", reason: p.p_reason, note: p.p_note };
+        const updated = { ...rec, amendments: [...(rec.amendments || []), entry] };
+        if (options.stateful) {
+          store.child_observations = store.child_observations.map((o) => (o.id === rec.id ? updated : o));
+        }
+        return json(200, updated);
+      }
+      if (url.pathname === "/api/rest/v1/rpc/mark_accident_ofsted_notified") {
+        const role = (req.headers.authorization || "").replace("Bearer ", "");
+        if (!["S", "D", "M"].includes(role)) return json(403, { message: "Only a manager, DSL, or site owner can record Ofsted notification." });
+        const p = JSON.parse(body || "{}");
+        const rec = store.accident_reports.find((a) => a.id === p.p_accident_id);
+        if (!rec) return json(404, { message: "Accident report not found." });
+        const updated = { ...rec, ofsted_notifiable: true, ofsted_notified_at: at(), ofsted_notified_by: "Sample User", ofsted_reference: p.p_reference || null };
+        if (options.stateful) {
+          store.accident_reports = store.accident_reports.map((a) => (a.id === rec.id ? updated : a));
+        }
+        return json(200, updated);
+      }
+      if (url.pathname === "/api/rest/v1/rpc/restore_archived_child") {
+        const role = (req.headers.authorization || "").replace("Bearer ", "");
+        if (!["S", "D", "M"].includes(role)) return json(403, { message: "Only a manager, DSL, or site owner can restore an archived child." });
+        const p = JSON.parse(body || "{}");
+        const rec = store.children.find((c) => c.id === p.p_child_id);
+        if (!rec) return json(404, { message: "Archived child not found." });
+        const updated = { ...rec, archived: false };
+        if (options.stateful) {
+          store.children = store.children.map((c) => (c.id === rec.id ? updated : c));
+        }
+        return json(200, updated);
+      }
+      if (url.pathname === "/api/rest/v1/rpc/list_setting_members") {
+        const role = (req.headers.authorization || "").replace("Bearer ", "");
+        if (!["S", "D", "M"].includes(role)) return json(200, []);
+        return json(200, [
+          { id: "u-S", full_name: "Owner Sample", email: "S@sample.test", role: "site_owner" },
+          { id: "u-D", full_name: "Dana Lead", email: "D@sample.test", role: "setting_manager_dsl" },
+          { id: "u-M", full_name: "Morgan Manager", email: "M@sample.test", role: "manager" },
+          { id: "u-F", full_name: "Pat Sample", email: "F@sample.test", role: "floor_practitioner" },
+        ]);
+      }
+      if (url.pathname === "/api/rest/v1/rpc/update_setting_member_role") {
+        const role = (req.headers.authorization || "").replace("Bearer ", "");
+        if (!["S", "D"].includes(role)) return json(403, { message: "Only Site Owner or DSL can change roles." });
+        const p = JSON.parse(body || "{}");
+        return json(200, { id: p.p_user_id, role: p.p_role });
+      }
+      if (url.pathname === "/api/rest/v1/rpc/create_setting_invitation") {
+        const role = (req.headers.authorization || "").replace("Bearer ", "");
+        if (!["S", "D", "M"].includes(role)) return json(403, { message: "Only a manager, DSL, or site owner can invite users." });
+        const p = JSON.parse(body || "{}");
+        const inv = {
+          id: `inv-${Date.now()}`,
+          setting_id: S,
+          email: p.p_email,
+          full_name: p.p_full_name,
+          role: p.p_role,
+          child_id: p.p_child_id || null,
+          status: "pending",
+          invited_by_name: "Sample User",
+          created_at: at(),
+        };
+        if (options.stateful) store.setting_invitations = [inv, ...(store.setting_invitations || [])];
+        return json(200, inv);
+      }
+      if (url.pathname === "/api/rest/v1/rpc/revoke_setting_invitation") {
+        const role = (req.headers.authorization || "").replace("Bearer ", "");
+        if (!["S", "D", "M"].includes(role)) return json(403, { message: "Only a manager, DSL, or site owner can revoke invitations." });
+        const p = JSON.parse(body || "{}");
+        const rec = (store.setting_invitations || []).find((i) => i.id === p.p_invite_id);
+        const updated = { ...(rec || { id: p.p_invite_id }), status: "revoked", revoked_at: at() };
+        if (options.stateful) {
+          store.setting_invitations = (store.setting_invitations || []).map((i) => (i.id === p.p_invite_id ? updated : i));
+        }
+        return json(200, updated);
       }
       if (url.pathname.startsWith("/api/rest/v1/")) {
         const role = (req.headers.authorization || "").replace("Bearer ", "");

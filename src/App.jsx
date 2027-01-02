@@ -53,6 +53,13 @@ import PagedHistoryPanel from "./components/PagedHistoryPanel";
 import VisitorSignInPanel from "./components/VisitorSignInPanel";
 import KitchenAllergyMatrix from "./components/KitchenAllergyMatrix";
 import ScrManagerSection from "./components/ScrManagerSection";
+import CreateInvoiceForm from "./components/CreateInvoiceForm";
+import AmendmentTrail from "./components/AmendmentTrail";
+import ArchivedChildrenPanel from "./components/ArchivedChildrenPanel";
+import MealtimePfaPanel from "./components/MealtimePfaPanel";
+import OutingsPanel from "./components/OutingsPanel";
+import SettingTeamPanel from "./components/SettingTeamPanel";
+import ExportsPanel from "./components/ExportsPanel";
 import ChildContactsFields, {
   buildContactsPayload,
   createEmptyContactsState,
@@ -105,6 +112,8 @@ const CHILDREN_SAFE_SELECT = [
   "last_name",
   "date_of_birth",
   "room_id",
+  "key_person_id",
+  "key_person_name",
   "allergies",
   "allergies_structured",
   "authorised_collectors",
@@ -369,13 +378,15 @@ const INITIAL_SG_FORM = {
   outcome: "",
 };
 
-const INITIAL_MSG_FORM = { childId: "", text: "" };
+const INITIAL_MSG_FORM = { childId: "", recipientUserId: "", text: "" };
 
 const INITIAL_ENROL_FORM = {
   firstName: "",
   lastName: "",
   dob: "",
   roomId: "",
+  keyPersonId: "",
+  keyPersonName: "",
   noKnownAllergies: false,
   allergies: "",
   allergiesStructured: [],
@@ -416,6 +427,7 @@ function makeInitialAccForm() {
     childId: "",
     date: ukTodayISO(),
     accidentTime: ukTimeNow(),
+    ofstedNotifiable: false,
     location: "",
     injurySummary: "",
     firstAidGiven: "",
@@ -575,6 +587,7 @@ export default function App() {
   const [visitorLogs, setVisitorLogs] = useState([]);
   const [absenceFollowUps, setAbsenceFollowUps] = useState([]);
   const [provisionRecords, setProvisionRecords] = useState([]);
+  const [parentLinks, setParentLinks] = useState([]);
 
   // Fire Roll Call & Staff Sign-Out Confirm (offline-first, persisted on device)
   const [activeRollCall, setActiveRollCall] = useState(null);
@@ -770,6 +783,9 @@ export default function App() {
   const [accNotifySigned, setAccNotifySigned] = useState(false);
   const [accNotifyName, setAccNotifyName] = useState("");
   const [accNotifyBusy, setAccNotifyBusy] = useState(false);
+  const [ofstedNotifyId, setOfstedNotifyId] = useState("");
+  const [ofstedRefInput, setOfstedRefInput] = useState("");
+  const [ofstedBusy, setOfstedBusy] = useState(false);
 
   // Role helpers
   const roleLower = String(profile?.role || "").toLowerCase();
@@ -1238,6 +1254,11 @@ export default function App() {
     };
     setSyncing(true);
     try {
+      const activeRoleLower = String(activeProfile.role || "").toLowerCase();
+      const canReadScr =
+        activeRoleLower === "site_owner" ||
+        activeRoleLower === "setting_manager_dsl" ||
+        activeRoleLower === "manager";
       const [
         settingsRows,
         roomRows,
@@ -1272,7 +1293,9 @@ export default function App() {
         supabaseFetch(`/rest/v1/ilp_plans?setting_id=eq.${settingId}&order=created_at.desc&limit=100`, {}, tok).catch(failed("SEND plans")),
         supabaseFetch(`/rest/v1/two_year_checks?setting_id=eq.${settingId}&order=created_at.desc&limit=100`, {}, tok).catch(failed("two-year checks")),
         supabaseFetch(`/rest/v1/safeguarding_records?setting_id=eq.${settingId}&order=created_at.desc&limit=100`, {}, tok).catch(failed("safeguarding")),
-        supabaseFetch(`/rest/v1/invoices?setting_id=eq.${settingId}&order=created_at.desc&limit=100`, {}, tok).catch(failed("invoices")),
+        canReadScr
+          ? supabaseFetch(`/rest/v1/invoices?setting_id=eq.${settingId}&order=created_at.desc&limit=100`, {}, tok).catch(failed("invoices"))
+          : Promise.resolve([]),
         supabaseFetch(`/rest/v1/messages?setting_id=eq.${settingId}&order=created_at.desc&limit=100`, {}, tok).catch(failed("messages")),
       ]);
 
@@ -1310,12 +1333,7 @@ export default function App() {
       const firstSleep = Math.min(
         ...(sleepRows || []).map((s) => new Date(s.started_at || s.created_at).getTime()).filter(Number.isFinite)
       );
-      const activeRoleLower = String(activeProfile.role || "").toLowerCase();
-      const canReadScr =
-        activeRoleLower === "site_owner" ||
-        activeRoleLower === "setting_manager_dsl" ||
-        activeRoleLower === "manager";
-      const [sleepCheckRes, openVisitors, openRollCalls, scrRows, pfaRows, absenceRows, provisionRows] = await Promise.all([
+      const [sleepCheckRes, openVisitors, openRollCalls, scrRows, pfaRows, absenceRows, provisionRows, parentLinkRows] = await Promise.all([
         Number.isFinite(firstSleep)
           ? fetchAllActiveRows({
               ...fetchOpts,
@@ -1350,6 +1368,7 @@ export default function App() {
           {},
           tok
         ).catch(() => []),
+        supabaseFetch("/rest/v1/rpc/list_setting_parent_links", { method: "POST" }, tok).catch(() => []),
       ]);
       // Resume today's roll call if one is still open, e.g. after a refresh or on another tablet.
       const startedAt = (rc) => String(rc.started_at || rc.created_at || "");
@@ -1477,6 +1496,7 @@ export default function App() {
       if (Array.isArray(msgRows)) setMessages(msgRows);
       if (Array.isArray(absenceRows)) setAbsenceFollowUps(absenceRows);
       if (Array.isArray(provisionRows)) setProvisionRecords(provisionRows);
+      if (Array.isArray(parentLinkRows)) setParentLinks(parentLinkRows);
 
       if (activeRoleLower === "site_owner" || activeRoleLower === "setting_manager_dsl") {
         try {
@@ -2129,6 +2149,8 @@ export default function App() {
           last_name: enrolForm.lastName.trim(),
           date_of_birth: enrolForm.dob,
           room_id: enrolForm.roomId,
+          key_person_id: enrolForm.keyPersonId || null,
+          key_person_name: (enrolForm.keyPersonName || "").trim() || null,
           allergies: allergyValue,
           allergies_structured: cleanStructuredAllergies,
           ...(enrolForm.weaningStage ? { weaning_stage: enrolForm.weaningStage } : {}),
@@ -2183,6 +2205,8 @@ export default function App() {
       lastName: child.last_name || "",
       dob: child.date_of_birth || "",
       roomId: child.room_id || "",
+      keyPersonId: child.key_person_id || "",
+      keyPersonName: child.key_person_name || "",
       allergies: child.allergies || "",
       allergiesStructured: normalizeStructuredAllergies(child.allergies_structured),
       weaningStage: child.weaning_stage || "",
@@ -2218,6 +2242,8 @@ export default function App() {
         last_name: editChildForm.lastName.trim(),
         date_of_birth: editChildForm.dob,
         room_id: editChildForm.roomId || null,
+        key_person_id: editChildForm.keyPersonId || null,
+        key_person_name: (editChildForm.keyPersonName || "").trim() || null,
         allergies: summaryAllergies,
         allergies_structured: cleanStructured,
         weaning_stage: editChildForm.weaningStage || null,
@@ -2492,13 +2518,14 @@ export default function App() {
           parent_notified_details: informedNow ? parentDetails : null,
           guardian_signed: informedNow ? Boolean(accForm.guardianSigned) : false,
           signed_by_name: informedNow ? accForm.signedByName.trim() || null : null,
+          ofsted_notifiable: Boolean(accForm.ofstedNotifiable),
           staff_name: profile.full_name || "Staff",
         }),
       });
       if (Array.isArray(created) && created[0]) setAccidentReports((prev) => [created[0], ...prev]);
       await appendAudit(
         "Accident",
-        `Logged accident report for ${child ? `${child.first_name} ${child.last_name}` : "Child"} at ${accForm.location.trim()}${informedNow ? "" : " (parent not yet informed)"}`
+        `Logged accident report for ${child ? `${child.first_name} ${child.last_name}` : "Child"} at ${accForm.location.trim()}${informedNow ? "" : " (parent not yet informed)"}${accForm.ofstedNotifiable ? " [Ofsted notifiable]" : ""}`
       );
       showToast(
         "success",
@@ -2540,6 +2567,76 @@ export default function App() {
       showToast("error", formatError(err));
     } finally {
       setAccNotifyBusy(false);
+    }
+  };
+
+  const handleMarkOfstedNotified = async (e, acc) => {
+    e.preventDefault();
+    if (!acc?.id) return;
+    setOfstedBusy(true);
+    try {
+      const updated = await supabaseFetch("/rest/v1/rpc/mark_accident_ofsted_notified", {
+        method: "POST",
+        body: JSON.stringify({
+          p_accident_id: acc.id,
+          p_reference: ofstedRefInput.trim() || null,
+        }),
+      });
+      if (updated && updated.id) {
+        setAccidentReports((prev) => prev.map((row) => (row.id === updated.id ? updated : row)));
+      }
+      setOfstedNotifyId("");
+      setOfstedRefInput("");
+      showToast("success", "Ofsted notification recorded.");
+    } catch (err) {
+      console.error("Record Ofsted notification failed:", err);
+      showToast("error", formatError(err));
+    } finally {
+      setOfstedBusy(false);
+    }
+  };
+
+  const handleAmendAccident = async (accidentId, reason, note) => {
+    try {
+      const updated = await supabaseFetch("/rest/v1/rpc/amend_accident_report", {
+        method: "POST",
+        body: JSON.stringify({
+          p_accident_id: accidentId,
+          p_reason: reason,
+          p_note: note,
+        }),
+      });
+      if (updated && updated.id) {
+        setAccidentReports((prev) => prev.map((row) => (row.id === updated.id ? updated : row)));
+      }
+      showToast("success", "Accident amendment saved (original record preserved).");
+      return true;
+    } catch (err) {
+      console.error("Amend accident failed:", err);
+      showToast("error", formatError(err));
+      return false;
+    }
+  };
+
+  const handleAmendObservation = async (observationId, reason, note) => {
+    try {
+      const updated = await supabaseFetch("/rest/v1/rpc/amend_child_observation", {
+        method: "POST",
+        body: JSON.stringify({
+          p_observation_id: observationId,
+          p_reason: reason,
+          p_note: note,
+        }),
+      });
+      if (updated && updated.id) {
+        setObservations((prev) => prev.map((row) => (row.id === updated.id ? updated : row)));
+      }
+      showToast("success", "Observation amendment saved (original record preserved).");
+      return true;
+    } catch (err) {
+      console.error("Amend observation failed:", err);
+      showToast("error", formatError(err));
+      return false;
     }
   };
 
@@ -3411,6 +3508,11 @@ export default function App() {
       showToast("error", "Please select a child and enter a message.");
       return;
     }
+    const linkedParents = parentLinks.filter((pl) => String(pl.child_id) === String(msgForm.childId));
+    if (linkedParents.length > 0 && !msgForm.recipientUserId) {
+      showToast("error", "Please choose which parent or carer should receive this reply.");
+      return;
+    }
     setMsgBusy(true);
     try {
       const created = await supabaseFetch("/rest/v1/messages", {
@@ -3422,6 +3524,7 @@ export default function App() {
           sender_id: profile.id,
           sender_name: profile.full_name || session?.email || "Setting Staff",
           sender_role: profile.role || "staff",
+          recipient_user_id: msgForm.recipientUserId || null,
           message_text: msgForm.text.trim(),
           created_at: new Date().toISOString(),
         }),
@@ -3434,6 +3537,22 @@ export default function App() {
       showToast("error", formatError(err));
     } finally {
       setMsgBusy(false);
+    }
+  };
+
+  const handleMarkInvoicePaid = async (inv) => {
+    if (!isManagerOrDsl || !inv?.id) return;
+    try {
+      await supabaseFetch(`/rest/v1/invoices?id=eq.${inv.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: "Paid" }),
+      });
+      setInvoices((prev) => prev.map((row) => (row.id === inv.id ? { ...row, status: "Paid" } : row)));
+      await appendAudit("Billing", `Marked invoice ${inv.invoice_number} (${inv.family_label}) as Paid`);
+      showToast("success", `Invoice ${inv.invoice_number} marked as Paid.`);
+    } catch (err) {
+      console.error("Mark invoice paid failed:", err);
+      showToast("error", formatError(err));
     }
   };
 
@@ -4295,6 +4414,11 @@ export default function App() {
                                         {child.first_name} {child.last_name}
                                       </button>
                                       <div className="flex flex-wrap gap-1.5 mt-1">
+                                        {child.key_person_name && (
+                                          <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-900 border border-emerald-200">
+                                            Key person: {child.key_person_name}
+                                          </span>
+                                        )}
                                         <span className="text-xs text-stone-500">
                                           {isIn ? "Signed in" : "Out"}
                                         </span>
@@ -4406,6 +4530,27 @@ export default function App() {
                   formatError={formatError}
                 />
 
+                <MealtimePfaPanel
+                  rooms={rooms}
+                  floorPfaList={floorPfaList}
+                  openStaffIds={
+                    new Set(
+                      staffAttendance
+                        .filter((sa) => !sa.signed_out_at && !isPreviousUkDay(sa.signed_in_at))
+                        .map((sa) => String(sa.staff_id))
+                    )
+                  }
+                  profile={profile}
+                  supabaseFetch={supabaseFetch}
+                  supabaseUrl={supabaseUrl}
+                  supabaseAnonKey={supabaseAnonKey}
+                  accessToken={session?.accessToken}
+                  fetchImpl={fetchWithRenewal}
+                  appendAudit={appendAudit}
+                  showToast={showToast}
+                  formatError={formatError}
+                />
+
                 <PagedHistoryPanel
                   title="Child Attendance Register"
                   table="child_attendance"
@@ -4463,6 +4608,22 @@ export default function App() {
                   )}
                 />
               </div>
+            )}
+
+            {activeTab === "outings" && (
+              <OutingsPanel
+                childrenRoster={childrenRoster}
+                floorPfaList={floorPfaList}
+                profile={profile}
+                supabaseFetch={supabaseFetch}
+                supabaseUrl={supabaseUrl}
+                supabaseAnonKey={supabaseAnonKey}
+                accessToken={session?.accessToken}
+                fetchImpl={fetchWithRenewal}
+                appendAudit={appendAudit}
+                showToast={showToast}
+                formatError={formatError}
+              />
             )}
 
             {activeTab === "itmp" && (
@@ -4543,7 +4704,7 @@ export default function App() {
                   orderColumn="created_at"
                   dateColumn="created_at"
                   pageSize={25}
-                  refreshKey={`${observations.length}:${observations[0]?.id || ""}`}
+                  refreshKey={`${observations.length}:${observations.reduce((s, o) => s + (Array.isArray(o.amendments) ? o.amendments.length : 0), 0)}:${observations[0]?.id || ""}`}
                   supabaseUrl={supabaseUrl}
                   supabaseAnonKey={supabaseAnonKey}
                   accessToken={session?.accessToken}
@@ -4568,6 +4729,11 @@ export default function App() {
                             {o.reflect && <p className="text-xs text-stone-700"><strong>Reflect:</strong> {o.reflect}</p>}
                             {o.barrier_note && <p className="text-xs text-stone-700"><strong>Barrier:</strong> {o.barrier_note}</p>}
                             <p className="text-xs text-stone-500">{o.practitioner ? `${o.practitioner} · ` : ""}{formatDateTimeUK(o.created_at)}</p>
+                            <AmendmentTrail
+                              recordLabel="observation"
+                              amendments={o.amendments}
+                              onAmend={(reason, note) => handleAmendObservation(o.id, reason, note)}
+                            />
                           </div>
                         );
                       })}
@@ -5148,6 +5314,28 @@ export default function App() {
                         </div>
                       </>
                     )}
+                    <div className="sm:col-span-2 lg:col-span-3 rounded-xl border border-stone-200 bg-stone-50/70 p-3 space-y-1.5">
+                      <label className="flex items-start gap-2 text-xs font-medium text-stone-800">
+                        <input
+                          id="acc-ofsted-flag"
+                          type="checkbox"
+                          className="mt-0.5"
+                          checked={Boolean(accForm.ofstedNotifiable)}
+                          onChange={(e) => setAccForm({ ...accForm, ofstedNotifiable: e.target.checked })}
+                        />
+                        <span>
+                          Serious accident, injury, or hospital treatment — flag for Ofsted notification (within 14 days, EYFS 2026 para 3.60)
+                        </span>
+                      </label>
+                      {!accForm.ofstedNotifiable &&
+                        /\b(hospital|a&e|ambulance|999|fracture|broken|concussion|unconscious|burn|scald|choking|stitches)\b/i.test(
+                          `${accForm.injurySummary || ""} ${accForm.firstAidGiven || ""}`
+                        ) && (
+                          <p role="status" className="text-xs font-medium text-[#B42318] bg-red-50 border border-red-200 rounded-lg px-2.5 py-1.5">
+                            Ofsted prompt: this report mentions a potentially serious injury or hospital treatment. Tick the box above if Ofsted needs to be notified.
+                          </p>
+                        )}
+                    </div>
                     {accError && <p className="sm:col-span-2 lg:col-span-3 text-sm text-red-700">{accError}</p>}
                     <div className="sm:col-span-2 lg:col-span-3">
                       <button type="submit" disabled={accBusy} className="min-h-[44px] px-5 rounded-lg bg-[#0B5D44] text-white text-sm font-medium">
@@ -5177,54 +5365,100 @@ export default function App() {
 
                 {(() => {
                   const uninformedAccidents = accidentReports.filter((a) => !a.parent_informed_at);
-                  const uninformedBanner = uninformedAccidents.length > 0 ? (
-                    <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 space-y-2 text-xs">
-                      <div>
-                        <h3 className="text-sm font-semibold text-amber-950">
-                          Parent not yet informed ({uninformedAccidents.length})
-                        </h3>
-                        <p className="text-amber-900">
-                          Reminder: tell the parent or carer about each accident below and mark it as informed.
-                        </p>
-                      </div>
-                      <ul className="space-y-1.5">
-                        {uninformedAccidents.map((a) => (
-                          <li
-                            key={`acc-rem-${a.id}`}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white border border-amber-200 px-3 py-2"
-                          >
-                            <span className="text-stone-800">
-                              <strong>{a.child_label}</strong> · {a.accident_date || a.date || formatDateTimeUK(a.created_at)}{" "}
-                              {a.accident_time || ""} ({a.location || "Setting"})
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setAccNotifyId(a.id);
-                                setAccNotifySigned(false);
-                                setAccNotifyName("");
-                              }}
-                              className="min-h-[36px] px-3 rounded-lg bg-amber-800 text-white text-xs font-medium"
-                            >
-                              Mark parent informed
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
+                  const pendingOfsted = accidentReports.filter((a) => a.ofsted_notifiable && !a.ofsted_notified_at);
+                  const topAlerts = (uninformedAccidents.length > 0 || pendingOfsted.length > 0) ? (
+                    <div className="space-y-3">
+                      {pendingOfsted.length > 0 && (
+                        <div className="rounded-xl border-2 border-[#B42318] bg-red-50 p-3.5 space-y-2 text-xs">
+                          <div>
+                            <h3 className="text-sm font-semibold text-[#B42318]">
+                              Ofsted notification required ({pendingOfsted.length}) — EYFS 2026 para 3.60
+                            </h3>
+                            <p className="text-red-900">
+                              Serious accidents, injuries, or hospital treatment must be reported to Ofsted as soon as reasonably practicable and always within 14 days.
+                            </p>
+                          </div>
+                          <ul className="space-y-1.5">
+                            {pendingOfsted.map((a) => (
+                              <li
+                                key={`ofsted-rem-${a.id}`}
+                                className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white border border-red-200 px-3 py-2"
+                              >
+                                <span className="text-stone-800">
+                                  <strong>{a.child_label}</strong> · {a.accident_date || formatDateTimeUK(a.created_at)} — {a.injury_summary || a.description}
+                                </span>
+                                {isManagerOrDsl && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOfstedNotifyId(a.id);
+                                      setOfstedRefInput("");
+                                    }}
+                                    className="min-h-[36px] px-3 rounded-lg bg-[#B42318] text-white text-xs font-medium"
+                                  >
+                                    Record Ofsted notification
+                                  </button>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                      {uninformedAccidents.length > 0 && (
+                        <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 space-y-2 text-xs">
+                          <div>
+                            <h3 className="text-sm font-semibold text-amber-950">
+                              Parent not yet informed ({uninformedAccidents.length})
+                            </h3>
+                            <p className="text-amber-900">
+                              Reminder: tell the parent or carer about each accident below and mark it as informed.
+                            </p>
+                          </div>
+                          <ul className="space-y-1.5">
+                            {uninformedAccidents.map((a) => (
+                              <li
+                                key={`acc-rem-${a.id}`}
+                                className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white border border-amber-200 px-3 py-2"
+                              >
+                                <span className="text-stone-800">
+                                  <strong>{a.child_label}</strong> · {a.accident_date || a.date || formatDateTimeUK(a.created_at)}{" "}
+                                  {a.accident_time || ""} ({a.location || "Setting"})
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setAccNotifyId(a.id);
+                                    setAccNotifySigned(false);
+                                    setAccNotifyName("");
+                                  }}
+                                  className="min-h-[36px] px-3 rounded-lg bg-amber-800 text-white text-xs font-medium"
+                                >
+                                  Mark parent informed
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
                     </div>
                   ) : null;
+
+                  const accAmendCount = accidentReports.reduce(
+                    (sum, a) => sum + (Array.isArray(a.amendments) ? a.amendments.length : 0),
+                    0
+                  );
 
                   return (
                     <PagedHistoryPanel
                       className="lg:col-span-2"
-                      topBanner={uninformedBanner}
+                      topBanner={topAlerts}
                       title="Recorded Accident & Injury Reports"
                       table="accident_reports"
                       settingId={profile?.setting_id}
                       orderColumn="created_at"
                       dateColumn="created_at"
                       pageSize={25}
-                      refreshKey={`${accidentReports.length}:${accidentReports.filter((a) => a.parent_informed_at).length}:${accidentReports[0]?.id || ""}`}
+                      refreshKey={`${accidentReports.length}:${accidentReports.filter((a) => a.parent_informed_at).length}:${accidentReports.filter((a) => a.ofsted_notified_at).length}:${accAmendCount}:${accidentReports[0]?.id || ""}`}
                       supabaseUrl={supabaseUrl}
                       supabaseAnonKey={supabaseAnonKey}
                       accessToken={session?.accessToken}
@@ -5235,17 +5469,80 @@ export default function App() {
                           {pageRows.map((a) => {
                             const isUninformed = !a.parent_informed_at;
                             const isMarking = accNotifyId === a.id;
+                            const isMarkingOfsted = ofstedNotifyId === a.id;
                             return (
                               <div
                                 key={a.id}
                                 className={`rounded-xl border p-3 text-xs space-y-1.5 ${
-                                  isUninformed ? "border-amber-300 bg-amber-50/40" : "border-stone-200"
+                                  a.ofsted_notifiable && !a.ofsted_notified_at
+                                    ? "border-red-300 bg-red-50/40"
+                                    : isUninformed
+                                    ? "border-amber-300 bg-amber-50/40"
+                                    : "border-stone-200"
                                 }`}
                               >
                                 <div className="flex justify-between gap-2">
                                   <p className="font-semibold text-stone-900">{a.child_label}</p>
                                   <span className="text-stone-500">{a.accident_date || a.date || formatDateTimeUK(a.created_at)} {a.accident_time || ""}</span>
                                 </div>
+                                {a.ofsted_notifiable && (
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <span
+                                      className={
+                                        "inline-block px-2 py-0.5 rounded-full font-semibold text-[11px] " +
+                                        (a.ofsted_notified_at
+                                          ? "bg-emerald-100 text-emerald-900"
+                                          : "bg-[#B42318] text-white")
+                                      }
+                                    >
+                                      {a.ofsted_notified_at
+                                        ? `Ofsted notified ${formatDateTimeUK(a.ofsted_notified_at)}${a.ofsted_reference ? ` · Ref ${a.ofsted_reference}` : ""}`
+                                        : "Ofsted notification pending (within 14 days)"}
+                                    </span>
+                                    {!a.ofsted_notified_at && isManagerOrDsl && !isMarkingOfsted && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setOfstedNotifyId(a.id);
+                                          setOfstedRefInput("");
+                                        }}
+                                        className="min-h-[34px] px-2.5 rounded-lg bg-[#B42318] text-white text-[11px] font-medium"
+                                      >
+                                        Record Ofsted notification
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
+                                {isMarkingOfsted && (
+                                  <form
+                                    onSubmit={(e) => handleMarkOfstedNotified(e, a)}
+                                    className="rounded-lg border border-red-200 bg-white p-2.5 space-y-2"
+                                  >
+                                    <input
+                                      placeholder="Ofsted reference number (optional)"
+                                      value={ofstedRefInput}
+                                      onChange={(e) => setOfstedRefInput(e.target.value)}
+                                      className="w-full min-h-[38px] rounded-lg border border-stone-300 px-2.5 text-xs"
+                                    />
+                                    <div className="flex flex-wrap gap-2">
+                                      <button
+                                        type="submit"
+                                        disabled={ofstedBusy}
+                                        className="min-h-[34px] px-3 rounded-lg bg-[#B42318] text-white text-xs font-medium disabled:opacity-50"
+                                      >
+                                        {ofstedBusy ? "Saving..." : "Confirm Ofsted notified"}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={ofstedBusy}
+                                        onClick={() => setOfstedNotifyId("")}
+                                        className="min-h-[34px] px-3 rounded-lg border border-stone-300 bg-white text-stone-700 text-xs"
+                                      >
+                                        Cancel
+                                      </button>
+                                    </div>
+                                  </form>
+                                )}
                                 <p className="text-stone-700"><strong>Location:</strong> {a.location || "—"}</p>
                                 <p className="text-stone-700"><strong>Summary:</strong> {a.injury_summary || a.description}</p>
                                 <p className="text-stone-700"><strong>First aid:</strong> {a.first_aid_given || a.first_aid}</p>
@@ -5316,6 +5613,11 @@ export default function App() {
                                     </div>
                                   </form>
                                 )}
+                                <AmendmentTrail
+                                  recordLabel="accident"
+                                  amendments={a.amendments}
+                                  onAmend={(reason, note) => handleAmendAccident(a.id, reason, note)}
+                                />
                               </div>
                             );
                           })}
@@ -5328,7 +5630,8 @@ export default function App() {
             )}
 
             {activeTab === "enrol" && (
-              <section className="max-w-xl rounded-2xl bg-white border border-stone-200 p-6">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+              <section className="rounded-2xl bg-white border border-stone-200 p-6">
                 <h2 className="text-lg font-semibold mb-4">Enrol a child</h2>
                 <form onSubmit={handleEnrolChild} className="space-y-4">
                   <DraftBanner
@@ -5365,6 +5668,43 @@ export default function App() {
                         ))}
                       </select>
                     </div>
+                  </div>
+                  <div>
+                    <label htmlFor="enrol-key-person" className="block text-sm font-medium mb-1">
+                      Key person (EYFS 2026 para 3.35)
+                    </label>
+                    {(floorPfaList.length > 0 || staffList.some((s) => !s.archived)) ? (
+                      <select
+                        id="enrol-key-person"
+                        value={enrolForm.keyPersonId || ""}
+                        onChange={(e) => {
+                          const staffOptions = floorPfaList.length > 0 ? floorPfaList : staffList.filter((s) => !s.archived);
+                          const id = e.target.value;
+                          const found = staffOptions.find((s) => String(s.id) === String(id));
+                          setEnrolForm({
+                            ...enrolForm,
+                            keyPersonId: id,
+                            keyPersonName: found ? found.staff_name : "",
+                          });
+                        }}
+                        className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white"
+                      >
+                        <option value="">Assign later...</option>
+                        {(floorPfaList.length > 0 ? floorPfaList : staffList.filter((s) => !s.archived)).map((st) => (
+                          <option key={st.id} value={st.id}>
+                            {st.staff_name}{st.staff_role ? ` (${st.staff_role})` : ""}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        id="enrol-key-person"
+                        placeholder="e.g. Pat Sample"
+                        value={enrolForm.keyPersonName || ""}
+                        onChange={(e) => setEnrolForm({ ...enrolForm, keyPersonId: "", keyPersonName: e.target.value })}
+                        className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm"
+                      />
+                    )}
                   </div>
                   {enrolAgeBand && enrolRoom?.age_band && enrolAgeBand !== enrolRoom.age_band && (
                     <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-950">
@@ -5460,6 +5800,27 @@ export default function App() {
                   </button>
                 </form>
               </section>
+              <ArchivedChildrenPanel
+                profile={profile}
+                rooms={rooms}
+                isManagerOrDsl={isManagerOrDsl}
+                supabaseFetch={supabaseFetch}
+                refreshKey={childrenRoster.length}
+                onRestored={(childRow) => {
+                  if (childRow?.id) {
+                    setChildrenRoster((prev) =>
+                      prev.some((c) => c.id === childRow.id)
+                        ? prev
+                        : [...prev, childRow].sort((a, b) =>
+                            String(a.first_name || "").localeCompare(String(b.first_name || ""))
+                          )
+                    );
+                  }
+                }}
+                showToast={showToast}
+                formatError={formatError}
+              />
+              </div>
             )}
 
             {activeTab === "staff" && (
@@ -5479,6 +5840,16 @@ export default function App() {
                   isManagerOrDsl={isManagerOrDsl}
                   supabaseFetch={supabaseFetch}
                   appendAudit={appendAudit}
+                  showToast={showToast}
+                  formatError={formatError}
+                />
+
+                <SettingTeamPanel
+                  profile={profile}
+                  childrenRoster={childrenRoster}
+                  isManagerOrDsl={isManagerOrDsl}
+                  isSiteOwnerOrDsl={isSiteOwnerOrDsl}
+                  supabaseFetch={supabaseFetch}
                   showToast={showToast}
                   formatError={formatError}
                 />
@@ -5880,11 +6251,56 @@ export default function App() {
                     />
                     <div>
                       <label htmlFor="msg-child" className="block text-xs font-medium mb-1">Child *</label>
-                      <select id="msg-child" required value={msgForm.childId} onChange={(e) => setMsgForm({ ...msgForm, childId: e.target.value })} className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white">
+                      <select
+                        id="msg-child"
+                        required
+                        value={msgForm.childId}
+                        onChange={(e) => {
+                          const nextChildId = e.target.value;
+                          const linked = parentLinks.filter((pl) => String(pl.child_id) === String(nextChildId));
+                          setMsgForm({
+                            ...msgForm,
+                            childId: nextChildId,
+                            recipientUserId: linked.length === 1 ? linked[0].parent_user_id : "",
+                          });
+                        }}
+                        className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white"
+                      >
                         <option value="">Select child...</option>
                         {childrenRoster.map((c) => <option key={c.id} value={c.id}>{c.first_name} {c.last_name}</option>)}
                       </select>
                     </div>
+                    {msgForm.childId && (() => {
+                      const linkedParents = parentLinks.filter((pl) => String(pl.child_id) === String(msgForm.childId));
+                      if (linkedParents.length === 0) {
+                        return (
+                          <p className="text-xs text-stone-500">
+                            No parent portal account is linked to this child yet — this message will be saved in the nursery log.
+                          </p>
+                        );
+                      }
+                      return (
+                        <div>
+                          <label htmlFor="msg-recipient" className="block text-xs font-medium mb-1">
+                            Send to parent / carer * (only this parent sees the reply)
+                          </label>
+                          <select
+                            id="msg-recipient"
+                            required
+                            value={msgForm.recipientUserId || ""}
+                            onChange={(e) => setMsgForm({ ...msgForm, recipientUserId: e.target.value })}
+                            className="w-full min-h-[44px] rounded-lg border border-stone-300 px-3 text-sm bg-white"
+                          >
+                            <option value="">Select parent / carer...</option>
+                            {linkedParents.map((lp) => (
+                              <option key={lp.parent_user_id} value={lp.parent_user_id}>
+                                {lp.full_name}{lp.email ? ` (${lp.email})` : ""}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      );
+                    })()}
                     <div>
                       <label htmlFor="msg-text" className="block text-xs font-medium mb-1">Message *</label>
                       <textarea id="msg-text" rows={3} required value={msgForm.text} onChange={(e) => setMsgForm({ ...msgForm, text: e.target.value })} className="w-full rounded-lg border border-stone-300 p-2 text-sm" />
@@ -5914,9 +6330,14 @@ export default function App() {
                           const ch = childrenRoster.find((x) => x.id === m.child_id);
                           return (
                             <div key={m.id} className="rounded-xl border border-stone-200 p-3 text-xs space-y-1">
-                              <div className="flex justify-between gap-2">
+                              <div className="flex flex-wrap justify-between gap-2">
                                 <span className="font-semibold text-stone-900">
                                   {m.sender_name} {ch ? `→ ${ch.first_name} ${ch.last_name}` : ""}
+                                  {m.recipient_name ? (
+                                    <span className="ml-1.5 px-2 py-0.5 rounded-full bg-stone-100 text-stone-700 font-medium text-[11px]">
+                                      Private to {m.recipient_name}
+                                    </span>
+                                  ) : null}
                                 </span>
                                 <span className="text-stone-500">{formatDateTimeUK(m.created_at)}</span>
                               </div>
@@ -5929,42 +6350,83 @@ export default function App() {
                   />
                 </section>
 
-                <PagedHistoryPanel
-                  title="Invoices"
-                  table="invoices"
-                  settingId={profile?.setting_id}
-                  orderColumn="created_at"
-                  dateColumn="created_at"
-                  pageSize={25}
-                  refreshKey={`${invoices.length}:${invoices[0]?.id || ""}`}
-                  supabaseUrl={supabaseUrl}
-                  supabaseAnonKey={supabaseAnonKey}
-                  accessToken={session?.accessToken}
-                  fetchImpl={fetchWithRenewal}
-                  emptyMessage="No invoices issued yet."
-                  renderContent={(pageRows) => (
-                    <div className="space-y-3">
-                      {pageRows.map((inv) => (
-                        <div key={inv.id} className="rounded-xl border border-stone-200 p-4 text-xs space-y-1.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="text-sm font-semibold text-stone-900">
-                              {inv.invoice_number} · {inv.family_label}
-                            </p>
-                            <span className="px-2 py-0.5 rounded-full bg-stone-100 text-stone-800 font-medium">
-                              {inv.status}
-                            </span>
+                {isManagerOrDsl ? (
+                  <PagedHistoryPanel
+                    title="Invoices"
+                    table="invoices"
+                    settingId={profile?.setting_id}
+                    orderColumn="created_at"
+                    dateColumn="created_at"
+                    pageSize={25}
+                    refreshKey={`${invoices.length}:${invoices.filter((i) => i.status === "Paid").length}:${invoices[0]?.id || ""}`}
+                    supabaseUrl={supabaseUrl}
+                    supabaseAnonKey={supabaseAnonKey}
+                    accessToken={session?.accessToken}
+                    fetchImpl={fetchWithRenewal}
+                    emptyMessage="No invoices issued yet."
+                    topBanner={
+                      <CreateInvoiceForm
+                        childrenRoster={childrenRoster}
+                        profile={profile}
+                        supabaseFetch={supabaseFetch}
+                        onCreated={(row) => setInvoices((prev) => [row, ...prev])}
+                        appendAudit={appendAudit}
+                        showToast={showToast}
+                        formatError={formatError}
+                      />
+                    }
+                    renderContent={(pageRows) => (
+                      <div className="space-y-3">
+                        {pageRows.map((inv) => (
+                          <div key={inv.id} className="rounded-xl border border-stone-200 p-4 text-xs space-y-1.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <p className="text-sm font-semibold text-stone-900">
+                                {inv.invoice_number} · {inv.family_label}
+                                {inv.billing_period ? ` (${inv.billing_period})` : ""}
+                              </p>
+                              <div className="flex items-center gap-2">
+                                <span
+                                  className={
+                                    "px-2 py-0.5 rounded-full font-medium " +
+                                    (inv.status === "Paid"
+                                      ? "bg-emerald-100 text-emerald-900"
+                                      : inv.status === "Overdue"
+                                      ? "bg-red-100 text-red-900"
+                                      : "bg-stone-100 text-stone-800")
+                                  }
+                                >
+                                  {inv.status}
+                                </span>
+                                {inv.status !== "Paid" && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleMarkInvoicePaid(inv)}
+                                    className="min-h-[34px] px-2.5 rounded-lg border border-stone-300 bg-white text-stone-700 font-medium hover:bg-stone-50"
+                                  >
+                                    Mark paid
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                            <div className="grid grid-cols-2 gap-1 text-stone-600">
+                              <span>Gross fee: {formatMoneyGBP(inv.gross_fee)}</span>
+                              <span>Funded deduction: {formatMoneyGBP(inv.funded_deduction)}</span>
+                              <span>Tax-Free Childcare: {formatMoneyGBP(inv.tfc_credit)}</span>
+                              <span className="font-semibold text-stone-900">Net due: {formatMoneyGBP(inv.net_due)}</span>
+                            </div>
                           </div>
-                          <div className="grid grid-cols-2 gap-1 text-stone-600">
-                            <span>Gross fee: {formatMoneyGBP(inv.gross_fee)}</span>
-                            <span>Funded deduction: {formatMoneyGBP(inv.funded_deduction)}</span>
-                            <span>Tax-Free Childcare: {formatMoneyGBP(inv.tfc_credit)}</span>
-                            <span className="font-semibold text-stone-900">Net due: {formatMoneyGBP(inv.net_due)}</span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                />
+                        ))}
+                      </div>
+                    )}
+                  />
+                ) : (
+                  <section className="rounded-2xl bg-white border border-stone-200 p-5 space-y-2">
+                    <h2 className="text-base font-semibold text-stone-900">Invoices</h2>
+                    <p className="text-sm text-stone-600">
+                      Invoices and family billing are restricted to Managers, DSLs, and Site Owners.
+                    </p>
+                  </section>
+                )}
               </div>
             )}
 
@@ -6085,23 +6547,40 @@ export default function App() {
             )}
 
             {activeTab === "settings" && (
-              <SettingsTab
-                settingInfo={settingInfo}
-                setSettingInfo={setSettingInfo}
-                rooms={rooms}
-                setRooms={setRooms}
-                profile={profile}
-                session={session}
-                supabaseUrl={supabaseUrl}
-                supabaseAnonKey={supabaseAnonKey}
-                onSessionTokenUpgraded={handleSessionTokenUpgraded}
-                onOpenPrivacyNotice={() => setShowPrivacyNotice(true)}
-                isManagerOrDsl={isManagerOrDsl}
-                supabaseFetch={supabaseFetch}
-                appendAudit={appendAudit}
-                showToast={showToast}
-                formatError={formatError}
-              />
+              <div className="space-y-6">
+                <SettingsTab
+                  settingInfo={settingInfo}
+                  setSettingInfo={setSettingInfo}
+                  rooms={rooms}
+                  setRooms={setRooms}
+                  profile={profile}
+                  session={session}
+                  supabaseUrl={supabaseUrl}
+                  supabaseAnonKey={supabaseAnonKey}
+                  onSessionTokenUpgraded={handleSessionTokenUpgraded}
+                  onOpenPrivacyNotice={() => setShowPrivacyNotice(true)}
+                  isManagerOrDsl={isManagerOrDsl}
+                  supabaseFetch={supabaseFetch}
+                  appendAudit={appendAudit}
+                  showToast={showToast}
+                  formatError={formatError}
+                />
+                <ExportsPanel
+                  settingName={settingInfo?.name || "Sapling Nursery"}
+                  childrenRoster={childrenRoster}
+                  rooms={rooms}
+                  childAttendance={childAttendance}
+                  accidentReports={accidentReports}
+                  medLogs={medLogs}
+                  staffList={staffList}
+                  invoices={invoices}
+                  safeguardingRecords={safeguardingRecords}
+                  isManagerOrDsl={isManagerOrDsl}
+                  isSiteOwnerOrDsl={isSiteOwnerOrDsl}
+                  appendAudit={appendAudit}
+                  showToast={showToast}
+                />
+              </div>
             )}
           </ErrorBoundary>
         )}
@@ -6232,6 +6711,7 @@ export default function App() {
         <ChildProfileModal
           child={profileChild}
           rooms={rooms}
+          staffOptions={floorPfaList.length > 0 ? floorPfaList : staffList.filter((s) => !s.archived)}
           isSignedIn={Boolean(openChildAttMap[profileChild.id])}
           childAttendance={childAttendance}
           medConsents={medConsents}

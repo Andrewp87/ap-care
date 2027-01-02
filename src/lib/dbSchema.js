@@ -16,6 +16,7 @@ export const CORE_TABLES = new Set([
   "invoices",
   "bank_shifts",
   "setting_frameworks",
+  "setting_invitations",
 ]);
 
 export const CORE_RPCS = new Set([
@@ -30,6 +31,10 @@ export const CORE_RPCS = new Set([
   "platform_accounts",
   "platform_set_account",
   "platform_activity",
+  "list_setting_members",
+  "update_setting_member_role",
+  "create_setting_invitation",
+  "revoke_setting_invitation",
 ]);
 
 export function resolveSchemaForTable(tableName) {
