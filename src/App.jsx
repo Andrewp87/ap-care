@@ -544,6 +544,7 @@ export default function App() {
   // Navigation & Global UI
   const [activeTab, setActiveTab] = useState("floor");
   const [searchQuery, setSearchQuery] = useState("");
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [initialLoading, setInitialLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [loadFailures, setLoadFailures] = useState([]);
@@ -3856,22 +3857,59 @@ export default function App() {
       `}</style>
 
       <header className="bg-white border-b border-stone-200">
-        <div className="max-w-[1360px] mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="h-10 w-10 rounded-xl bg-[#0B5D44] text-white font-bold flex items-center justify-center text-sm shrink-0">
-              {BRAND.mark}
+        <div className="max-w-[1360px] mx-auto px-3 py-1.5 sm:px-4 sm:py-3 flex flex-wrap items-center justify-between gap-1.5 sm:gap-3">
+          <div className="flex items-center justify-between gap-2 w-full sm:w-auto min-w-0">
+            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+              <div className="h-7 w-7 sm:h-10 sm:w-10 rounded-lg sm:rounded-xl bg-[#0B5D44] text-white font-bold flex items-center justify-center text-xs sm:text-sm shrink-0">
+                {BRAND.mark}
+              </div>
+              <div className="min-w-0">
+                <h1 className="text-sm sm:text-base font-semibold leading-tight truncate">
+                  {settingInfo?.name || "Loading setting..."}
+                </h1>
+                <p className="hidden sm:block text-xs text-stone-500">
+                  {BRAND.name} · {ukTodayISO()} · {profile?.full_name || session.email} · {profile?.role || "staff"}
+                </p>
+              </div>
             </div>
-            <div>
-              <h1 className="text-base font-semibold leading-tight">
-                {settingInfo?.name || "Loading setting..."}
-              </h1>
-              <p className="text-xs text-stone-500">
-                {BRAND.name} · {ukTodayISO()} · {profile?.full_name || session.email} · {profile?.role || "staff"}
-              </p>
-            </div>
+            <span
+              className={
+                "sm:hidden shrink-0 inline-flex items-center gap-1 min-h-[26px] px-2 rounded-full border text-[11px] font-medium " +
+                (realtimeStatus === "live"
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                  : realtimeStatus === "connecting"
+                  ? "border-amber-200 bg-amber-50 text-amber-800"
+                  : "border-stone-200 bg-stone-100 text-stone-600")
+              }
+            >
+              <span
+                className={
+                  "h-1.5 w-1.5 rounded-full " +
+                  (realtimeStatus === "live"
+                    ? "bg-emerald-600"
+                    : realtimeStatus === "connecting"
+                    ? "bg-amber-500 animate-pulse"
+                    : "bg-stone-400")
+                }
+              />
+              {realtimeStatus === "live"
+                ? "Live"
+                : realtimeStatus === "connecting"
+                ? "Connecting"
+                : "Offline"}
+            </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <div className="flex items-center gap-1.5 sm:gap-2 w-full sm:w-auto overflow-x-auto sm:overflow-visible sm:flex-wrap">
+            <button
+              type="button"
+              onClick={() => setMobileSearchOpen((v) => !v)}
+              aria-expanded={mobileSearchOpen || Boolean(searchQuery)}
+              aria-controls="child-search"
+              className="sm:hidden min-h-[34px] px-2 rounded-lg border border-stone-300 bg-white text-stone-700 text-xs font-medium whitespace-nowrap shrink-0 hover:bg-stone-50"
+            >
+              {mobileSearchOpen || searchQuery ? "Hide search" : "Search"}
+            </button>
             <input
               id="child-search"
               name="child-search"
@@ -3880,18 +3918,18 @@ export default function App() {
               placeholder="Search children..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="flex-1 sm:w-52 min-h-[44px] rounded-lg border border-stone-300 bg-white px-3 text-sm"
+              className="hidden sm:block sm:w-52 min-h-[44px] rounded-lg border border-stone-300 bg-white px-3 text-sm"
             />
             <button
               type="button"
               onClick={() => (activeRollCall ? handleEndRollCall(false) : setRollCallStartModal(true))}
-              className="min-h-[44px] px-3 rounded-lg border-2 border-[#B42318] bg-white text-[#B42318] text-sm font-semibold hover:bg-red-50"
+              className="min-h-[34px] sm:min-h-[44px] px-2 sm:px-3 rounded-lg border-2 border-[#B42318] bg-white text-[#B42318] text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 hover:bg-red-50"
             >
               {activeRollCall ? "End roll call" : "Fire roll call"}
             </button>
             <span
               className={
-                "inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-lg border text-xs font-medium " +
+                "hidden sm:inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-lg border text-xs font-medium " +
                 (realtimeStatus === "live"
                   ? "border-emerald-200 bg-emerald-50 text-emerald-800"
                   : realtimeStatus === "connecting"
@@ -3919,25 +3957,39 @@ export default function App() {
               type="button"
               onClick={() => loadTenantData()}
               disabled={syncing}
-              className="min-h-[44px] px-3 rounded-lg border border-stone-300 bg-white text-stone-700 text-sm font-medium hover:bg-stone-50"
+              className="min-h-[34px] sm:min-h-[44px] px-2 sm:px-3 rounded-lg border border-stone-300 bg-white text-stone-700 text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 hover:bg-stone-50"
             >
               {syncing ? "Syncing..." : "Sync"}
             </button>
             <button
               type="button"
               onClick={handleQuickLock}
-              className="min-h-[44px] px-3 rounded-lg border border-stone-300 bg-white text-stone-700 text-sm font-medium hover:bg-stone-50"
+              className="min-h-[34px] sm:min-h-[44px] px-2 sm:px-3 rounded-lg border border-stone-300 bg-white text-stone-700 text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 hover:bg-stone-50"
             >
               Lock
             </button>
             <button
               type="button"
               onClick={() => handleFullLogout()}
-              className="min-h-[44px] px-3 rounded-lg border border-stone-300 bg-white text-stone-600 text-sm font-medium hover:bg-stone-50"
+              className="min-h-[34px] sm:min-h-[44px] px-2 sm:px-3 rounded-lg border border-stone-300 bg-white text-stone-600 text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 hover:bg-stone-50"
             >
               Sign out
             </button>
           </div>
+
+          {(mobileSearchOpen || searchQuery) && (
+            <div className="sm:hidden w-full pt-0.5">
+              <input
+                type="search"
+                autoComplete="off"
+                aria-label="Search children"
+                placeholder="Search children..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full min-h-[38px] rounded-lg border border-stone-300 bg-white px-3 text-sm"
+              />
+            </div>
+          )}
         </div>
 
         <GroupedNav activeTab={activeTab} onSelectTab={setActiveTab} />
