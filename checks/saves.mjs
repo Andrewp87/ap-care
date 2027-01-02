@@ -106,6 +106,26 @@ function makeExtraPagingRows() {
       policy_interval_minutes: 10,
       created_at: ts,
     })),
+    children: [
+      {
+        id: "c-baby",
+        first_name: "Baby",
+        last_name: "Sample",
+        date_of_birth: "2026-04-01",
+        room_id: "r1",
+        allergies: "No known allergies",
+        archived: false,
+      },
+    ],
+    child_attendance: [
+      {
+        id: "a-baby",
+        child_id: "c-baby",
+        room_id: "r1",
+        signed_in_at: NOW.toISOString(),
+        signed_out_at: null,
+      },
+    ],
   };
 }
 
@@ -935,6 +955,138 @@ try {
       assert.equal(dslErrs.length, 0);
     } finally {
       await dslCtx.close();
+    }
+  });
+
+  // 18. Roadmap S1: Baby <=12m sleep-mat block (3.86), Choking Incident (3.71) & Physical Intervention (3.76)
+  await runTest("Roadmap S1: Baby <=12m sleep mats blocked; Choking (3.71) & Physical Intervention (3.76) persist & notify", async () => {
+    const { context, page, pageErrors } = await newPage();
+    try {
+      await signIn(page, "D");
+
+      // Safer Sleep: select 6-month-old Baby Sample -> Sleep Mats removed & clear-cot banner shown
+      const childSleepSel = page.locator('select[aria-label="Select signed-in child for sleep"]');
+      await childSleepSel.selectOption("c-baby");
+      await page.locator("text=Clear cot required (EYFS 2026 para 3.86)").waitFor();
+      const cotOptions = await page
+        .locator('select[aria-label="Select cot or sleep mat"] option')
+        .allTextContents();
+      assert.equal(
+        cotOptions.some((o) => /Sleep Mat/i.test(o)),
+        false,
+        "Sleep Mat options must be hidden for babies 12 months and under"
+      );
+
+      // Trying custom "Floor mat" must be blocked client-side with zero RPC requests
+      recordedRequests.length = 0;
+      await page.locator('select[aria-label="Select cot or sleep mat"]').selectOption("__other__");
+      await page.fill('input[placeholder*="Custom cot"]', "Floor mat 1");
+      await page.locator("button[type=submit]", { hasText: "Start sleep" }).click();
+      await page.waitForTimeout(200);
+      assert.equal(
+        recordedRequests.filter((r) => r.pathname.includes("start_sleep_session_safe")).length,
+        0,
+        "Custom floor mat for baby <=12m must be blocked before calling server"
+      );
+
+      // Floor > Medicines & Accidents: Choking Incident (3.71) + Physical Intervention (3.76)
+      await goTab(page, "Floor", "Medicines & Accidents");
+      await page.locator("text=EYFS 2026 para 3.71").first().waitFor();
+      await page.locator("text=EYFS 2026 para 3.76").first().waitFor();
+
+      recordedRequests.length = 0;
+      await page.selectOption("#choke-child", "c1");
+      await page.fill("#choke-location", "Dining table");
+      await page.fill("#choke-item", "Apple slice");
+      await page.fill("#choke-first-aider", "Pat Sample");
+      await page.fill("#choke-action", "3 back blows cleared airway");
+      await page.check("#choke-ambulance");
+      await page.locator("button[type=submit]", { hasText: "Record choking incident" }).click();
+      await page.waitForTimeout(250);
+      const chokePost = recordedRequests.find(
+        (r) => r.method === "POST" && r.pathname === "/api/rest/v1/choking_incidents"
+      );
+      assert.ok(chokePost && chokePost.contentProfile === "early_years", "Expected POST choking_incidents on early_years");
+      assert.equal(JSON.parse(chokePost.body).ofsted_notifiable, true, "Ambulance choking must flag ofsted_notifiable");
+
+      // Mark choking parent informed & Ofsted notified
+      await page.locator("section", { hasText: "Choking Incidents" }).locator("button", { hasText: "Mark parent informed" }).first().click();
+      await page.locator("section", { hasText: "Choking Incidents" }).locator("button", { hasText: "Mark Ofsted notified" }).first().click();
+      await page.waitForTimeout(200);
+      assert.ok(recordedRequests.some((r) => r.pathname === "/api/rest/v1/rpc/mark_choking_parent_informed"));
+      assert.ok(recordedRequests.some((r) => r.pathname === "/api/rest/v1/rpc/mark_choking_ofsted_notified"));
+
+      // Log Physical Intervention (3.76) + mark parent informed + Manager/DSL sign-off
+      recordedRequests.length = 0;
+      await page.selectOption("#pi-child", "c1");
+      await page.fill("#pi-location", "Garden gate");
+      await page.fill("#pi-staff", "Pat Sample");
+      await page.fill("#pi-antecedent", "Child ran toward open gate after verbal stop");
+      await page.fill("#pi-description", "Guided safely back by upper arms for 5 seconds");
+      await page.locator("button[type=submit]", { hasText: "Record physical intervention" }).click();
+      await page.waitForTimeout(250);
+      const piPost = recordedRequests.find(
+        (r) => r.method === "POST" && r.pathname === "/api/rest/v1/physical_interventions"
+      );
+      assert.ok(piPost && piPost.contentProfile === "early_years", "Expected POST physical_interventions on early_years");
+
+      const piSection = page.locator("section", { hasText: "Physical Interventions" });
+      await piSection.locator("button", { hasText: "Mark parent informed" }).first().click();
+      await piSection.locator('input[placeholder*="review note"]').first().fill("Proportionate and appropriate");
+      await piSection.locator("button", { hasText: "Sign off review" }).first().click();
+      await page.waitForTimeout(200);
+      assert.ok(recordedRequests.some((r) => r.pathname === "/api/rest/v1/rpc/mark_physical_intervention_parent_informed"));
+      assert.ok(recordedRequests.some((r) => r.pathname === "/api/rest/v1/rpc/review_physical_intervention"));
+      assert.equal(pageErrors.length, 0);
+    } finally {
+      await context.close();
+    }
+  });
+
+  // 19. Roadmap S2: Manager-only Collection PIN in Parent Portal & unlinked-child safe messaging
+  await runTest("Roadmap S2: Parent Portal removes PIN change form; unlinked child message requires internal-only confirmation", async () => {
+    // 1. Parent Portal must NOT show Update Collection PIN button
+    const { context: pCtx, page: pPage, pageErrors: pErrs } = await newPage();
+    try {
+      await signIn(pPage, "P");
+      await pPage.locator("text=4-Digit Collection PIN").waitFor();
+      assert.equal(
+        await pPage.locator("button", { hasText: "Update Collection PIN" }).count(),
+        0,
+        "Parents must not be able to change Collection PIN directly"
+      );
+      await pPage.locator("text=managed exclusively by nursery Managers").waitFor();
+      assert.equal(pErrs.length, 0);
+    } finally {
+      await pCtx.close();
+    }
+
+    // 2. Staff messaging an unlinked child (c2 = Ben Sample) must confirm internal-only note
+    const { context: dCtx, page: dPage, pageErrors: dErrs } = await newPage();
+    try {
+      await signIn(dPage, "D");
+      await goTab(dPage, "Families", "Families & Billing");
+      await dPage.selectOption("#msg-child", "c2");
+      await dPage.locator("text=No parent portal account is linked to this child yet.").waitFor();
+      const submitBtn = dPage.locator("form", { has: dPage.locator("#msg-child") }).locator("button[type=submit]");
+      assert.equal(await submitBtn.isDisabled(), true, "Send must stay disabled for unlinked child until internal-only is ticked");
+
+      recordedRequests.length = 0;
+      await dPage.check("#msg-internal-only");
+      assert.equal(await submitBtn.isDisabled(), false, "Save internal note should enable once ticked");
+      await dPage.fill("#msg-text", "Spoke to parent at drop-off regarding spare clothes");
+      await submitBtn.click();
+      await dPage.waitForTimeout(250);
+      const msgPost = recordedRequests.find(
+        (r) => r.method === "POST" && r.pathname === "/api/rest/v1/messages"
+      );
+      assert.ok(msgPost, "Expected POST /rest/v1/messages for internal note");
+      const sentBody = JSON.parse(msgPost.body);
+      assert.equal(sentBody.is_internal_note, true, "Expected is_internal_note=true");
+      assert.equal(sentBody.recipient_user_id, null, "Internal note must not set recipient_user_id");
+      assert.equal(dErrs.length, 0);
+    } finally {
+      await dCtx.close();
     }
   });
 } finally {
